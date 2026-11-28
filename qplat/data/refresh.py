@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from qplat import config
 from qplat.data import market, news
 from qplat.data.db import Database
+from qplat.models import surface_history
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +48,7 @@ def run_jobs(db: Database, tickers: list[str], jobs: tuple[str, ...] = JOBS) -> 
             run(f"prices:{t}", lambda t=t: (market.fetch_spot_history(db, t), market.fetch_intraday_spot(db, t)))
         if "options" in jobs:
             run(f"options:{t}", lambda t=t: market.fetch_option_chain(db, t))
+            run(f"surface:{t}", lambda t=t: surface_history.update(db, t))
         if "news" in jobs:
             run(f"news:{t}", lambda t=t: news.fetch_news(db, t))
     if "options" in jobs:

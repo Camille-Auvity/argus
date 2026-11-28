@@ -213,23 +213,24 @@ def test_shiller_dates_and_round_trip(db):
     assert list(df.index) == ["2026-09", "2026-10"] and np.isnan(df.loc["2026-10", "dividend"])
 
 
-def test_sentiment_seed_round_trip_keeps_existing_rows(tmp_path):
+def test_seed_round_trip_keeps_existing_rows(tmp_path):
     import importlib.util
-    spec = importlib.util.spec_from_file_location("sentiment_seed", config.ROOT / "scripts" / "sentiment_seed.py")
+    spec = importlib.util.spec_from_file_location("seed_history", config.ROOT / "scripts" / "seed_history.py")
     seed_mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(seed_mod)
-    local, site, seed = Database(tmp_path / "local.db"), Database(tmp_path / "site.db"), tmp_path / "seed.json.gz"
+    local, site, seed = Database(tmp_path / "local.db"), Database(tmp_path / "site.db"), tmp_path / "seed"
     news = [{"id": f"n{i}", "ticker": "AAPL", "published": f"2026-11-0{i}T15:00:00+00:00", "title": f"t{i}"}
             for i in range(1, 4)]
     local.insert_news(news)
     local.upsert_sentiment([{"news_id": f"n{i}", "model": "m", "score": 0.1 * i, "label": "positive",
                              "rationale": "", "scored_at": utc_now()} for i in range(1, 3)])
-    assert seed_mod.export(local.path, seed) == {"news": 2, "sentiment": 2, "bytes": seed.stat().st_size}
+    local.upsert_vol_surface([{"date": "2026-11-02", "ticker": "AAPL", "asof": "2026-11-02T20:45:00+00:00", "atm_3m": 0.2}])
+    assert seed_mod.export(local.path, seed) == {"news": 2, "sentiment": 2, "vol_surface_history": 1}
     site.insert_news([news[0]])
     site.upsert_sentiment([{"news_id": "n1", "model": "m", "score": -0.9, "label": "negative",
                             "rationale": "", "scored_at": utc_now()}])
-    assert seed_mod.load(site.path, seed) == {"news": 1, "sentiment": 1}
-    assert seed_mod.load(site.path, seed) == {"news": 0, "sentiment": 0}
+    assert seed_mod.load(site.path, seed) == {"news": 1, "sentiment": 1, "vol_surface_history": 1}
+    assert seed_mod.load(site.path, seed) == {"news": 0, "sentiment": 0, "vol_surface_history": 0}
     with site.connect() as con:
         scores = dict(con.execute("SELECT news_id, score FROM sentiment").fetchall())
     assert scores == {"n1": -0.9, "n2": pytest.approx(0.2)}     # the site's own score is kept

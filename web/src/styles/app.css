@@ -1324,3 +1324,32 @@ table.data td.strong {
 
 /* Greek letters inside upper-case labels keep their case (see keepGreek in components/ui.tsx) */
 .keep-case { text-transform: none; }
+
+/* ------------------------------------------------------------------ section break inside a page */
+.section-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 18px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.card-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+/* in a card header the toggles keep their full labels: the header wraps instead */
+.card-head:has(.card-controls) { flex-wrap: wrap; }
+.card-controls .segmented button { flex: 0 0 auto; overflow: visible; }
+.chart-note {
+  font-size: 12px;
+  margin: 8px 0 0;
+}
+@media (max-width: 640px) {
+  .card-controls { justify-content: flex-start; }
+  .card-controls .slider input[type="range"] { width: 110px; }
+}

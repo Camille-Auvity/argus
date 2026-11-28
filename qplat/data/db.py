@@ -116,6 +116,20 @@ CREATE TABLE IF NOT EXISTS shiller_monthly (
     cpi REAL,
     gs10 REAL                     -- 10-year Treasury yield, fraction
 );
+CREATE TABLE IF NOT EXISTS vol_surface_history (
+    date TEXT NOT NULL,           -- YYYY-MM-DD (UTC) of the snapshot: the last one of the day
+    ticker TEXT NOT NULL,
+    asof TEXT NOT NULL,           -- option snapshot timestamp used
+    spot REAL,
+    atm_1m REAL,                  -- implied vol at the forward (k = 0), constant maturity
+    atm_3m REAL,
+    atm_6m REAL,
+    atm_1y REAL,
+    skew_3m REAL,                 -- 3-month vol at K/F = 0.9 minus vol at K/F = 1.1
+    rmse REAL,                    -- mean SVI fit error over the expiries (implied vol)
+    grid TEXT,                    -- JSON: implied vol on a fixed K/F x maturity grid (null outside the quoted range)
+    PRIMARY KEY (date, ticker)
+);
 CREATE INDEX IF NOT EXISTS idx_news_ticker ON news(ticker, published);
 CREATE INDEX IF NOT EXISTS idx_opt_ticker ON option_quotes(ticker, asof);
 """
@@ -248,6 +262,12 @@ class Database:
     def shiller(self) -> pd.DataFrame:
         df = self.query("SELECT * FROM shiller_monthly ORDER BY month")
         return df.set_index("month") if not df.empty else df
+
+    def upsert_vol_surface(self, rows: Iterable[dict]) -> int:
+        return self._upsert("vol_surface_history", rows)
+
+    def vol_surface_history(self, ticker: str) -> pd.DataFrame:
+        return self.query("SELECT * FROM vol_surface_history WHERE ticker=? ORDER BY date", (ticker,))
 
     def query(self, sql: str, params: tuple = ()) -> pd.DataFrame:
         with self.connect() as con:

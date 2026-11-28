@@ -431,6 +431,18 @@ export interface HestonResponse {
   }[];
 }
 
+export interface SurfaceHistory {
+  ticker: string;
+  dates: string[];
+  spot: (number | null)[];
+  atm: Record<"atm_1m" | "atm_3m" | "atm_6m" | "atm_1y", (number | null)[]>;
+  skew_3m: (number | null)[];
+  rmse: (number | null)[];
+  moneyness: number[];
+  days: number[];
+  grids: (number | null)[][][];   // [date][maturity][moneyness]
+}
+
 export interface SurfaceResponse {
   asof: string;
   spot: number;
@@ -487,6 +499,7 @@ export interface PathDependentResponse {
 export const modelsApi = {
   heston: (ticker: string) => request<HestonResponse>(`/api/models/${encodeURIComponent(ticker)}/heston`),
   surface: (ticker: string) => request<SurfaceResponse>(`/api/models/${encodeURIComponent(ticker)}/surface`),
+  surfaceHistory: (ticker: string) => request<SurfaceHistory>(`/api/models/${encodeURIComponent(ticker)}/surface/history`),
   exotics: (ticker: string, req: ExoticsRequest) => post<ExoticsResponse>(`/api/models/${encodeURIComponent(ticker)}/exotics`, req),
   pathDependent: (ticker: string, req: PathDependentRequest) =>
     post<PathDependentResponse>(`/api/models/${encodeURIComponent(ticker)}/path-dependent`, req),

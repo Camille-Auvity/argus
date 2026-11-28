@@ -851,6 +851,18 @@ Les trois modèles s'accordent sur les vanilles ATM. L'écart de prix entre eux 
 
 La même comparaison existe pour la digitale (avec en plus le prix « BS + pente du smile » et la formule de Lewis sous Heston), l'asiatique et le cliquet (section 11).
 
+### 15.6 Historique de la surface
+
+Chaque jour, la dernière photo des chaînes d'options est calibrée par SVI, avec la courbe de taux de ce jour-là. On en garde :
+- la **vol ATM à maturité constante** (1, 3, 6 et 12 mois), lue au forward ($k = 0$) sur la surface interpolée ;
+- le **skew 3 mois** : $\sigma(K/F = 0{,}9) - \sigma(K/F = 1{,}1)$ à 91 jours. Il est positif quand les puts sont plus chers que les calls, ce qui est le cas habituel sur les actions ;
+- la **pente** de la structure par terme : vol ATM 1 an moins vol ATM 1 mois. Elle devient négative en période de stress, quand la vol court terme s'envole ;
+- une **grille** de la surface : 17 points de $K/F$ (de 0,80 à 1,20) × 9 maturités (14 jours à 18 mois). Une case au-delà de la dernière échéance cotée ce jour-là reste vide : on n'extrapole pas. Un jour dont les échéances ne dépassent pas 3 mois (téléchargement partiel) est ignoré.
+
+La page affiche ces séries, et la surface en 3D à une date passée ou sa variation depuis cette date. Le calcul tourne à chaque rafraîchissement des options (table `vol_surface_history`). L'historique remonte aussi loin que les photos d'options stockées, car le rafraîchissement en garde une par jour au-delà d'une semaine.
+
+**Vérification** : sur des chaînes synthétiques pricées avec un smile connu, la vol ATM et le skew sont retrouvés à 0,3 point près.
+
 ---
 
 ## 16. Portefeuille et gestion des risques
@@ -1552,7 +1564,7 @@ Pour la version en ligne, GitHub Actions exécute la même tâche toutes les heu
 
 Le scoring du sentiment ne porte que sur les news de moins de 7 jours, au plus 100 par passage. Ainsi, une interruption, comme un crédit épuisé, ne se transforme jamais en grosse facture de rattrapage.
 
-Un rattrapage fait en local, sur une période plus longue, rejoint le site par le fichier versionné `seed/news_sentiment.json.gz` : `scripts/sentiment_seed.py export` l'écrit depuis la base locale, et le workflow le fusionne avant chaque rafraîchissement. La fusion ne remplace jamais une ligne existante, elle comble seulement les trous.
+Un rattrapage fait en local, sur une période plus longue, rejoint le site par le fichier versionné `seed/news_sentiment.json.gz` : `scripts/seed_history.py export` l'écrit depuis la base locale, et le workflow le fusionne avant chaque rafraîchissement. La fusion ne remplace jamais une ligne existante, elle comble seulement les trous.
 
 ---
 
@@ -1584,7 +1596,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 249 tests*
+*Dossier : `tests/` — 251 tests*
 
 | Référence | Vérification |
 |---|---|

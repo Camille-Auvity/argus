@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 from typing import Literal, Optional
 
+import pandas as pd
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -84,6 +86,23 @@ def surface(ticker: str):
     asof = _chain_version(ticker)
     smile, spot, q, _ = _market(ticker, asof)
     return {"asof": asof, "spot": spot, **surface_payload(_surface(ticker, asof), smile)}
+
+
+@router.get("/{ticker}/surface/history")
+def surface_history(ticker: str):
+    """One SVI surface per day: constant-maturity ATM vols, 3-month skew and a coarse grid of the whole surface."""
+    df = services.get_db().vol_surface_history(ticker)
+    if df.empty:
+        _chain_version(ticker)          # 404 with the reason when the ticker has no options at all
+        raise HTTPException(404, "pas encore d'historique de surface pour ce titre")
+    grids = [json.loads(g) for g in df["grid"]]
+    num = lambda col: [None if pd.isna(v) else float(v) for v in df[col]]  # noqa: E731
+    return {
+        "ticker": ticker, "dates": df["date"].tolist(), "spot": num("spot"),
+        "atm": {key: num(key) for key in ("atm_1m", "atm_3m", "atm_6m", "atm_1y")},
+        "skew_3m": num("skew_3m"), "rmse": num("rmse"),
+        "moneyness": grids[-1]["moneyness"], "days": grids[-1]["days"], "grids": [g["iv"] for g in grids],
+    }
 
 
 class BarrierSpec(BaseModel):

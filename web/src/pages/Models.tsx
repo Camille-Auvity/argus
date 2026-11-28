@@ -6,6 +6,7 @@ import {
   ApiError, modelsApi, type ExoticsRequest, type HestonResponse, type ModelRow, type PathDependentRequest, type SurfaceResponse,
 } from "../api/client";
 import { EChart } from "../components/EChart";
+import { Surface3D } from "../components/Surface3D";
 import { Card, Check, ErrorBox, InfoBox, NumberField, Segmented, SelectField, Skeleton, Stat } from "../components/ui";
 import { num, pct } from "../lib/format";
 import { useTicker } from "../lib/hooks";
@@ -169,6 +170,7 @@ export function SurfacePage() {
   const { mode } = useTheme();
   const { data, error, isLoading } = useQuery({ queryKey: ["surface", ticker], queryFn: () => modelsApi.surface(ticker), retry: false });
   const [kind, setKind] = useState<"implied" | "local">("implied");
+  const [view, setView] = useState<"map" | "3d">("map");
 
   const heatOption = useCallback((p: ChartPalette) => {
     if (!data) return {};
@@ -234,10 +236,27 @@ export function SurfacePage() {
             <Stat label={tr("Absence d'arbitrage", "No arbitrage")} value={arbOk ? tr("Vérifiée", "Checked") : tr("Violations", "Violations")} foot={tr("papillon et calendrier, |k| ≤ 0,5", "butterfly and calendar, |k| ≤ 0.5")} />
           </div>
           <Card title={kind === "implied" ? tr("Surface de volatilité implicite", "Implied volatility surface") : tr("Surface de volatilité locale (Dupire)", "Local volatility surface (Dupire)")} actions={
-            <Segmented value={kind} onChange={setKind} options={[{ value: "implied", label: tr("Implicite", "Implied") }, { value: "local", label: tr("Locale", "Local") }]} />
+            <div className="card-controls">
+              <Segmented value={view} onChange={setView} options={[{ value: "map", label: tr("Carte", "Map") }, { value: "3d", label: "3D" }]} />
+              <Segmented value={kind} onChange={setKind} options={[{ value: "implied", label: tr("Implicite", "Implied") }, { value: "local", label: tr("Locale", "Local") }]} />
+            </div>
           }>
-            <EChart option={heatOption} height={520} ariaLabel={tr("Carte de chaleur de la surface de volatilité", "Heat map of the volatility surface")} />
+            {view === "map" ? (
+              <EChart option={heatOption} height={520} ariaLabel={tr("Carte de chaleur de la surface de volatilité", "Heat map of the volatility surface")} />
+            ) : (
+              <>
+                <Surface3D {...surfaceWindow(data, kind)} height={520}
+                  ariaLabel={tr("Surface de volatilité en 3D", "Volatility surface in 3D")} />
+                <p className="muted chart-note">
+                  {tr("Glisser pour faire tourner, molette pour zoomer. Vue limitée à K/F entre 0,80 et 1,20 et aux maturités d'au moins 14 jours.",
+                    "Drag to rotate, scroll to zoom. View limited to K/F between 0.80 and 1.20 and to maturities of at least 14 days.")}
+                  {kind === "local" && tr(" Là où la surface présente un arbitrage, la vol locale n'existe pas : la case reprend la valeur voisine (la carte, elle, la laisse vide).",
+                    " Where the surface has an arbitrage, local vol does not exist: the cell takes its neighbour's value (the map leaves it empty).")}
+                </p>
+              </>
+            )}
           </Card>
+          <SurfaceHistoryPanel ticker={ticker} />
           <div className="grid cols-2">
             {data.slices.map((s) => (
               <Card key={s.T} title={tr(`${s.days} jours`, `${s.days} days`)} actions={<span className="muted num">RMSE {num(s.rmse_vol * 100, 2)} pts</span>}>
@@ -281,6 +300,126 @@ export function SurfacePage() {
       )}
     </div>
   );
+}
+
+// ----------------------------------------------------------------------------- surface history (one fit per day)
+
+const ATM_KEYS = [
+  { key: "atm_1m", label: ["1 mois", "1 month"] },
+  { key: "atm_3m", label: ["3 mois", "3 months"] },
+  { key: "atm_6m", label: ["6 mois", "6 months"] },
+  { key: "atm_1y", label: ["1 an", "1 year"] },
+] as const;
+
+const fmtDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
+const pts = (x: number | null | undefined, digits = 1) =>
+  x === null || x === undefined || !Number.isFinite(x) ? "—" : `${x > 0 ? "+" : ""}${num(x * 100, digits)} pts`;
+
+function SurfaceHistoryPanel({ ticker }: { ticker: string }) {
+  const { data, error } = useQuery({ queryKey: ["surface-history", ticker], queryFn: () => modelsApi.surfaceHistory(ticker), retry: false });
+  const [picked, setPicked] = useState<number | null>(null);
+  const [show, setShow] = useState<"level" | "change">("level");
+
+  const atmOption = useCallback((p: ChartPalette) => {
+    if (!data) return {};
+    return {
+      legend: {}, grid: { top: 34 },
+      tooltip: { trigger: "axis", valueFormatter: (v: number | null) => pct(v, 2) },
+      xAxis: { type: "category", data: data.dates.map(fmtDate), boundaryGap: false },
+      yAxis: { type: "value", scale: true, axisLabel: { formatter: (v: number) => pct(v, 0) } },
+      series: ATM_KEYS.map((a, i) => ({ type: "line", name: tr(a.label[0], a.label[1]), data: data.atm[a.key], showSymbol: false,
+        connectNulls: true, color: p.series[i], lineStyle: { width: 2 } })),
+    };
+  }, [data]);
+
+  const shapeOption = useCallback((p: ChartPalette) => {
+    if (!data) return {};
+    const slope = data.atm.atm_1y.map((v, i) => (v !== null && data.atm.atm_1m[i] !== null ? v - (data.atm.atm_1m[i] as number) : null));
+    return {
+      legend: {}, grid: { top: 34 },
+      tooltip: { trigger: "axis", valueFormatter: (v: number | null) => pts(v, 2) },
+      xAxis: { type: "category", data: data.dates.map(fmtDate), boundaryGap: false },
+      yAxis: { type: "value", scale: true, axisLabel: { formatter: (v: number) => `${num(v * 100, 0)} pts` } },
+      series: [
+        { type: "line", name: tr("Skew 3 mois (90 % − 110 %)", "3-month skew (90% − 110%)"), data: data.skew_3m, showSymbol: false, connectNulls: true, color: p.series[0], lineStyle: { width: 2 } },
+        { type: "line", name: tr("Pente (1 an − 1 mois)", "Slope (1 year − 1 month)"), data: slope, showSymbol: false, connectNulls: true, color: p.series[2], lineStyle: { width: 2 },
+          markLine: { silent: true, symbol: "none", data: [{ yAxis: 0 }], lineStyle: { color: p.axis, type: "dashed" }, label: { show: false } } },
+      ],
+    };
+  }, [data]);
+
+  if (error) {
+    return <InfoBox>{tr("L'historique de la surface se construit à chaque rafraîchissement des options : une surface calibrée par jour.",
+      "The surface history builds up with each option refresh: one calibrated surface per day.")}</InfoBox>;
+  }
+  if (!data) return <Skeleton height={300} />;
+  const n = data.dates.length;
+  const last = n - 1;
+  const idx = Math.min(picked ?? last, last);
+  const first3m = data.atm.atm_3m.find((v) => v !== null) ?? null;
+  const now3m = data.atm.atm_3m[last];
+  const slopeNow = data.atm.atm_1y[last] !== null && data.atm.atm_1m[last] !== null ? (data.atm.atm_1y[last] as number) - (data.atm.atm_1m[last] as number) : null;
+  const change = data.grids[idx].map((row, i) => row.map((v, j) => {
+    const w = data.grids[last][i]?.[j];
+    return v === null || w === null || w === undefined ? null : w - v;
+  }));
+  const changeMode = show === "change" && idx < last;
+
+  return (
+    <>
+      <h2 className="section-title">{tr("Historique de la surface", "Surface history")}</h2>
+      <div className="grid cols-4">
+        <Stat label={tr("Vol ATM 3 mois", "3-month ATM vol")} value={pct(now3m, 2)}
+          foot={tr(`${pts(now3m !== null && first3m !== null ? now3m - first3m : null)} depuis le ${fmtDate(data.dates[0])}`, `${pts(now3m !== null && first3m !== null ? now3m - first3m : null)} since ${fmtDate(data.dates[0])}`)} />
+        <Stat label={tr("Skew 3 mois", "3-month skew")} value={pts(data.skew_3m[last])} foot={tr("vol à 90 % moins vol à 110 % du forward", "vol at 90% minus vol at 110% of the forward")} />
+        <Stat label={tr("Pente 1 an − 1 mois", "1-year − 1-month slope")} value={pts(slopeNow)}
+          foot={slopeNow === null ? "" : slopeNow >= 0 ? tr("structure croissante (normale)", "upward-sloping (normal)") : tr("structure inversée (stress)", "inverted (stress)")} />
+        <Stat label={tr("Jours calibrés", "Days fitted")} value={n} foot={`${fmtDate(data.dates[0])} → ${fmtDate(data.dates[last])}`} />
+      </div>
+      <div className="grid cols-2">
+        <Card title={tr("Vol ATM à maturité constante", "Constant-maturity ATM vol")}>
+          <EChart option={atmOption} height={300} ariaLabel={tr("Historique de la vol ATM à 1, 3, 6 et 12 mois", "History of the 1, 3, 6 and 12-month ATM vol")} />
+        </Card>
+        <Card title={tr("Forme : skew et pente", "Shape: skew and slope")}>
+          <EChart option={shapeOption} height={300} ariaLabel={tr("Historique du skew 3 mois et de la pente de la structure par terme", "History of the 3-month skew and of the term-structure slope")} />
+        </Card>
+      </div>
+      <Card title={changeMode
+        ? tr(`Variation de la surface du ${fmtDate(data.dates[idx])} au ${fmtDate(data.dates[last])}`, `Change in the surface from ${fmtDate(data.dates[idx])} to ${fmtDate(data.dates[last])}`)
+        : tr(`Surface au ${fmtDate(data.dates[idx])}`, `Surface on ${fmtDate(data.dates[idx])}`)} actions={
+        <div className="card-controls">
+          <label className="slider">
+            {tr("Date", "Date")}
+            <input type="range" min={0} max={last} value={idx} onChange={(e) => setPicked(Number(e.target.value))} />
+          </label>
+          <Segmented value={show} onChange={setShow} options={[{ value: "level", label: tr("Niveau", "Level") }, { value: "change", label: tr("Variation", "Change") }]} />
+        </div>
+      }>
+        {show === "change" && idx === last ? (
+          <InfoBox>{tr("Choisissez une date passée avec le curseur pour voir de combien la surface a bougé depuis.", "Pick a past date with the slider to see how much the surface has moved since.")}</InfoBox>
+        ) : (
+          <Surface3D moneyness={data.moneyness} days={data.days} z={changeMode ? change : data.grids[idx]} height={480}
+            diverging={changeMode} zName={changeMode ? tr("Écart", "Change") : undefined}
+            ariaLabel={tr("Surface de volatilité implicite à une date passée", "Implied volatility surface on a past date")} />
+        )}
+        <p className="muted chart-note">{tr(
+          "Une calibration SVI par jour, sur la dernière photo des options de la journée et la courbe de taux du jour. Les cases vides sont hors des échéances cotées ce jour-là.",
+          "One SVI fit per day, on the day's last option snapshot and that day's rate curve. Empty cells lie outside the expiries quoted that day.")}</p>
+      </Card>
+    </>
+  );
+}
+
+/** The 3D view keeps K/F in [0.80, 1.20] and maturities from 14 days: the very short-dated wings would flatten the rest. */
+function surfaceWindow(data: SurfaceResponse, kind: "implied" | "local") {
+  const ks = data.grid.k.map((k, j) => [Math.exp(k), j] as const).filter(([m]) => m >= 0.799 && m <= 1.201);
+  const ts = data.grid.T.map((t, i) => [t * 365, i] as const).filter(([d]) => d >= 14);
+  const values = kind === "implied" ? data.grid.implied : data.grid.local;
+  return {
+    moneyness: ks.map(([m]) => m),
+    days: ts.map(([d]) => d),
+    z: ts.map(([, i]) => ks.map(([, j]) => values[i][j])),
+  };
 }
 
 function interpAtm(data: SurfaceResponse, T: number): number | null {

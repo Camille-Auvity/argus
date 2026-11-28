@@ -183,3 +183,54 @@ def test_models_api_on_synthetic_chain(tmp_path):
         for f in (models_router._market, models_router._heston, models_router._surface, models_router._exotics,
                   models_router._path_dependent):
             f.cache_clear()
+
+
+def _synthetic_chain(asof: str, spot: float, level: float, skew: float, r: float = 0.04):
+    """OTM quotes priced in Black-Scholes with the smile sigma(k) = level - skew * k, k = ln(K/F)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    import pandas as pd
+
+    t0 = pd.Timestamp(asof)
+    rows = []
+    for days in (30, 61, 91, 182, 365):
+        expiry = (t0 + pd.Timedelta(days=days)).strftime("%Y-%m-%d")
+        d = pd.Timestamp(expiry)
+        T = (datetime(d.year, d.month, d.day, 16, tzinfo=ZoneInfo("America/New_York")) - t0).total_seconds() / (365 * 86400)
+        fwd = spot * np.exp(r * T)
+        for K in np.arange(0.75, 1.26, 0.025) * spot:
+            ot = "call" if K >= spot else "put"
+            vol = level - skew * np.log(K / fwd)
+            price = float(bs_price(spot, K, T, r, 0.0, vol, 1 if ot == "call" else -1))
+            rows.append({"asof": asof, "ticker": "TST", "expiry": expiry, "strike": float(K), "option_type": ot,
+                         "bid": price, "ask": price, "last": price, "volume": 1.0, "open_interest": 1.0,
+                         "vendor_iv": None, "spot": spot})
+    return rows
+
+
+def test_surface_history_fits_one_surface_per_day(tmp_path):
+    import json
+
+    from qplat.data.db import Database
+    from qplat.models import surface_history
+
+    db = Database(tmp_path / "h.db")
+    db.upsert_ticker(ticker="TST", name="Test", dividend_yield=0.0, currency="USD")
+    db.upsert_rates([{"asof": "2026-11-01", "tenor_years": t, "rate": 0.04, "source": "Treasury", "quote_type": "zero"}
+                     for t in (0.1, 0.5, 1, 2, 5)])
+    # two snapshots on day 1 (only the last one counts), one on day 2 with vols 2 points higher
+    db.upsert_options(_synthetic_chain("2026-11-02T15:00:00+00:00", 100.0, 0.30, 0.15))
+    db.upsert_options(_synthetic_chain("2026-11-02T20:45:00+00:00", 100.0, 0.20, 0.15))
+    db.upsert_options(_synthetic_chain("2026-11-03T20:45:00+00:00", 101.0, 0.22, 0.15))
+    assert surface_history.update(db, "TST") == {"fitted": 2, "skipped": 0}
+    assert surface_history.update(db, "TST") == {"fitted": 0, "skipped": 0}      # nothing new
+    h = db.vol_surface_history("TST")
+    assert list(h["date"]) == ["2026-11-02", "2026-11-03"]
+    assert h["atm_3m"].tolist() == pytest.approx([0.20, 0.22], abs=0.003)
+    assert h["atm_1m"].iloc[0] == pytest.approx(0.20, abs=0.003)
+    assert h["skew_3m"].iloc[0] == pytest.approx(0.15 * np.log(1.1 / 0.9), abs=0.003)
+    grid = json.loads(h["grid"].iloc[0])
+    atm = grid["moneyness"].index(1.0)
+    assert grid["iv"][grid["days"].index(91)][atm] == pytest.approx(0.20, abs=0.003)
+    assert grid["iv"][grid["days"].index(547)][atm] is None                       # beyond the last expiry

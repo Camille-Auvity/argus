@@ -87,6 +87,7 @@ EXACT: dict[str, str] = {
     "aucune chaîne SPY en base": "no SPY option chain stored", "pas de courbe USD": "no USD curve",
     "Yahoo Finance ne diffuse pas de chaînes d'options pour ce marché": "Yahoo Finance does not publish option chains for this market",
     "aucune chaîne d'options en base": "no option chain stored",
+    "pas encore d'historique de surface pour ce titre": "no surface history for this stock yet",
     "pas de cours EUR/USD en base — lancez le rafraîchissement des taux": "no EUR/USD price stored — run the rates refresh",
     "strike trop éloigné : le smile Vanna-Volga n'y est pas défini": "strike too far: the Vanna-Volga smile is not defined there",
     "facteurs Fama-French absents de la base : lancez le rafraîchissement des taux": "Fama-French factors missing from the database: run the rates refresh",

@@ -41,7 +41,7 @@ Le site public fonctionne **sans serveur** : l'application FastAPI et tout le mo
 | Élément | Rôle |
 |---|---|
 | `.github/workflows/pages.yml` | Chaque heure en semaine : récupère la base déjà publiée, rafraîchit marchés, taux et news, score le sentiment avec Claude (clé dans le secret `ANTHROPIC_API_KEY`), exporte, construit et déploie le site. |
-| `scripts/sentiment_seed.py` | `export` écrit dans `seed/news_sentiment.json.gz` les news notées en local (par exemple après un rattrapage) ; `import`, lancé par le workflow, les ajoute à la base publiée sans rien remplacer. |
+| `scripts/seed_history.py` | `export` écrit dans `seed/` l'historique construit en local : news notées (par exemple après un rattrapage) et surfaces de volatilité quotidiennes ; `import`, lancé par le workflow, les ajoute à la base publiée sans rien remplacer. |
 | `scripts/export_static.py` | Copie allégée de la base (dernier snapshot d'options, 90 jours de news, aucune position personnelle) et archive du code Python, dans `web/public/engine/`. |
 | `web/src/engine/` | Web worker qui charge Pyodide, numpy, scipy, pandas et FastAPI, puis sert les appels de l'interface. |
 | `api/browser.py` | Passe chaque requête à l'application FastAPI sans réseau ni threads. |
@@ -85,7 +85,7 @@ qplat/
 └── data/                 SQLite, fetchers marché/taux/news, sentiment Claude, jobs de refresh
 api/                      backend FastAPI : routes REST /api/*, schémas pydantic, caches
 web/                      frontend React + TypeScript (Vite, ECharts, TanStack Query, KaTeX)
-docs/                     documentation technique (formules)
+docs/                     documentation technique (formules) ; DONNEES_BLOOMBERG.md : données à récupérer sur un terminal
 run.py                    lanceur (build du frontend + serveur)
 scripts/refresh.py        point d'entrée du scheduler (cron)
 tests/                    111 tests (moteur, modèles, risques, données, API)
@@ -131,7 +131,7 @@ for pricer in (BlackScholesPricer(), BinomialTreePricer(), MonteCarloPricer()):
 ## Modèles de volatilité et gestion des risques
 
 - **Heston** : pricer semi-analytique (formule de Lewis), calibré en environ 0,3 s sur la partie liquide du smile (erreur moyenne de l'ordre d'un point de vol sur SPY), et simulation pour les exotiques.
-- **Surface SVI et Dupire** : une tranche SVI par échéance, avec des pénalités de non-arbitrage (papillon et calendrier), une surface implicite interpolée en variance totale, puis la volatilité locale de Gatheral-Dupire et sa simulation.
+- **Surface SVI et Dupire** : une tranche SVI par échéance, avec des pénalités de non-arbitrage (papillon et calendrier), une surface implicite interpolée en variance totale, puis la volatilité locale de Gatheral-Dupire et sa simulation. La surface s'affiche en carte ou en 3D, et son historique quotidien (vol ATM à maturité constante, skew, pente, surface à une date passée et sa variation) se construit à chaque rafraîchissement des options.
 - **Exotiques comparés** : la même barrière, le même autocall, la même digitale, asiatique et cliquet pricés sous Black-Scholes, Heston et volatilité locale, pour mesurer le risque de modèle.
 - **Swaps de variance et de volatilité** : strike juste par réplication statique sur la surface SVI (contribution de chaque strike), formule du VIX sur les strikes cotés et VIX recalculé contre le VIX officiel, comparaison Black-Scholes / Heston / volatilité locale, convexité du swap de vol, valeur et vega d'un swap en cours de vie, prime de risque de variance sur 2 ans.
 - **Options de taux et de change** : caps et floors (Black-76 ou Bachelier) sur les courbes USD et EUR, avec parité, strike ATM, vol plate implicite, DV01, vega et détail des caplets ; options EUR/USD en Garman-Kohlhagen (deux rhos, deltas spot / forward / ajusté de la prime), smile construit sur ATM, risk reversal et butterfly 25Δ (butterfly de smile à la Clark, interpolation Vanna-Volga, densité risque-neutre).

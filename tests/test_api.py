@@ -338,3 +338,17 @@ def test_stambaugh_lab(client):
     assert se["estimate"]["rho"] > raw["estimate"]["rho"]          # smoothing makes the signal more persistent
     assert client.get("/api/theory/stambaugh/sentiment?target=MSFT").status_code == 409
     assert client.get("/api/theory/stambaugh/sentiment?target=TSLA", headers={"X-Lang": "en"}).json()["detail"].startswith("possible ticker:")
+
+
+def test_surface_history(client):
+    db = services.get_db()
+    r = client.get("/api/models/AAPL/surface/history")
+    assert r.status_code == 404                                  # no fitted day yet
+    grid = '{"moneyness":[0.9,1.0,1.1],"days":[30,91],"iv":[[0.3,0.25,0.22],[0.28,0.24,null]]}'
+    db.upsert_vol_surface([{"date": d, "ticker": "AAPL", "asof": f"{d}T20:45:00+00:00", "spot": 100.0, "atm_1m": 0.25,
+                            "atm_3m": 0.24, "atm_6m": None, "atm_1y": None, "skew_3m": 0.04, "rmse": 0.002, "grid": grid}
+                           for d in ("2026-11-02", "2026-11-03")])
+    j = client.get("/api/models/AAPL/surface/history").json()
+    assert j["dates"] == ["2026-11-02", "2026-11-03"] and j["atm"]["atm_3m"] == [0.24, 0.24]
+    assert j["atm"]["atm_6m"] == [None, None] and j["days"] == [30, 91] and j["grids"][1][1][2] is None
+    assert client.get("/api/models/MC.PA/surface/history").status_code == 404

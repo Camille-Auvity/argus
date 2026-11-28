@@ -851,6 +851,18 @@ The three models agree on ATM vanillas. The price gap between them therefore mea
 
 The same comparison exists for the digital (with, in addition, the "BS + smile slope" price and the Lewis formula under Heston), the Asian and the cliquet (section 11).
 
+### 15.6 Surface history
+
+Each day, the last snapshot of the option chains is fitted with SVI, using that day's rate curve. What is kept:
+- the **constant-maturity ATM vol** (1, 3, 6 and 12 months), read at the forward ($k = 0$) on the interpolated surface;
+- the **3-month skew**: $\sigma(K/F = 0.9) - \sigma(K/F = 1.1)$ at 91 days. It is positive when puts are dearer than calls, the usual case for equities;
+- the **slope** of the term structure: 1-year ATM vol minus 1-month ATM vol. It turns negative in periods of stress, when short-dated vol shoots up;
+- a **grid** of the surface: 17 points of $K/F$ (0.80 to 1.20) × 9 maturities (14 days to 18 months). A cell beyond the last expiry quoted that day stays empty: there is no extrapolation. A day whose expiries do not go beyond 3 months (a partial download) is skipped.
+
+The page shows these series, and the surface in 3D on a past date or its change since that date. The computation runs at each option refresh (table `vol_surface_history`). The history goes back as far as the stored option snapshots, since the refresh keeps one a day beyond a week.
+
+**Check**: on synthetic chains priced with a known smile, the ATM vol and the skew are recovered to within 0.3 point.
+
 ---
 
 ## 16. Portfolio and risk management
@@ -1552,7 +1564,7 @@ For the online version, GitHub Actions runs the same job every hour on weekdays 
 
 Sentiment scoring only covers news less than 7 days old, at most 100 per run. An interruption, such as exhausted credit, therefore never turns into a large catch-up bill.
 
-A backfill run locally over a longer period reaches the site through the versioned file `seed/news_sentiment.json.gz`: `scripts/sentiment_seed.py export` writes it from the local database, and the workflow merges it before each refresh. The merge never replaces an existing row; it only fills gaps.
+A backfill run locally over a longer period reaches the site through the versioned file `seed/news_sentiment.json.gz`: `scripts/seed_history.py export` writes it from the local database, and the workflow merges it before each refresh. The merge never replaces an existing row; it only fills gaps.
 
 ---
 
@@ -1584,7 +1596,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 249 tests*
+*Folder: `tests/` — 251 tests*
 
 | Reference | Check |
 |---|---|
