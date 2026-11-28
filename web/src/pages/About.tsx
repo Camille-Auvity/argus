@@ -51,12 +51,21 @@ const STACK: { name: string; role: Pair }[] = [
   { name: "Pyodide", role: ["Sur la version en ligne, tout le moteur Python tourne dans le navigateur, en WebAssembly : aucun serveur.", "On the online version, the whole Python engine runs in the browser, in WebAssembly: no server."] },
 ];
 
-const SOURCES: Pair[] = [
-  ["Yahoo Finance : cours, chaînes d'options, fondamentaux, change, VIX", "Yahoo Finance: prices, option chains, fundamentals, FX, VIX"],
-  ["FRED et Trésor américain : courbe de taux USD", "FRED and the US Treasury: USD rate curve"],
-  ["Banque centrale européenne : courbe de taux EUR", "European Central Bank: EUR rate curve"],
-  ["Bibliothèque de Kenneth French : facteurs quotidiens depuis 1926", "Kenneth French data library: daily factors since 1926"],
-  ["Claude (Anthropic) : score de sentiment des news", "Claude (Anthropic): news sentiment score"],
+const SOURCES: { name: Pair; what: Pair }[] = [
+  { name: ["Yahoo Finance", "Yahoo Finance"],
+    what: ["chaînes d'options US, cours de clôture sur 2 ans, fiche des titres (secteur, dividende, bilan), change EUR/USD, VIX ; l'essentiel du volume",
+      "US option chains, two years of closing prices, company data (sector, dividend, balance sheet), EUR/USD, VIX; most of the volume"] },
+  { name: ["Flux RSS Yahoo Finance", "Yahoo Finance RSS feeds"],
+    what: ["news des titres (édition française pour l'Europe)", "news for each stock (French edition for Europe)"] },
+  { name: ["Claude (Anthropic)", "Claude (Anthropic)"],
+    what: ["note de sentiment de chaque news", "a sentiment score for each news item"] },
+  { name: ["Bibliothèque de Kenneth French", "Kenneth French data library"],
+    what: ["facteurs Fama-French quotidiens depuis 1926", "daily Fama-French factors since 1926"] },
+  { name: ["Trésor américain et BCE", "US Treasury and ECB"],
+    what: ["courbes de taux USD et EUR, taux 3 mois depuis 1990 (USD) et 2004 (EUR) ; repli sur la FRED pour l'USD",
+      "USD and EUR rate curves, 3-month rates since 1990 (USD) and 2004 (EUR); FRED as a fallback for USD"] },
+  { name: ["Robert Shiller", "Robert Shiller"],
+    what: ["S&P mensuel depuis 1871 : prix, dividendes, bénéfices", "monthly S&P since 1871: prices, dividends, earnings"] },
 ];
 
 export default function About() {
@@ -100,8 +109,8 @@ export default function About() {
       <section className="about-section">
         <h2>{tr("Pourquoi faire confiance aux chiffres", "Why the numbers can be trusted")}</h2>
         <p className="about-prose">
-          {tr("225 tests automatisés comparent la plateforme à des valeurs publiées : prix de référence, tableaux d'articles, formules fermées. La méthodologie complète, avec toutes les formules, tient en 26 sections.",
-            "225 automated tests compare the platform with published values: reference prices, tables from papers, closed-form formulas. The full methodology, with every formula, runs to 26 sections.")}{" "}
+          {tr("248 tests automatisés comparent la plateforme à des valeurs publiées : prix de référence, tableaux d'articles, formules fermées. La méthodologie complète, avec toutes les formules, tient en 26 sections.",
+            "248 automated tests compare the platform with published values: reference prices, tables from papers, closed-form formulas. The full methodology, with every formula, runs to 26 sections.")}{" "}
           <Link to="/documentation">{tr("Lire la méthodologie →", "Read the methodology →")}</Link>
         </p>
         <ReplicatedResults />
@@ -122,7 +131,7 @@ export default function About() {
         <div>
           <h2>{tr("Données", "Data")}</h2>
           <ul className="about-sources">
-            {SOURCES.map((s) => <li key={s[1]}>{t(s)}</li>)}
+            {SOURCES.map((s) => <li key={s.name[1]}><strong>{t(s.name)}</strong>{tr(" : ", ": ")}{t(s.what)}</li>)}
           </ul>
           <p className="muted about-note">
             {STATIC_MODE
