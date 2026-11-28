@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from qplat.research.vol_managed import Panels, analyse, manage, monthly_panel, ols_hac, volatility_buckets
+from qplat.research.vol_managed import Panels, analyse, manage, monthly_panel, ols_hac, subperiods, volatility_buckets
 
 
 def daily_frame(n_months=240, seed=0, regimes=True, mu=0.0004):
@@ -70,6 +70,17 @@ def test_realtime_version_has_no_look_ahead():
     common = w1.index[:-13]
     assert np.allclose(w1.loc[common], w2.loc[common])
 
+
+
+def test_realtime_windows_use_the_history_before_them():
+    # c_t needs 10 years of past data: a decade window must draw on the months before it, not come out empty
+    P = Panels(daily_frame(n_months=480, seed=5))
+    rows = subperiods(P, "mkt_rf", "realtime")
+    assert len(rows) >= 2
+    full = analyse(P, "mkt_rf", "realtime")
+    last = rows[-1]["period"].split("–")[0]
+    window = analyse(P, "mkt_rf", "realtime", start=f"{last}-01")
+    assert np.allclose(window.weights, full.weights[-len(window.weights):])
 
 def test_cap_and_costs():
     P = Panels(daily_frame(seed=4))

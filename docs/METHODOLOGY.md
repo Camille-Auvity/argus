@@ -1084,7 +1084,7 @@ $$
 
 The exposure in month $t+1$ is inversely proportional to the realised variance of month $t$. Two versions are offered:
 - **As in the paper**, $c$ is chosen on the whole sample so that $f^\sigma$ has the same volatility as $f$.
-- **In real time**, $c_t$ uses only the past: ratio of the standard deviations of $f$ and $f/RV$ over an expanding window, after 10 years of history.
+- **In real time**, $c_t$ uses only the past: ratio of the standard deviations of $f$ and $f/RV$ over an expanding window, after 10 years of history. On a sub-period (a decade, for instance), $c_t$ keeps all the history before month $t$, not only the months of the window.
 
 Two robustness options are added:
 - a leverage cap;
@@ -1584,7 +1584,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 248 tests*
+*Folder: `tests/` — 249 tests*
 
 | Reference | Check |
 |---|---|

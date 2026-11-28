@@ -1084,7 +1084,7 @@ $$
 
 L'exposition au mois $t+1$ est inversement proportionnelle à la variance réalisée du mois $t$. Deux versions sont proposées :
 - **Comme dans l'article**, $c$ est choisi sur tout l'échantillon pour que $f^\sigma$ ait la même volatilité que $f$.
-- **En temps réel**, $c_t$ n'utilise que le passé : rapport des écarts-types de $f$ et de $f/RV$ sur une fenêtre croissante, après 10 ans d'historique.
+- **En temps réel**, $c_t$ n'utilise que le passé : rapport des écarts-types de $f$ et de $f/RV$ sur une fenêtre croissante, après 10 ans d'historique. Sur une sous-période (une décennie par exemple), $c_t$ garde tout l'historique antérieur au mois $t$, et pas seulement les mois de la fenêtre.
 
 Deux options de robustesse s'ajoutent :
 - un plafond de levier ;
@@ -1584,7 +1584,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 248 tests*
+*Dossier : `tests/` — 249 tests*
 
 | Référence | Vérification |
 |---|---|

@@ -121,13 +121,21 @@ def analyse(daily: pd.DataFrame | Panels, factor: str, mode: str = "full", lever
             cost_bp: float = 0.0, start: str | None = None, end: str | None = None, robustness: bool = True) -> ManagedResult:
     panels = daily if isinstance(daily, Panels) else Panels(daily)
     panel = panels[factor]
-    if start:
-        panel = panel[panel.index >= pd.Period(start, "M")]
     if end:
         panel = panel[panel.index <= pd.Period(end, "M")]
-    if len(panel) < 36:
+    if mode == "realtime":
+        # a real-time investor uses all the history available before t, not only the months of the window
+        df, c = manage(panel, mode, leverage_cap, cost_bp)
+        if start:
+            df = df[df.index >= pd.Period(start, "M")]
+    else:
+        if start:
+            panel = panel[panel.index >= pd.Period(start, "M")]
+        if len(panel) < 36:
+            raise ValueError("not enough months for this sample")
+        df, c = manage(panel, mode, leverage_cap, cost_bp)
+    if len(df) < 36:
         raise ValueError("not enough months for this sample")
-    df, c = manage(panel, mode, leverage_cap, cost_bp)
     f, fs = df["ret"].to_numpy(), df["managed"].to_numpy()
     X = np.column_stack([np.ones(len(f)), f])
     reg = ols_hac(fs, X)
