@@ -323,7 +323,7 @@ function SurfaceHistoryPanel({ ticker }: { ticker: string }) {
   const atmOption = useCallback((p: ChartPalette) => {
     if (!data) return {};
     return {
-      legend: {}, grid: { top: 34 },
+      legend: {}, grid: { left: 8, right: 18, top: 34, bottom: 8, containLabel: true },
       tooltip: { trigger: "axis", valueFormatter: (v: number | null) => pct(v, 2) },
       xAxis: { type: "category", data: data.dates.map(fmtDate), boundaryGap: false },
       yAxis: { type: "value", scale: true, axisLabel: { formatter: (v: number) => pct(v, 0) } },
@@ -336,7 +336,7 @@ function SurfaceHistoryPanel({ ticker }: { ticker: string }) {
     if (!data) return {};
     const slope = data.atm.atm_1y.map((v, i) => (v !== null && data.atm.atm_1m[i] !== null ? v - (data.atm.atm_1m[i] as number) : null));
     return {
-      legend: {}, grid: { top: 34 },
+      legend: {}, grid: { left: 8, right: 18, top: 34, bottom: 8, containLabel: true },
       tooltip: { trigger: "axis", valueFormatter: (v: number | null) => pts(v, 2) },
       xAxis: { type: "category", data: data.dates.map(fmtDate), boundaryGap: false },
       yAxis: { type: "value", scale: true, axisLabel: { formatter: (v: number) => `${num(v * 100, 0)} pts` } },

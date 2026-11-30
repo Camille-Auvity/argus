@@ -668,7 +668,43 @@ export interface MertonResponse {
   implied_equity_vol: number | null;
 }
 
+export interface UnwindRequest {
+  tenors: number[]; recovery: number; rate: RateSpec; entry_spreads_bp: number[]; spreads_bp: number[];
+  maturity: number; elapsed: number; coupon_bp: number | null; notional: number; side: "buyer" | "seller";
+}
+
+export interface UnwindResponse {
+  remaining: number; coupon_bp: number; par_entry_bp: number; par_now_bp: number; rpv01: number;
+  clean: number; accrued: number; dirty: number; entry_value: number; carry: number; rolldown: number;
+  spread_pnl: number; spread_linear: number; spread_convexity: number; total: number; cs01: number;
+  jump_to_default: number; survival_to_maturity: number;
+  ladder: { shift_bp: number; exact: number; linear: number }[];
+  offset: { tau: number[]; pv: number[] };
+}
+
+export interface UnwindPosition {
+  id: number; label: string; currency: Currency; side: "buyer" | "seller"; notional: number; coupon_bp: number;
+  maturity: string; held_days: number; error: string | null; par_bp?: number; rpv01?: number; clean?: number;
+  accrued?: number; dirty?: number; price_pnl?: number | null; carry?: number; total?: number | null;
+}
+
+export interface BasisRequest {
+  tenors: number[]; recovery: number; rate: RateSpec; spreads_bp: number[]; maturity: number; coupon_rate: number;
+  frequency: number; clean_price: number | null; funding_bp: number; hedge: "face" | "neutral";
+}
+
+export interface BasisResponse {
+  cds_bp: number; z_bp: number; asw_bp: number; pecs_bp: number | null;
+  basis_z_bp: number; basis_asw_bp: number; basis_pecs_bp: number | null;
+  clean: number; accrued: number; dirty: number; model_clean: number; riskless_clean: number;
+  package: { hedge: number; neutral_hedge: number; default_now: number; survival: number; expected: number; tau: number[]; npv: number[] };
+  sweep: { clean: number; z: number; asw: number; pecs: number | null }[];
+}
+
 export const creditApi = {
+  unwind: (req: UnwindRequest) => post<UnwindResponse>("/api/credit/unwind", req),
+  unwindPositions: () => request<{ positions: UnwindPosition[] }>("/api/credit/unwind/positions"),
+  basis: (req: BasisRequest) => post<BasisResponse>("/api/credit/basis", req),
   cds: (req: CDSRequest) => post<CDSResponse>("/api/credit/cds", req),
   mertonInputs: (ticker: string) => request<MertonInputs>(`/api/credit/merton/${encodeURIComponent(ticker)}/inputs`),
   merton: (req: MertonRequest) => post<MertonResponse>("/api/credit/merton", req),

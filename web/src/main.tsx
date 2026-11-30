@@ -36,6 +36,8 @@ const AsianPage = exoticPage("AsianPage");
 const CliquetPage = exoticPage("CliquetPage");
 const Credit = lazy(() => import("./pages/Credit"));
 const CDSPage = lazy(() => import("./pages/Credit").then((m) => ({ default: m.CDSPage })));
+const UnwindPage = lazy(() => import("./pages/CreditDesk").then((m) => ({ default: m.UnwindPage })));
+const BasisPage = lazy(() => import("./pages/CreditDesk").then((m) => ({ default: m.BasisPage })));
 const MertonPage = lazy(() => import("./pages/Credit").then((m) => ({ default: m.MertonPage })));
 const RatesFx = lazy(() => import("./pages/RatesFx"));
 const CapsPage = lazy(() => import("./pages/RatesFx").then((m) => ({ default: m.CapsPage })));
@@ -123,6 +125,8 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="/credit" element={<Credit />}>
                     <Route index element={<Navigate to="cds" replace />} />
                     <Route path="cds" element={<CDSPage />} />
+                    <Route path="unwind" element={<UnwindPage />} />
+                    <Route path="base" element={<BasisPage />} />
                     <Route path="merton" element={<MertonPage />} />
                   </Route>
                   <Route path="/portfolio" element={<Portfolio />}>

@@ -12,6 +12,8 @@ import { tr } from "../lib/i18n";
 
 export const CREDIT_PAGES = [
   { path: "cds", label: ["CDS : courbe de défaut et risques", "CDS: default curve and risks"] },
+  { path: "unwind", label: ["Unwind d'un CDS", "CDS unwind"] },
+  { path: "base", label: ["Base CDS-obligation", "CDS-bond basis"] },
   { path: "merton", label: ["Modèle de Merton", "Merton model"] },
 ] as const;
 
@@ -22,8 +24,8 @@ export default function Credit() {
         <div>
           <h1 className="page-title">{tr("Crédit", "Credit")}</h1>
           <div className="page-sub">
-            {tr("CDS (modèle à intensité, bootstrap de la courbe de défaut façon ISDA) et modèle structurel de Merton, calibré sur le bilan et le marché actions.",
-              "CDS (intensity model, ISDA-style default curve bootstrap) and Merton's structural model, calibrated on the balance sheet and the equity market.")}
+            {tr("CDS (modèle à intensité, bootstrap de la courbe de défaut façon ISDA), unwind et P&L d'une position, base CDS-obligation, et modèle structurel de Merton, calibré sur le bilan et le marché actions.",
+              "CDS (intensity model, ISDA-style default curve bootstrap), position unwind and P&L, CDS-bond basis, and Merton's structural model, calibrated on the balance sheet and the equity market.")}
           </div>
         </div>
       </div>
@@ -37,12 +39,12 @@ export default function Credit() {
   );
 }
 
-function Explainer({ children }: { children: ReactNode }) {
+export function Explainer({ children }: { children: ReactNode }) {
   return <p className="explainer" style={{ margin: 0 }}>{children}</p>;
 }
 
 /** Basis points with enough decimals for the tiny spreads of the structural model. */
-const bps = (x: number | null | undefined) =>
+export const bps = (x: number | null | undefined) =>
   x == null || !Number.isFinite(x) ? "—" : `${num(x, Math.abs(x) < 1 ? 3 : 1)} bp`;
 const bn = (x: number | null | undefined, ccy: string) =>
   x == null || !Number.isFinite(x) ? "—" : tr(`${num(x / 1e9, 1)} Md${ccy === "EUR" ? "€" : "$"}`, `${ccy === "EUR" ? "€" : "$"}${num(x / 1e9, 1)}bn`);

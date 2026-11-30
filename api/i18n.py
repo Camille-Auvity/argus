@@ -82,6 +82,7 @@ EXACT: dict[str, str] = {
     # ---- errors
     "portefeuille vide": "empty portfolio", "ticker requis": "ticker required", "position introuvable": "position not found",
     "seule une position CDS a une courbe de spreads": "only a CDS position has a spread curve",
+    "le temps écoulé doit rester inférieur à la maturité du CDS": "elapsed time must stay below the CDS maturity",
     "un spread positif par maturité": "one positive spread per maturity", "un spread par maturité": "one spread per maturity",
     "pas d'historique VIX / SPY en base — lancez le rafraîchissement des taux": "no VIX / SPY history stored — run the rates refresh",
     "aucune chaîne SPY en base": "no SPY option chain stored", "pas de courbe USD": "no USD curve",

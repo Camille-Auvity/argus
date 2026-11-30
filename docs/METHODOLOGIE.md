@@ -890,6 +890,7 @@ Chaque position est valorisée avec le pricer adapté :
 | Swap de variance | variance réalisée depuis le départ (historique) + strike juste de la durée restante répliqué sur la surface SVI (section 12.5) ; quantité = notionnel vega |
 | Option de change | Garman-Kohlhagen à la vol du smile de la position (ATM, RR et BF saisis) au strike ; sous-jacent EUR/USD ; quantité = nominal en EUR |
 | CDS | bootstrap de la courbe de spreads de la position, puis jambes ISDA (section 20) ; quantité = nominal, positive pour un acheteur de protection |
+| Unwind et base CDS-obligation | exemple du cours (400 → 300 bp), RPV01 recalculé à la main, décomposition additive, espérance de la position opposée = valeur d'unwind, z-spread et asset swap aller-retour, base PECS nulle au prix CDS, espérance du montage = décote |
 
 **Données de marché** : dernier cours, dividende, courbe de la devise. La volatilité est la vol ATM de la surface SVI à la maturité de la position quand le sous-jacent a des options cotées, sinon la vol réalisée sur un an.
 
@@ -1418,6 +1419,62 @@ La survie de Merton $Q(T) = N(d_2(T))$ est échantillonnée chaque trimestre. On
 - un point de défaut incertain (CreditGrades) ;
 - des sauts dans la valeur des actifs.
 
+### 20.7 Unwind d'un CDS existant
+
+*Fichier : `qplat/credit/unwind.py`*
+
+Après la signature, le spread au pair $S(t)$ de la maturité restante s'éloigne du coupon $c$. Pour l'acheteur de protection :
+
+$$
+\text{MTM}_{clean} = (S(t) - c)\,\text{RPV01}(t), \qquad \text{MTM}_{dirty} = \text{MTM}_{clean} - \text{prime courue}
+$$
+
+Pour un CDS traité au pair, $c = S(0)$ : c'est la formule $(S(t) - S(0)) \times \text{RPV01}$. La valeur clean fait repartir le couru d'aujourd'hui, et le couru se règle à part, non actualisé.
+
+**Décomposition du P&L.** Avec $V(T, S)$ la valeur clean à la maturité $T$ sous la courbe de spreads $S$, $\tau$ le temps écoulé et $\text{RPV01}_0$ le RPV01 à la maturité restante sous la courbe d'entrée, le P&L total est $V(T-\tau, S_t) - V(T, S_0)$ plus le portage. Il se décompose exactement :
+
+| Effet | Formule (acheteur) |
+|---|---|
+| Portage | $-c\,\tau \times 365/360$ (primes payées et courues, non capitalisées) |
+| Roll-down | $V(T-\tau, S_0) - V(T, S_0)$ |
+| Spread, 1er ordre | $(S(t) - S_{roll}) \times \text{RPV01}_0$ |
+| Spread, convexité | $V(T-\tau, S_t) - V(T-\tau, S_0)$ moins le 1er ordre |
+
+La courbe de taux du jour sert aux deux dates : l'effet des taux n'est pas mesuré.
+
+**Unwind ou position opposée.** Prendre la position inverse à $S(t)$ annule les jambes de protection et laisse un flux $S(t) - c$ jusqu'au défaut ou à l'échéance. Son espérance est la valeur d'unwind, mais le montant reçu dépend de la date du défaut.
+
+**Positions en portefeuille.** Chaque CDS détenu est dénoué avec sa propre courbe de spreads. Le P&L de prix part du prix d'entrée, le portage de la date d'ajout. La courbe d'entrée n'est pas conservée : il n'y a donc pas de décomposition roll-down / spread.
+
+### 20.8 Base CDS-obligation
+
+*Fichier : `qplat/credit/basis.py`*
+
+$$
+\text{base} = S_{CDS}(T) - \text{spread de l'obligation}
+$$
+
+Trois mesures du spread, pour une obligation de prix dirty $B$ et de flux $CF_i$ :
+- **z-spread** $z$ (continu) : $\sum_i CF_i\, P(0,t_i)\, e^{-z t_i} = B$ ;
+- **asset swap au pair** : $(B_{sans\ risque} - B) / (100 \times A)$, avec $A$ l'annuité sans risque, trimestrielle en ACT/360 ;
+- **PECS** (*par-equivalent CDS spread*) : on multiplie la courbe d'intensité du CDS par le facteur $k$ qui redonne $B$, puis on calcule le spread CDS au pair de cette courbe. Il n'y a pas de solution si $B$ dépasse le prix sans risque ou passe sous la valeur de recouvrement.
+
+Prix déduit de la courbe CDS (recouvrement d'une fraction $R$ du nominal, coupon couru perdu) :
+
+$$
+B_{CDS} = \sum_i CF_i\, P(0,t_i)\, Q(t_i) + 100\,R \int_0^T P(0,t)\, dF(t)
+$$
+
+Le PECS est la comparaison la plus homogène : sa base est nulle quand $B = B_{CDS}$. Le z-spread et l'asset swap gardent alors un écart, car ils ignorent le recouvrement et n'utilisent pas les mêmes conventions.
+
+**Montage.** On achète l'obligation et une protection de nominal $N$ au spread au pair. En cas de défaut à $\tau$, on reçoit $100R + (1-R)N$ ; les flux sont actualisés à la courbe plus un coût de financement. Deux couvertures :
+- $N = 100$ : le défaut rend 100, quel que soit le recouvrement ;
+- $N = (B - 100R)/(1-R)$ : gain nul en cas de défaut immédiat, pour le recouvrement supposé.
+
+Un CDS au pair vaut zéro. Sans coût de financement, l'espérance du montage est donc exactement la décote $B_{CDS} - B$, quel que soit $N$.
+
+**Limites.** Pas d'option *cheapest-to-deliver*, de repo, de risque de contrepartie ni de jours fériés. Spreads et prix sont saisis. La courbe d'actualisation est celle des emprunts d'État.
+
 ---
 
 ## 21. Options de taux et de change
@@ -1596,7 +1653,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 251 tests*
+*Dossier : `tests/` — 266 tests*
 
 | Référence | Vérification |
 |---|---|
@@ -1643,6 +1700,8 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 26. Références
 
+- O'Kane, D. et Turnbull, S. (2003). *Valuation of Credit Default Swaps*. Lehman Brothers.
+- Hull, J., Predescu, M. et White, A. (2004). The relationship between credit default swap spreads, bond yields, and credit rating announcements. *Journal of Banking & Finance*.
 - Black, F. & Scholes, M. (1973). *The Pricing of Options and Corporate Liabilities*. Journal of Political Economy.
 - Merton, R. (1973). *Theory of Rational Option Pricing*. Bell Journal of Economics.
 - Merton, R. (1974). *On the Pricing of Corporate Debt: The Risk Structure of Interest Rates*. Journal of Finance.

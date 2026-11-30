@@ -352,3 +352,35 @@ def test_surface_history(client):
     assert j["dates"] == ["2026-11-02", "2026-11-03"] and j["atm"]["atm_3m"] == [0.24, 0.24]
     assert j["atm"]["atm_6m"] == [None, None] and j["days"] == [30, 91] and j["grids"][1][1][2] is None
     assert client.get("/api/models/MC.PA/surface/history").status_code == 404
+
+
+def test_credit_desk(client):
+    db = services.get_db()
+    flat = lambda s: [s] * 6  # noqa: E731
+    body = {"entry_spreads_bp": flat(400), "spreads_bp": flat(300), "maturity": 5, "elapsed": 1}
+    u = client.post("/api/credit/unwind", json=body).json()
+    assert u["clean"] == pytest.approx(-0.01 * u["rpv01"] * 1e7, rel=1e-6)
+    assert u["total"] == pytest.approx(u["carry"] + u["rolldown"] + u["spread_linear"] + u["spread_convexity"])
+    zero = next(x for x in u["ladder"] if x["shift_bp"] == 0)
+    assert zero["exact"] == pytest.approx(u["clean"]) and zero["linear"] == pytest.approx(u["clean"])
+    assert client.post("/api/credit/unwind", json={**body, "elapsed": 5}).status_code == 422
+    en = client.post("/api/credit/unwind", json={**body, "elapsed": 5}, headers={"Accept-Language": "en"})
+    assert en.status_code == 422
+    assert client.post("/api/credit/unwind", json={**body, "spreads_bp": flat(-1)}).status_code == 422
+
+    b = client.post("/api/credit/basis", json={}).json()
+    assert b["clean"] == pytest.approx(b["model_clean"]) and b["basis_pecs_bp"] == pytest.approx(0, abs=1e-4)
+    cheap = client.post("/api/credit/basis", json={"clean_price": b["model_clean"] - 2}).json()
+    assert cheap["basis_pecs_bp"] < 0 and cheap["package"]["expected"] == pytest.approx(2, abs=0.01)
+    rich = client.post("/api/credit/basis", json={"clean_price": 200}).json()
+    assert rich["pecs_bp"] is None
+
+    maturity = (pd.Timestamp.today() + pd.Timedelta(days=1400)).strftime("%Y-%m-%d")
+    pid = db.add_position("cds", -2e6, {"reference": "X", "currency": "USD", "maturity": maturity, "coupon_bp": 100,
+                                       "recovery": 0.4, "spreads_bp": [40, 55, 70, 95, 110, 120]}, None, 0.0)
+    try:
+        p = next(x for x in client.get("/api/credit/unwind/positions").json()["positions"] if x["id"] == pid)
+        assert p["side"] == "seller" and p["clean"] > 0 and p["accrued"] >= 0
+        assert p["total"] == pytest.approx(p["price_pnl"] + p["carry"])
+    finally:
+        db.delete_position(pid)

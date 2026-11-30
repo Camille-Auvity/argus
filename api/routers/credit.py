@@ -16,6 +16,9 @@ from qplat.credit import (
     CDS, bootstrap_hazard, calibrate_merton, cds_legs, cds_risk, implied_equity_vol, merton_cds_spreads,
     merton_hazard_curve, term_structure,
 )
+from qplat.credit.basis import cds_bond_basis, expected_package, package_npv, risky_bond_price
+from qplat.credit.unwind import offset_outcomes, unwind, unwind_position
+from qplat.instruments.fixed_income import FixedRateBond
 from qplat.data.market import FX_TICKERS, realized_vol
 
 router = APIRouter(prefix="/api/credit", tags=["credit"])
@@ -221,3 +224,152 @@ def merton(req: MertonRequest):
     from api.routers.pricing import _curve_version
 
     return _merton_cached(req.model_dump_json(), _curve_version(RateSpec(mode="curve", currency=req.currency)))
+
+
+# ----------------------------------------------------------------------------- CDS unwind
+
+class SpreadCurveIn(BaseModel):
+    tenors: list[float] = Field(default=[1, 2, 3, 5, 7, 10], min_length=1, max_length=12)
+    recovery: float = Field(0.4, ge=0, le=0.95)
+    rate: RateSpec = RateSpec()
+
+
+def _spread_curve(tenors: list[float], spreads_bp: list[float]) -> tuple[list[float], np.ndarray]:
+    if len(tenors) != len(spreads_bp) or min(spreads_bp) <= 0 or min(tenors) <= 0:
+        raise HTTPException(422, "un spread positif par maturité")
+    order = np.argsort(tenors)
+    return [float(tenors[i]) for i in order], np.array([spreads_bp[i] for i in order]) * 1e-4
+
+
+class UnwindRequest(SpreadCurveIn):
+    entry_spreads_bp: list[float] = Field(min_length=1, max_length=12)
+    spreads_bp: list[float] = Field(min_length=1, max_length=12)
+    maturity: float = Field(5.0, ge=0.25, le=30)
+    elapsed: float = Field(1.0, ge=0)
+    coupon_bp: Optional[float] = Field(None, ge=0, le=5000, description="None : traité au pair")
+    notional: float = Field(10_000_000, gt=0)
+    side: Literal["buyer", "seller"] = "buyer"
+
+
+@router.post("/unwind")
+def unwind_cds(req: UnwindRequest):
+    """Close-out value of an existing CDS, P&L attribution since the trade date, unwind versus offsetting trade."""
+    if req.elapsed > req.maturity - 1 / 365:
+        raise HTTPException(422, "le temps écoulé doit rester inférieur à la maturité du CDS")
+    tenors, s0 = _spread_curve(req.tenors, req.entry_spreads_bp)
+    _, s1 = _spread_curve(req.tenors, req.spreads_bp)
+    curve = _curve(req.rate)
+    buyer = req.side == "buyer"
+    args = dict(recovery=req.recovery, coupon=None if req.coupon_bp is None else req.coupon_bp * 1e-4, buyer=buyer)
+    try:
+        r, hazard = unwind(req.maturity, req.elapsed, tenors, s0, s1, curve, **args)
+        # clean value against a parallel move of today's curve: exact revaluation vs the RPV01 straight line
+        live = CDS(maturity=r.remaining, coupon=r.coupon, recovery=req.recovery)
+        risk, _ = cds_risk(live, tenors, s1, curve, buyer=buyer)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    n, sign = req.notional, 1.0 if buyer else -1.0
+    ladder = []
+    for d in range(-200, 501, 50):
+        shifted = s1 + d * 1e-4
+        if shifted.min() <= 0:
+            continue
+        try:
+            v = cds_legs(live, bootstrap_hazard(tenors, shifted, curve, req.recovery), curve).upfront(r.coupon)
+        except ValueError:
+            continue
+        ladder.append({"shift_bp": d, "exact": sign * v * n, "linear": (r.clean + d * 1e-4 * r.rpv01 * sign) * n})
+    taus = np.linspace(0, r.remaining, 81)
+    offset = sign * offset_outcomes(live, r.par_now, curve, taus) * n
+    money = {k: getattr(r, k) * n for k in ("clean", "accrued", "dirty", "entry_value", "carry", "rolldown", "spread_pnl",
+                                            "spread_linear", "spread_convexity", "total")}
+    return {"remaining": r.remaining, "coupon_bp": r.coupon * 1e4, "par_entry_bp": r.par_entry * 1e4,
+            "par_now_bp": r.par_now * 1e4, "rpv01": r.rpv01, **money, "cs01": risk.cs01 * n,
+            "jump_to_default": risk.jump_to_default * n,
+            "survival_to_maturity": float(hazard.survival(r.remaining)), "ladder": ladder,
+            "offset": {"tau": taus.tolist(), "pv": offset.tolist()}}
+
+
+@router.get("/unwind/positions")
+def unwind_positions():
+    """Close-out value and carry of every CDS held in the portfolio, with its own stored spread curve."""
+    from datetime import date
+
+    from qplat.risk.portfolio import CDS_TENORS
+
+    today, out = date.today(), []
+    for row in services.get_db().positions():
+        if row["kind"] != "cds":
+            continue
+        q = row["params"]
+        remaining = (date.fromisoformat(q["maturity"]) - today).days / 365
+        if remaining <= 0:
+            continue
+        held = max((today - date.fromisoformat(row["created_at"][:10])).days, 0)
+        buyer, n = row["quantity"] > 0, abs(row["quantity"])
+        curve = _curve(RateSpec(mode="curve", currency=q["currency"]))
+        cds = CDS(maturity=remaining, coupon=q["coupon_bp"] * 1e-4, recovery=q.get("recovery", 0.4))
+        base = {"id": row["id"], "label": row["label"] or q.get("reference", "CDS"), "currency": q["currency"],
+                "side": "buyer" if buyer else "seller", "notional": n, "coupon_bp": q["coupon_bp"],
+                "maturity": q["maturity"], "held_days": held}
+        try:
+            u = unwind_position(cds, q.get("tenors", CDS_TENORS), np.array(q["spreads_bp"]) * 1e-4, curve, buyer,
+                                row["entry_price"], held / 365)
+        except ValueError as exc:
+            out.append({**base, "error": str(exc)})
+            continue
+        out.append({**base, "error": None, "par_bp": u["par_spread"] * 1e4, "rpv01": u["rpv01"],
+                    **{k: None if u[k] is None else u[k] * n for k in ("clean", "accrued", "dirty", "price_pnl", "carry", "total")}})
+    return {"positions": out}
+
+
+# ----------------------------------------------------------------------------- CDS-bond basis
+
+class BasisRequest(SpreadCurveIn):
+    spreads_bp: list[float] = Field(default=[40, 55, 70, 95, 110, 120], min_length=1, max_length=12)
+    maturity: float = Field(5.0, ge=0.25, le=30)
+    coupon_rate: float = Field(0.05, ge=0, le=0.3)
+    frequency: Literal[1, 2, 4] = 2
+    clean_price: Optional[float] = Field(None, gt=0, le=300, description="None : prix déduit de la courbe CDS")
+    funding_bp: float = Field(0.0, ge=-500, le=2000)
+    hedge: Literal["face", "neutral"] = "face"
+
+
+@router.post("/basis")
+def bond_basis(req: BasisRequest):
+    """Z-spread, asset swap and par-equivalent CDS spread of a bond against its issuer's CDS, and the basis package."""
+    tenors, s = _spread_curve(req.tenors, req.spreads_bp)
+    curve = _curve(req.rate)
+    bond = FixedRateBond(maturity=req.maturity, coupon_rate=req.coupon_rate, frequency=req.frequency)
+    acc = bond.accrued_interest()
+    try:
+        hazard = bootstrap_hazard(tenors, s, curve, req.recovery)
+        dirty = (risky_bond_price(bond, hazard, curve, req.recovery) if req.clean_price is None
+                 else req.clean_price + acc)
+        b = cds_bond_basis(bond, dirty, hazard, curve, req.recovery)
+        fund = req.funding_bp * 1e-4
+        neutral = max((dirty - req.recovery * bond.face) / (1 - req.recovery), 0.0)
+        hedge = bond.face if req.hedge == "face" else neutral
+        # points on both sides of each coupon date: the gain jumps there
+        coupons = bond.coupon_times()
+        taus = np.unique(np.clip(np.concatenate([np.linspace(1e-9, req.maturity - 1e-6, 61), coupons - 1e-6, coupons + 1e-6]),
+                                 1e-9, req.maturity - 1e-6))
+        npv = package_npv(bond, dirty, b.cds_spread, curve, req.recovery, hedge, np.append(taus, req.maturity + 1), fund)
+        expected = expected_package(bond, dirty, b.cds_spread, hazard, curve, req.recovery, hedge, fund)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    prices = np.unique(np.append(np.round(np.linspace(b.model_price - 8, b.model_price + 4, 25), 6), round(dirty, 6)))
+    sweep = []
+    for p in prices[prices > 1]:
+        x = cds_bond_basis(bond, float(p), hazard, curve, req.recovery)
+        sweep.append({"clean": float(p - acc), "z": (x.cds_spread - x.z_spread) * 1e4,
+                      "asw": (x.cds_spread - x.asset_swap) * 1e4, "pecs": None if x.pecs is None else (x.cds_spread - x.pecs) * 1e4})
+    bp = lambda v: None if v is None else v * 1e4  # noqa: E731
+    return {"cds_bp": bp(b.cds_spread), "z_bp": bp(b.z_spread), "asw_bp": bp(b.asset_swap), "pecs_bp": bp(b.pecs),
+            "basis_z_bp": bp(b.cds_spread - b.z_spread), "basis_asw_bp": bp(b.cds_spread - b.asset_swap),
+            "basis_pecs_bp": None if b.pecs is None else bp(b.cds_spread - b.pecs),
+            "clean": dirty - acc, "accrued": acc, "dirty": dirty, "model_clean": b.model_price - acc,
+            "riskless_clean": b.riskless_price - acc,
+            "package": {"hedge": hedge, "neutral_hedge": neutral, "default_now": float(npv[0]), "survival": float(npv[-1]),
+                        "expected": expected, "tau": taus.tolist(), "npv": npv[:-1].tolist()},
+            "sweep": sweep}

@@ -890,6 +890,7 @@ Each position is valued with the appropriate pricer:
 | Variance swap | realised variance since inception (history) + fair strike of the remaining life replicated on the SVI surface (section 12.5); quantity = vega notional |
 | FX option | Garman-Kohlhagen at the position's smile vol (ATM, RR and BF entered) at the strike; underlying EUR/USD; quantity = EUR notional |
 | CDS | bootstrap of the position's spread curve, then ISDA legs (section 20); quantity = notional, positive for a protection buyer |
+| Unwind and CDS-bond basis | lecture example (400 → 300 bp), RPV01 recomputed by hand, additive attribution, expected offsetting trade = unwind value, z-spread and asset-swap round trips, zero PECS basis at the CDS price, expected package = cheapness |
 
 **Market data**: last price, dividend, the currency's curve. The volatility is the SVI surface's ATM vol at the position's maturity when the underlying has listed options, otherwise the one-year realised vol.
 
@@ -1418,6 +1419,62 @@ The Merton survival $Q(T) = N(d_2(T))$ is sampled every quarter. A piecewise-con
 - an uncertain default point (CreditGrades);
 - jumps in asset value.
 
+### 20.7 Unwinding an existing CDS
+
+*File: `qplat/credit/unwind.py`*
+
+After the trade, the par spread $S(t)$ of the remaining maturity drifts away from the coupon $c$. For the protection buyer:
+
+$$
+\text{MTM}_{clean} = (S(t) - c)\,\text{RPV01}(t), \qquad \text{MTM}_{dirty} = \text{MTM}_{clean} - \text{accrued premium}
+$$
+
+For a CDS traded at par, $c = S(0)$: this is the formula $(S(t) - S(0)) \times \text{RPV01}$. The clean value restarts accruing today, and the accrued premium is settled apart, undiscounted.
+
+**P&L attribution.** With $V(T, S)$ the clean value at maturity $T$ under the spread curve $S$, $\tau$ the elapsed time and $\text{RPV01}_0$ the RPV01 at the remaining maturity under the entry curve, total P&L is $V(T-\tau, S_t) - V(T, S_0)$ plus carry. It splits exactly:
+
+| Effect | Formula (buyer) |
+|---|---|
+| Carry | $-c\,\tau \times 365/360$ (premiums paid and accrued, not capitalised) |
+| Roll-down | $V(T-\tau, S_0) - V(T, S_0)$ |
+| Spread, first order | $(S(t) - S_{roll}) \times \text{RPV01}_0$ |
+| Spread, convexity | $V(T-\tau, S_t) - V(T-\tau, S_0)$ minus the first order |
+
+Today's rate curve is used at both dates: the rate effect is not measured.
+
+**Unwind or offsetting trade.** Taking the opposite position at $S(t)$ cancels the protection legs and leaves a stream $S(t) - c$ until default or maturity. Its expectation is the unwind value, but the amount received depends on the default time.
+
+**Portfolio positions.** Each CDS held is unwound on its own spread curve. Price P&L starts from the entry price, carry from the date added. The entry curve is not kept, so there is no roll-down / spread split.
+
+### 20.8 CDS-bond basis
+
+*File: `qplat/credit/basis.py`*
+
+$$
+\text{basis} = S_{CDS}(T) - \text{bond spread}
+$$
+
+Three measures of the spread, for a bond with dirty price $B$ and cash flows $CF_i$:
+- **z-spread** $z$ (continuous): $\sum_i CF_i\, P(0,t_i)\, e^{-z t_i} = B$;
+- **par asset swap**: $(B_{risk\text{-}free} - B) / (100 \times A)$, with $A$ the risk-free annuity, quarterly ACT/360;
+- **PECS** (par-equivalent CDS spread): the CDS intensity curve is multiplied by the factor $k$ that reprices $B$, and the par CDS spread of that curve is computed. There is no solution if $B$ exceeds the risk-free price or falls below the recovery value.
+
+Price implied by the CDS curve (recovery of a fraction $R$ of face, accrued coupon lost):
+
+$$
+B_{CDS} = \sum_i CF_i\, P(0,t_i)\, Q(t_i) + 100\,R \int_0^T P(0,t)\, dF(t)
+$$
+
+The PECS is the most like-for-like comparison: its basis is zero when $B = B_{CDS}$. The z-spread and the asset swap then still show a gap, since they ignore recovery and use different conventions.
+
+**Package.** Buy the bond and protection of notional $N$ at the par spread. On default at $\tau$, $100R + (1-R)N$ is received; flows are discounted at the curve plus a funding cost. Two hedges:
+- $N = 100$: default pays back 100, whatever the recovery;
+- $N = (B - 100R)/(1-R)$: zero gain on immediate default, for the assumed recovery.
+
+A par CDS is worth zero. Without funding cost, the expected package gain is therefore exactly the cheapness $B_{CDS} - B$, whatever $N$.
+
+**Limits.** No cheapest-to-deliver option, repo, counterparty risk or holidays. Spreads and prices are user inputs. The discount curve is the government curve.
+
 ---
 
 ## 21. Rate and FX options
@@ -1596,7 +1653,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 251 tests*
+*Folder: `tests/` — 266 tests*
 
 | Reference | Check |
 |---|---|
@@ -1643,6 +1700,8 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 26. References
 
+- O'Kane, D. and Turnbull, S. (2003). *Valuation of Credit Default Swaps*. Lehman Brothers.
+- Hull, J., Predescu, M. and White, A. (2004). The relationship between credit default swap spreads, bond yields, and credit rating announcements. *Journal of Banking & Finance*.
 - Black, F. & Scholes, M. (1973). *The Pricing of Options and Corporate Liabilities*. Journal of Political Economy.
 - Merton, R. (1973). *Theory of Rational Option Pricing*. Bell Journal of Economics.
 - Merton, R. (1974). *On the Pricing of Corporate Debt: The Risk Structure of Interest Rates*. Journal of Finance.
