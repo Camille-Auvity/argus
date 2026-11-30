@@ -934,6 +934,7 @@ Each position is valued with the appropriate pricer:
 | Variance swap | realised variance since inception (history) + fair strike of the remaining life replicated on the SVI surface (section 12.5); quantity = vega notional |
 | FX option | Garman-Kohlhagen at the position's smile vol (ATM, RR and BF entered) at the strike; underlying EUR/USD; quantity = EUR notional |
 | Calendars and FRA | published Easter dates, 2026 NYSE and Fed and 2025 TARGET holidays, 252 NYSE sessions in 2024, rolling and month end, dates of a 5-year EUR swap, bond payments, FRA forward and replication, chained consecutive FRAs |
+| Swaptions | Hull example (2.07), parity, cash settlement against Monte Carlo, implied vol round trips, Greeks; Libor market model: bonds and options on forwards repriced, martingale swap rate, agreement with Rebonato |
 | CDS | bootstrap of the position's spread curve, then ISDA legs (section 20); quantity = notional, positive for a protection buyer |
 | Unwind and CDS-bond basis | 400 → 300 bp example, RPV01 recomputed by hand, additive attribution, expected offsetting trade = unwind value, z-spread and asset-swap round trips, zero PECS basis at the CDS price, expected package = cheapness |
 
@@ -1618,6 +1619,49 @@ The weights $x_i(K)$ solve the $3 \times 3$ system that matches the vega, vanna 
 
 **Limit.** ATM, RR and BF quotes are not published for free. The ATM vol starts from EUR/USD's 1-year realised vol; the risk reversal and the butterfly are entered by hand.
 
+### 21.5 Swaptions
+
+*Files: `qplat/pricers/swaption.py`, `api/routers/swaptions.py`*
+
+A European swaption expiring at $T$ gives the right to enter a swap $[T_0, T_n]$ at the fixed rate $K$. Dates follow the currency's calendar (section 2.4): start 2 business days after exercise, *modified following* payments, fixed leg in 30/360 (EUR) or ACT/360 (USD).
+
+$$
+A(t) = \sum_i \delta_i P(t, T_i), \qquad S(t) = \frac{P(t,T_0) - P(t,T_n)}{A(t)}
+$$
+
+On a single curve, $S$ is a martingale when $A$ is the numeraire. The payer is therefore worth $N A(0)\, \mathbb{E}^A[(S_T - K)^+]$, computed with Black-76 or Bachelier. Parity: payer − receiver $= N A(0)(S_0 - K)$.
+
+**Cash settlement.** The payoff uses an annuity that only depends on the swap rate, paid at $T_0$:
+
+$$
+c(S) = \sum_{i=1}^{n} \frac{1/m}{(1 + S/m)^i}
+$$
+
+- **Market formula**: $N P(0,T_0)\, c(S_0)\, \mathbb{E}[(S_T-K)^+]$. It treats $c$ as a numeraire, which it is not.
+- **Consistent value**: $N A(0)\, \mathbb{E}^A\!\left[(a S_T + b)\, c(S_T)\, (S_T - K)^+\right]$, where $P(T,T_0)/A(T) = a S_T + b$ is the linear swap-rate model. $b = 1/\sum_i \delta_i$, and $a$ is such that $a S_0 + b = P(0,T_0)/A(0)$. The integral is computed by Gauss-Legendre, split at the strike.
+
+The gap is small for short options and grows with the expiry and the swap tenor.
+
+**Black or normal vol.** The rule $\sigma_N \approx \sigma_B F$ only holds at the money and for small $\sigma_B\sqrt T$. The page solves the exact vol at each strike.
+
+**Greeks.** DV01 and gamma by shifting the curve, vol held; vega per 1% of Black vol or 1 bp of normal vol; delta $\phi N(\phi d)$, the forward swap notional that hedges the rate move.
+
+**Caps and swaptions in one model.** Black assumes lognormal forwards for caps and a lognormal swap rate for swaptions. But $S_0 = \sum_i w_i F_i$: the two assumptions are incompatible. The forwards are simulated together (Libor market model) under the $T_0$-forward measure:
+
+$$
+\frac{dF_i}{F_i} = \sigma_i \left[ \sum_{j \le i} \frac{\rho_{ij}\, \sigma_j \tau_j F_j}{1 + \tau_j F_j}\, dt + dW_i \right], \qquad \rho_{ij} = e^{-\beta |i-j|}
+$$
+
+Log-Euler scheme with a predictor-corrector drift and antithetic draws. The implied vol of each swaption follows, compared with Rebonato's approximation (frozen weights):
+
+$$
+\sigma_S \approx \frac{\sqrt{\sum_{i,j} w_i w_j F_i F_j\, \rho_{ij}\, \sigma_i \sigma_j}}{\sum_i w_i F_i}
+$$
+
+**In the portfolio**, the swaption is worth zero after its expiry: the swap resulting from exercise is not booked.
+
+**Limits.** Vols are user inputs, one vol per option (no smile), government curve instead of OIS and swap curves.
+
 ---
 
 ## 22. Data and orchestration
@@ -1698,7 +1742,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 281 tests*
+*Folder: `tests/` — 297 tests*
 
 | Reference | Check |
 |---|---|
@@ -1745,6 +1789,8 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 26. References
 
+- Brace, A., Gatarek, D. and Musiela, M. (1997). The market model of interest rate dynamics. *Mathematical Finance*.
+- Rebonato, R. (2002). *Modern Pricing of Interest-Rate Derivatives*. Princeton.
 - O'Kane, D. and Turnbull, S. (2003). *Valuation of Credit Default Swaps*. Lehman Brothers.
 - Hull, J., Predescu, M. and White, A. (2004). The relationship between credit default swap spreads, bond yields, and credit rating announcements. *Journal of Banking & Finance*.
 - Black, F. & Scholes, M. (1973). *The Pricing of Options and Corporate Liabilities*. Journal of Political Economy.

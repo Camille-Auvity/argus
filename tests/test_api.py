@@ -414,3 +414,29 @@ def test_fra_and_calendars(client):
     bad = client.post("/api/portfolio/positions", json={"kind": "fra", "quantity": 1, "params": {
         "currency": "EUR", "start_months": 6, "end_months": 3}})
     assert bad.status_code == 422
+
+
+def test_swaptions(client):
+    r = client.post("/api/swaptions/price", json={}).json()
+    assert r["strike"] == r["swap_rate"] and r["greeks"]["price"] == pytest.approx(r["settlement"]["swap"]) and r["greeks"]["dv01"] > 0
+    back = client.post("/api/swaptions/price", json={"market_price": r["greeks"]["price"]}).json()
+    assert back["implied_vol"] == pytest.approx(0.009, rel=1e-6)
+    cash = client.post("/api/swaptions/price", json={"settlement": "cash", "kind": "receiver"}).json()
+    assert cash["greeks"]["price"] == pytest.approx(cash["settlement"]["cash_market"])
+    b = client.post("/api/swaptions/price", json={"model": "black", "vol": 0.3}).json()
+    assert b["other_vol"] == pytest.approx(b["rule_normal"], rel=0.02)
+    assert client.post("/api/swaptions/price", json={"model": "black", "vol": 0.3, "strike": -0.01}).status_code == 422
+    c = client.post("/api/swaptions/consistency", json={}).json()
+    assert c["atm_vol"] == pytest.approx(c["rebonato"], abs=0.01) and c["atm_vol"] < c["cap_vol"] and len(c["rows"]) == 9
+
+    expiry = (pd.Timestamp.today() + pd.Timedelta(days=700)).strftime("%Y-%m-%d")
+    body = {"kind": "swaption", "quantity": 1e7, "params": {"currency": "EUR", "expiry": expiry, "tenor_years": 5, "vol": 0.009}}
+    p = client.post("/api/portfolio/positions", json=body).json()
+    try:
+        row = next(x for x in client.get("/api/portfolio").json()["positions"] if x["id"] == p["id"])
+        assert row["error"] is None and row["dv01"] < 0 < row["vega"] and p["entry_price"] > 0
+        assert client.get("/api/portfolio/risk").status_code == 200
+    finally:
+        client.delete(f"/api/portfolio/positions/{p['id']}")
+    for bad in ({"expiry": "2020-01-01"}, {"tenor_years": 0}, {"vol": 0}, {"settlement": "gold"}, {"strike": None, "currency": "GBP"}):
+        assert client.post("/api/portfolio/positions", json={**body, "params": {**body["params"], **bad}}).status_code == 422

@@ -507,7 +507,7 @@ export const modelsApi = {
 
 // ----------------------------------------------------------------------------- portfolio
 
-export type PositionKind = "equity" | "option" | "barrier" | "digital" | "asian" | "cliquet" | "autocall" | "bond" | "future" | "cds" | "capfloor" | "fra" | "fxoption" | "varswap";
+export type PositionKind = "equity" | "option" | "barrier" | "digital" | "asian" | "cliquet" | "autocall" | "bond" | "future" | "cds" | "capfloor" | "fra" | "swaption" | "fxoption" | "varswap";
 
 export interface Exposure {
   key: string;
@@ -667,6 +667,32 @@ export interface MertonResponse {
   by_equity: { move: number; spread_bp: number; pd: number; distance_to_default: number }[];
   implied_equity_vol: number | null;
 }
+
+export interface SwaptionRequest {
+  currency: Currency; expiry_months: number; tenor_years: number; frequency: number; kind: "payer" | "receiver"; settlement: "swap" | "cash";
+  strike: number | null; model: "black" | "bachelier"; vol: number; notional: number; market_price: number | null;
+}
+
+export interface SwaptionResponse {
+  expiry: string; start: string; swap_rate: number; strike: number; annuity: number; cash_annuity: number; price_bp: number;
+  greeks: { price: number; dv01: number; gamma_1bp: number; vega: number; theta: number; hedge_ratio: number };
+  settlement: { swap: number; cash_market: number; cash_tsr: number };
+  other_vol: number | null; rule_normal: number | null; atm_normal: number | null; implied_vol: number | null; forward_swap_value: number;
+  profile: { strike: number[]; payer: number[]; receiver: number[] };
+  smile: { strike: number; black: number | null; normal: number | null }[];
+}
+
+export interface ConsistencyRequest { currency: Currency; expiry_months: number; tenor_years: number; vol: number; beta: number }
+export interface ConsistencyResponse {
+  swap_rate: number; cap_vol: number; rebonato: number; atm_vol: number | null; n_paths: number; log_skew: number; price_gap_bp: number; end_correlation: number;
+  rows: { moneyness: number; strike: number; price_bp: number; se_bp: number; vol: number | null; lo: number | null; hi: number | null }[];
+  by_beta: { beta: number[]; vol: number[] };
+}
+
+export const swaptionApi = {
+  price: (req: SwaptionRequest) => post<SwaptionResponse>("/api/swaptions/price", req),
+  consistency: (req: ConsistencyRequest) => post<ConsistencyResponse>("/api/swaptions/consistency", req),
+};
 
 export interface DateInfo { date: string; unadjusted: string; reason: string | null }
 

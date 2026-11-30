@@ -14,7 +14,7 @@ import { tr } from "../lib/i18n";
 const KIND_PAIRS: Record<PositionKind, [string, string]> = {
   equity: ["Action", "Equity"], option: ["Option", "Option"], barrier: ["Barrière", "Barrier"], digital: ["Digitale", "Digital"],
   asian: ["Asiatique", "Asian"], cliquet: ["Cliquet", "Cliquet"], autocall: ["Autocall", "Autocall"], bond: ["Obligation", "Bond"],
-  future: ["Future", "Future"], cds: ["CDS", "CDS"], capfloor: ["Cap / floor", "Cap / floor"], fra: ["FRA", "FRA"], fxoption: ["Option de change", "FX option"],
+  future: ["Future", "Future"], cds: ["CDS", "CDS"], capfloor: ["Cap / floor", "Cap / floor"], fra: ["FRA", "FRA"], swaption: ["Swaption", "Swaption"], fxoption: ["Option de change", "FX option"],
   varswap: ["Swap de variance", "Variance swap"],
 };
 const KIND_LABEL = new Proxy({} as Record<PositionKind, string>, { get: (_, k: string) => KIND_PAIRS[k as PositionKind] && tr(...KIND_PAIRS[k as PositionKind]) });
@@ -204,7 +204,7 @@ function PositionLine({ p, onDelete }: { p: PositionRow; onDelete: () => void })
       </td>
       <td className="muted">{p.book}</td>
       <td>{num(p.quantity, 0)}{p.params.multiplier ? <span className="muted"> ×{String(p.params.multiplier)}</span> : null}</td>
-      <td>{cds || p.kind === "capfloor" || p.kind === "fra" ? <>{num(p.unit_price != null ? p.unit_price * 100 : null, 3)} <span className="muted">{tr("% nom.", "% notional")}</span></>
+      <td>{cds || ["capfloor", "fra", "swaption"].includes(p.kind) ? <>{num(p.unit_price != null ? p.unit_price * 100 : null, 3)} <span className="muted">{tr("% nom.", "% notional")}</span></>
         : p.kind === "fxoption" ? <>{num(p.unit_price != null ? p.unit_price * 1e4 : null, 1)} <span className="muted">pips</span></>
         : p.kind === "varswap" ? <>{num(p.unit_price, 3)} <span className="muted">× vega</span></>
         : <>{num(p.unit_price, 2)} <span className="muted">{p.currency}</span></>}</td>
@@ -289,6 +289,7 @@ function AddPosition({ onDone }: { onDone: () => void }) {
     cf_kind: "cap", cf_currency: "USD", cf_maturity: inMonths(60), cf_frequency: 4, cf_atm: true, cf_strike: 0.04,
     cf_model: "bachelier", cf_vol: 0.01,
     fx_type: "call", fx_expiry: inMonths(6), fx_strike: 1.12, fx_atm: 0.07, fx_rr: 0.003, fx_bf: 0.0025,
+    sw_currency: "EUR", sw_kind: "payer", sw_expiry: inMonths(24), sw_tenor: 5, sw_atm: true, sw_strike: 0.03, sw_settlement: "swap", sw_vol: 0.009,
     fra_currency: "EUR", fra_tenor: "3x6", fra_fair: true, fra_strike: 0.03,
     vs_maturity: inMonths(3), vs_fair: true, vs_strike: 0.2,
   });
@@ -312,6 +313,8 @@ function AddPosition({ onDone }: { onDone: () => void }) {
         future: pick("expiry", "multiplier"),
         capfloor: { currency: prm.cf_currency, cf_kind: prm.cf_kind, maturity: prm.cf_maturity, frequency: prm.cf_frequency,
           strike: prm.cf_atm ? null : prm.cf_strike, model: prm.cf_model, vol: prm.cf_vol },
+        swaption: { currency: prm.sw_currency, sw_kind: prm.sw_kind, expiry: prm.sw_expiry, tenor_years: prm.sw_tenor,
+          strike: prm.sw_atm ? null : prm.sw_strike, settlement: prm.sw_settlement, model: "bachelier", vol: prm.sw_vol },
         fra: { currency: prm.fra_currency, start_months: Number(String(prm.fra_tenor).split("x")[0]),
           end_months: Number(String(prm.fra_tenor).split("x")[1]), strike: prm.fra_fair ? null : prm.fra_strike },
         fxoption: { expiry: prm.fx_expiry, strike: prm.fx_strike, option_type: prm.fx_type, atm: prm.fx_atm,
@@ -320,7 +323,7 @@ function AddPosition({ onDone }: { onDone: () => void }) {
         cds: { reference: prm.reference || tr("Émetteur", "Issuer"), currency: prm.cds_currency, maturity: prm.cds_maturity,
           coupon_bp: prm.coupon_bp, recovery: prm.recovery, spreads_bp: prm.spreads_bp },
       };
-      const noTicker = kind === "bond" || kind === "cds" || kind === "capfloor" || kind === "fra" || kind === "fxoption";
+      const noTicker = kind === "bond" || kind === "cds" || kind === "capfloor" || kind === "fra" || kind === "swaption" || kind === "fxoption";
       const body: PositionIn = { kind, quantity, ticker: noTicker ? null : ticker, params: params[kind], book, label };
       return portfolioApi.add(body);
     },
@@ -425,6 +428,20 @@ function AddPosition({ onDone }: { onDone: () => void }) {
           : <NumberField label={tr("Vol log-normale", "Lognormal vol")} value={prm.cf_vol as number} suffix="%" scale={100} min={0.01} digits={1} onChange={set("cf_vol")} />}
       </>
     );
+  } else if (kind === "swaption") {
+    fields = (
+      <>
+        <Segmented label="Type" value={prm.sw_kind as string} onChange={set("sw_kind")} options={[{ value: "payer", label: tr("Payeuse", "Payer") }, { value: "receiver", label: tr("Receveuse", "Receiver") }]} />
+        <Segmented label={tr("Courbe", "Curve")} value={prm.sw_currency as string} onChange={set("sw_currency")} options={[{ value: "USD", label: "USD" }, { value: "EUR", label: "EUR" }]} />
+        <DateField label={tr("Échéance de l'option", "Option expiry")} value={prm.sw_expiry as string} onChange={set("sw_expiry")} />
+        <NumberField label={tr("Durée du swap", "Swap tenor")} value={prm.sw_tenor as number} suffix={tr("ans", "years")} min={1} max={30} digits={0} onChange={(v) => set("sw_tenor")(Math.round(v))} />
+        <SelectField label="Strike" value={prm.sw_atm ? "atm" : "fixed"} onChange={(v: string) => set("sw_atm")(v === "atm")}
+          options={[{ value: "atm", label: tr("ATM (fixé à l'ajout)", "ATM (set when added)") }, { value: "fixed", label: tr("Niveau fixé", "Fixed level") }]} />
+        {!prm.sw_atm && <NumberField label={tr("Niveau du strike", "Strike level")} value={prm.sw_strike as number} suffix="%" scale={100} digits={3} onChange={set("sw_strike")} />}
+        <Segmented label={tr("Règlement", "Settlement")} value={prm.sw_settlement as string} onChange={set("sw_settlement")} options={[{ value: "swap", label: "Swap" }, { value: "cash", label: "Cash" }]} />
+        <NumberField label={tr("Vol normale", "Normal vol")} value={prm.sw_vol as number} suffix="bp" scale={1e4} min={0.0001} digits={1} onChange={set("sw_vol")} />
+      </>
+    );
   } else if (kind === "fra") {
     fields = (
       <>
@@ -491,20 +508,20 @@ function AddPosition({ onDone }: { onDone: () => void }) {
         <SelectField label={tr("Type d'instrument", "Instrument type")} value={kind} onChange={(k: PositionKind) => {
         // a CDS quantity is a notional: switch between unit counts and notionals with sensible defaults
         // notional-quoted kinds get a sensible default size when the type changes
-        const defaults: Partial<Record<PositionKind, number>> = { cds: 10_000_000, capfloor: 10_000_000, fra: 10_000_000, fxoption: 10_000_000, varswap: 100_000 };
+        const defaults: Partial<Record<PositionKind, number>> = { cds: 10_000_000, capfloor: 10_000_000, fra: 10_000_000, swaption: 10_000_000, fxoption: 10_000_000, varswap: 100_000 };
         if (defaults[k] !== defaults[kind]) setQuantity(defaults[k] ?? 1);
         setKind(k);
       }} options={(Object.keys(KIND_PAIRS) as PositionKind[]).map((k) => ({ value: k, label: KIND_LABEL[k] }))} />
       </div>
       <div className="toolbar-grid">
-        {!["bond", "cds", "capfloor", "fra", "fxoption"].includes(kind) && (
+        {!["bond", "cds", "capfloor", "fra", "swaption", "fxoption"].includes(kind) && (
           <SelectField label={tr("Sous-jacent", "Underlying")} value={ticker} onChange={setTicker}
             options={(tickers ?? []).map((t) => ({ value: t.ticker, label: `${t.ticker} — ${t.name}` }))} />
         )}
         <NumberField label={kind === "autocall" || kind === "cliquet" ? tr("Nombre de notes (nominal 100)", "Number of notes (100 notional)") : kind === "bond" ? tr("Nombre de titres (nominal 100)", "Number of bonds (100 notional)")
           : kind === "cds" ? tr("Nominal (> 0 achat de protection, < 0 vente)", "Notional (> 0 buy protection, < 0 sell)")
           : kind === "fra" ? tr("Nominal (> 0 payeur du taux fixe, < 0 receveur)", "Notional (> 0 pays fixed, < 0 receives)")
-          : kind === "capfloor" ? tr("Nominal (négatif = vente)", "Notional (negative = sell)") : kind === "fxoption" ? tr("Nominal en EUR (négatif = vente)", "EUR notional (negative = sell)")
+          : kind === "capfloor" || kind === "swaption" ? tr("Nominal (négatif = vente)", "Notional (negative = sell)") : kind === "fxoption" ? tr("Nominal en EUR (négatif = vente)", "EUR notional (negative = sell)")
           : kind === "varswap" ? tr("Notionnel vega (> 0 achat de variance)", "Vega notional (> 0 buy variance)") : tr("Quantité (négatif = vente)", "Quantity (negative = sell)")}
           value={quantity} digits={2} onChange={setQuantity} />
         {fields}

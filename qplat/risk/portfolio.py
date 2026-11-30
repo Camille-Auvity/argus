@@ -19,6 +19,7 @@ import numpy as np
 from qplat.core.calendars import PAYMENT_CALENDAR, Roll, adjust, roll_back
 from qplat.core.conventions import year_fraction
 from qplat.pricers.fra import FRA, fra_risk
+from qplat.pricers.swaption import Swaption, swaption_greeks
 from qplat.credit import CDS, cds_risk
 from qplat.fx import FXMarket, build_smile, gk_greeks
 from qplat.pricers.capfloor import strip_value
@@ -31,7 +32,7 @@ from qplat.pricers import (
     FuturesPricer, GeometricAsianPricer, MonteCarloAutocallPricer, MonteCarloExoticPricer,
 )
 
-KINDS = ("equity", "option", "barrier", "digital", "asian", "cliquet", "autocall", "bond", "future", "cds", "capfloor", "fra", "fxoption",
+KINDS = ("equity", "option", "barrier", "digital", "asian", "cliquet", "autocall", "bond", "future", "cds", "capfloor", "fra", "swaption", "fxoption",
          "varswap")
 FX_TICKER = "EURUSD=X"   # underlying of FX options: price of 1 EUR in USD
 CDS_TENORS = (1.0, 2.0, 3.0, 5.0, 7.0, 10.0)
@@ -125,6 +126,9 @@ def describe(p: Position) -> str:
         return f"Obligation {q['currency']} {100 * q['coupon_rate']:.3f} % éch. {q['maturity']}"
     if p.kind == "future":
         return f"Future {p.ticker} éch. {q['expiry']} (×{q.get('multiplier', 1):g})"
+    if p.kind == "swaption":
+        side = "payeuse" if q["sw_kind"] == "payer" else "receveuse"
+        return f"Swaption {side} {q['currency']} {100 * q['strike']:.3f} %, éch. {q['expiry']}, swap {q['tenor_years']:g} ans ({q['settlement']})"
     if p.kind == "fra":
         side = "payeur" if p.quantity >= 0 else "receveur"
         return f"FRA {q['currency']} {side} {100 * q['strike']:.3f} %, {q['start_date']} → {q['end_date']}"
@@ -329,7 +333,7 @@ def value_position(p: Position, m: MarketSnapshot, mc_paths: int = 20_000) -> Va
     """Price one position and its Greeks (desk units), converted to the base currency."""
     q = p.params
     mult = float(q.get("multiplier", 1.0))
-    if p.kind in ("bond", "cds", "capfloor", "fra"):
+    if p.kind in ("bond", "cds", "capfloor", "fra", "swaption"):
         ccy = q["currency"]
     else:
         ccy = m.currencies.get(p.ticker, "USD")
@@ -369,6 +373,18 @@ def value_position(p: Position, m: MarketSnapshot, mc_paths: int = 20_000) -> Va
             r, _ = cds_risk(cds, q.get("tenors", CDS_TENORS), spreads, m.curves[ccy], buyer=True)
             return result(r.value, cs01_base=r.cs01 * scale, jtd_base=r.jump_to_default * scale,
                           rho_base=100 * r.ir01 * scale, dv01_base=-r.ir01 * scale, theta_base=r.carry_1d * scale)
+
+        if p.kind == "swaption":
+            # quantity = notional (> 0: long the option); worth zero after expiry (the exercised swap is not booked)
+            expiry = date.fromisoformat(q["expiry"])
+            if expiry < m.valuation_date:
+                return result(0.0)
+            sw = Swaption.from_dates(m.valuation_date, expiry, ccy, int(q["tenor_years"]), int(q.get("frequency", 1)),
+                                     strike=q["strike"], kind=q["sw_kind"], settlement=q["settlement"])
+            g = swaption_greeks(sw, m.curves[ccy], q["vol"], q["model"])
+            dv01 = -g.dv01                    # bond convention: gain for -1 bp
+            return result(g.price, dv01_base=dv01 * scale, rho_base=-100 * dv01 * scale, vega_base=g.vega * scale,
+                          theta_base=g.theta * scale)
 
         if p.kind == "fra":
             # quantity = notional (> 0: payer of the fixed rate); nothing left once the FRA has settled at its start date

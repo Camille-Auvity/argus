@@ -15,7 +15,9 @@ from pydantic import BaseModel, Field
 from api import services
 from qplat.data.market import FX_TICKERS, realized_vol
 from qplat.pricers.capfloor import forward_swap_rate
+from qplat.core.calendars import PAYMENT_CALENDAR, adjust
 from qplat.pricers.fra import FRA, forward_rate
+from qplat.pricers.swaption import Swaption, swap_rate
 from qplat.risk.portfolio import (
     CDS_TENORS, FX_TICKER, KINDS, capfloor_schedule, MarketSnapshot, Position, aggregate, historical_var, pnl_explain, stress_grid, value_book,
 )
@@ -205,7 +207,7 @@ def risk():
 
 class PositionIn(BaseModel):
     kind: Literal["equity", "option", "barrier", "digital", "asian", "cliquet", "autocall", "bond", "future", "cds",
-                  "capfloor", "fra", "fxoption", "varswap"]
+                  "capfloor", "fra", "swaption", "fxoption", "varswap"]
     quantity: float
     ticker: str | None = None
     params: dict = Field(default_factory=dict)
@@ -219,6 +221,25 @@ def add_position(p: PositionIn):
     """Add a position. Without an entry price, the current model price is used (P&L starts at 0)."""
     if p.kind == "fxoption":
         p.ticker = FX_TICKER
+    if p.kind == "swaption":
+        q = p.params
+        try:
+            q.setdefault("settlement", "swap")
+            q.setdefault("sw_kind", "payer")
+            q.setdefault("model", "bachelier")
+            if (q["settlement"] not in ("swap", "cash") or q["sw_kind"] not in ("payer", "receiver")
+                    or q["model"] not in ("black", "bachelier") or not 0 < float(q["vol"]) <= 3):
+                raise ValueError
+            expiry = adjust(date.fromisoformat(q["expiry"]), PAYMENT_CALENDAR[q["currency"]])
+            q["expiry"], q["tenor_years"] = expiry.isoformat(), int(q["tenor_years"])
+            if expiry <= date.today() or not 1 <= q["tenor_years"] <= 30:
+                raise ValueError
+            snap, _ = build_snapshot([])
+            sw = Swaption.from_dates(snap.valuation_date, expiry, q["currency"], q["tenor_years"], int(q.get("frequency", 1)), strike=0.0)
+        except (KeyError, ValueError, TypeError) as exc:
+            raise HTTPException(422, "swaption : échéance future, swap de 1 à 30 ans et volatilité positive requis") from exc
+        if q.get("strike") is None:           # at the money: forward swap rate of today
+            q["strike"] = swap_rate(sw, snap.curves[q["currency"]])
     if p.kind == "fra":
         # tenors in months from spot (3x6...) become dates; without a strike the FRA is struck at the forward rate
         q = p.params
@@ -239,7 +260,7 @@ def add_position(p: PositionIn):
             curve = snap.curves[p.params["currency"]]
             s_, e_ = capfloor_schedule(p.params, snap.valuation_date)
             p.params["strike"] = forward_swap_rate(curve, s_, e_)
-    if p.kind not in ("bond", "cds", "capfloor", "fra") and not p.ticker:
+    if p.kind not in ("bond", "cds", "capfloor", "fra", "swaption") and not p.ticker:
         raise HTTPException(422, "ticker requis")
     if p.kind == "varswap":
         p.params.setdefault("start_date", date.today().isoformat())

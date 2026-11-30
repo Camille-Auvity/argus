@@ -934,6 +934,7 @@ Chaque position est valorisée avec le pricer adapté :
 | Swap de variance | variance réalisée depuis le départ (historique) + strike juste de la durée restante répliqué sur la surface SVI (section 12.5) ; quantité = notionnel vega |
 | Option de change | Garman-Kohlhagen à la vol du smile de la position (ATM, RR et BF saisis) au strike ; sous-jacent EUR/USD ; quantité = nominal en EUR |
 | Calendriers et FRA | dates de Pâques publiées, fériés NYSE et Fed 2026 et TARGET 2025, 252 séances NYSE en 2024, reports et fin de mois, dates d'un swap EUR 5 ans, paiements d'obligation, forward et réplication du FRA, FRA consécutifs chaînés |
+| Swaptions | exemple de Hull (2,07), parité, règlement cash contre Monte Carlo, vols implicites aller-retour, grecques ; modèle de marché Libor : obligations et options sur forwards repricées, taux swap martingale, accord avec Rebonato |
 | CDS | bootstrap de la courbe de spreads de la position, puis jambes ISDA (section 20) ; quantité = nominal, positive pour un acheteur de protection |
 | Unwind et base CDS-obligation | exemple 400 → 300 bp, RPV01 recalculé à la main, décomposition additive, espérance de la position opposée = valeur d'unwind, z-spread et asset swap aller-retour, base PECS nulle au prix CDS, espérance du montage = décote |
 
@@ -1618,6 +1619,49 @@ Les poids $x_i(K)$ résolvent le système $3 \times 3$ qui égalise le vega, la 
 
 **Limite.** Les cotations ATM, RR et BF ne sont pas diffusées gratuitement. La vol ATM part de la vol réalisée sur un an d'EUR/USD ; le risk reversal et le butterfly sont saisis.
 
+### 21.5 Swaptions
+
+*Fichiers : `qplat/pricers/swaption.py`, `api/routers/swaptions.py`*
+
+Une swaption européenne d'échéance $T$ donne le droit d'entrer dans un swap $[T_0, T_n]$ au taux fixe $K$. Les dates suivent le calendrier de la devise (section 2.4) : départ 2 jours ouvrés après l'exercice, paiements *modified following*, jambe fixe en 30/360 (EUR) ou ACT/360 (USD).
+
+$$
+A(t) = \sum_i \delta_i P(t, T_i), \qquad S(t) = \frac{P(t,T_0) - P(t,T_n)}{A(t)}
+$$
+
+Sur une seule courbe, $S$ est une martingale quand $A$ sert de numéraire. La payeuse vaut donc $N A(0)\, \mathbb{E}^A[(S_T - K)^+]$, calculée par Black-76 ou Bachelier. Parité : payeuse − receveuse $= N A(0)(S_0 - K)$.
+
+**Règlement en cash.** Le payoff utilise une annuité qui ne dépend que du taux swap, payée en $T_0$ :
+
+$$
+c(S) = \sum_{i=1}^{n} \frac{1/m}{(1 + S/m)^i}
+$$
+
+- **Formule de marché** : $N P(0,T_0)\, c(S_0)\, \mathbb{E}[(S_T-K)^+]$. Elle traite $c$ comme un numéraire, ce qu'elle n'est pas.
+- **Valeur cohérente** : $N A(0)\, \mathbb{E}^A\!\left[(a S_T + b)\, c(S_T)\, (S_T - K)^+\right]$, où $P(T,T_0)/A(T) = a S_T + b$ est le modèle linéaire du taux swap. On prend $b = 1/\sum_i \delta_i$, et $a$ tel que $a S_0 + b = P(0,T_0)/A(0)$. L'intégrale est calculée par Gauss-Legendre, coupée au strike.
+
+L'écart est faible sur les options courtes et grandit avec l'échéance et la durée du swap.
+
+**Vol Black ou normale.** La règle $\sigma_N \approx \sigma_B F$ n'est valable qu'à la monnaie et pour $\sigma_B\sqrt T$ petit. La page résout la vol exacte à chaque strike.
+
+**Grecques.** DV01 et gamma par translation de la courbe, vol inchangée ; vega pour 1 % de vol Black ou 1 bp de vol normale ; delta $\phi N(\phi d)$, le nominal de swap forward qui couvre le mouvement du taux.
+
+**Caps et swaptions dans un même modèle.** Black suppose les forwards log-normaux pour les caps et le taux swap log-normal pour les swaptions. Or $S_0 = \sum_i w_i F_i$ : les deux hypothèses sont incompatibles. On simule les forwards ensemble (modèle de marché Libor) sous la mesure $T_0$-forward :
+
+$$
+\frac{dF_i}{F_i} = \sigma_i \left[ \sum_{j \le i} \frac{\rho_{ij}\, \sigma_j \tau_j F_j}{1 + \tau_j F_j}\, dt + dW_i \right], \qquad \rho_{ij} = e^{-\beta |i-j|}
+$$
+
+Schéma log-Euler avec dérive prédicteur-correcteur et tirages antithétiques. On en déduit la vol implicite de chaque swaption, comparée à l'approximation de Rebonato (poids gelés) :
+
+$$
+\sigma_S \approx \frac{\sqrt{\sum_{i,j} w_i w_j F_i F_j\, \rho_{ij}\, \sigma_i \sigma_j}}{\sum_i w_i F_i}
+$$
+
+**En portefeuille**, la swaption vaut zéro après son échéance : le swap issu de l'exercice n'est pas inscrit.
+
+**Limites.** Vols saisies, une vol par option (pas de smile), courbe d'État au lieu des courbes OIS et swap.
+
 ---
 
 ## 22. Données et orchestration
@@ -1698,7 +1742,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 281 tests*
+*Dossier : `tests/` — 297 tests*
 
 | Référence | Vérification |
 |---|---|
@@ -1745,6 +1789,8 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 26. Références
 
+- Brace, A., Gatarek, D. et Musiela, M. (1997). The market model of interest rate dynamics. *Mathematical Finance*.
+- Rebonato, R. (2002). *Modern Pricing of Interest-Rate Derivatives*. Princeton.
 - O'Kane, D. et Turnbull, S. (2003). *Valuation of Credit Default Swaps*. Lehman Brothers.
 - Hull, J., Predescu, M. et White, A. (2004). The relationship between credit default swap spreads, bond yields, and credit rating announcements. *Journal of Banking & Finance*.
 - Black, F. & Scholes, M. (1973). *The Pricing of Options and Corporate Liabilities*. Journal of Political Economy.

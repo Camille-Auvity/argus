@@ -11,6 +11,7 @@ import { tr } from "../lib/i18n";
 
 export const RATES_FX_PAGES = [
   { path: "caps", label: ["Caps & floors", "Caps & floors"] },
+  { path: "swaptions", label: ["Swaptions", "Swaptions"] },
   { path: "fx", label: ["Options de change EUR/USD", "EUR/USD FX options"] },
 ] as const;
 
@@ -21,8 +22,8 @@ export default function RatesFx() {
         <div>
           <h1 className="page-title">{tr("Options de taux et de change", "Rate and FX options")}</h1>
           <div className="page-sub">
-            {tr("Caps et floors sur les courbes USD et EUR (Black-76 ou Bachelier), options EUR/USD (Garman-Kohlhagen) avec un smile construit à partir des cotations ATM, risk reversal et butterfly.",
-              "Caps and floors on the USD and EUR curves (Black-76 or Bachelier), EUR/USD options (Garman-Kohlhagen) with a smile built from ATM, risk reversal and butterfly quotes.")}
+            {tr("Caps, floors et swaptions sur les courbes USD et EUR (Black-76 ou Bachelier), options EUR/USD (Garman-Kohlhagen) avec un smile construit à partir des cotations ATM, risk reversal et butterfly.",
+              "Caps, floors and swaptions on the USD and EUR curves (Black-76 or Bachelier), EUR/USD options (Garman-Kohlhagen) with a smile built from ATM, risk reversal and butterfly quotes.")}
           </div>
         </div>
       </div>
