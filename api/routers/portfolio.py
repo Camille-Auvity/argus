@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from api import services
 from qplat.data.market import FX_TICKERS, realized_vol
 from qplat.pricers.capfloor import forward_swap_rate
+from qplat.pricers.fra import FRA, forward_rate
 from qplat.risk.portfolio import (
     CDS_TENORS, FX_TICKER, KINDS, capfloor_schedule, MarketSnapshot, Position, aggregate, historical_var, pnl_explain, stress_grid, value_book,
 )
@@ -204,7 +205,7 @@ def risk():
 
 class PositionIn(BaseModel):
     kind: Literal["equity", "option", "barrier", "digital", "asian", "cliquet", "autocall", "bond", "future", "cds",
-                  "capfloor", "fxoption", "varswap"]
+                  "capfloor", "fra", "fxoption", "varswap"]
     quantity: float
     ticker: str | None = None
     params: dict = Field(default_factory=dict)
@@ -218,6 +219,19 @@ def add_position(p: PositionIn):
     """Add a position. Without an entry price, the current model price is used (P&L starts at 0)."""
     if p.kind == "fxoption":
         p.ticker = FX_TICKER
+    if p.kind == "fra":
+        # tenors in months from spot (3x6...) become dates; without a strike the FRA is struck at the forward rate
+        q = p.params
+        try:
+            if "start_date" not in q:
+                fra = FRA.from_tenors(date.today(), q["currency"], int(q.pop("start_months")), int(q.pop("end_months")))
+                q["start_date"], q["end_date"] = fra.start.isoformat(), fra.end.isoformat()
+            fra = FRA(q["currency"], date.fromisoformat(q["start_date"]), date.fromisoformat(q["end_date"]))
+        except (KeyError, ValueError, TypeError) as exc:
+            raise HTTPException(422, "les mois du FRA doivent vérifier 0 < début < fin") from exc
+        if q.get("strike") is None:
+            snap, _ = build_snapshot([])
+            q["strike"] = forward_rate(fra, snap.curves[q["currency"]], snap.valuation_date)
     if p.kind == "capfloor":
         p.params.setdefault("start_date", date.today().isoformat())
         if p.params.get("strike") is None:   # ATM: par rate of the swap on the caplet periods
@@ -225,7 +239,7 @@ def add_position(p: PositionIn):
             curve = snap.curves[p.params["currency"]]
             s_, e_ = capfloor_schedule(p.params, snap.valuation_date)
             p.params["strike"] = forward_swap_rate(curve, s_, e_)
-    if p.kind not in ("bond", "cds", "capfloor") and not p.ticker:
+    if p.kind not in ("bond", "cds", "capfloor", "fra") and not p.ticker:
         raise HTTPException(422, "ticker requis")
     if p.kind == "varswap":
         p.params.setdefault("start_date", date.today().isoformat())

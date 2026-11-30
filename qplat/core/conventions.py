@@ -58,13 +58,6 @@ def _days_in_year(year: int) -> int:
     return 366 if (year % 4 == 0 and year % 100 != 0) or year % 400 == 0 else 365
 
 
-def business_days_between(start: date, end: date) -> int:
-    """Weekdays in [start, end) — no holiday calendar (documented simplification)."""
-    import numpy as np
-
-    return int(np.busday_count(start, end))
-
-
 # --- Rate conversions -------------------------------------------------------
 
 def simple_to_continuous(rate: float, tau: float) -> float:

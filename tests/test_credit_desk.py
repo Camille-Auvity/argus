@@ -20,7 +20,7 @@ BOND = FixedRateBond(maturity=5.0, coupon_rate=0.05, frequency=2)
 
 
 def test_textbook_close_out():
-    # lecture example: 5y protection bought on Carrefour at 400 bp, spread 300 bp one year later: the buyer loses
+    # textbook example: 5y protection bought on Carrefour at 400 bp, spread 300 bp one year later: the buyer loses
     flat = lambda s: [s] * 6  # noqa: E731
     r, _ = unwind(5, 1, TENORS, flat(0.04), flat(0.03), CURVE)
     assert r.coupon == pytest.approx(0.04) and r.entry_value == pytest.approx(0, abs=1e-12)

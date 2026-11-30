@@ -7,6 +7,7 @@ import { bp, ccySymbol, num, pct, tenorLabel } from "../lib/format";
 import { useDebounced, useTicker } from "../lib/hooks";
 import type { ChartPalette } from "../lib/theme";
 import { tr } from "../lib/i18n";
+import { RatesNav } from "../components/RatesNav";
 
 const interpLabel = (k: string) => (k === "loglinear_df" ? tr("log-linéaire DF", "log-linear DF") : k === "linear_zero" ? tr("linéaire zéro", "linear zero") : k);
 
@@ -84,6 +85,7 @@ export default function Rates() {
         </div>
         <Segmented value={ccy} onChange={setCcy} options={[{ value: "USD", label: "USD · Treasury" }, { value: "EUR", label: tr("EUR · BCE", "EUR · ECB") }]} />
       </div>
+      <RatesNav />
       <ErrorBox error={curve.error} />
       <div className="grid">
         <Card title={tr("Zéro-coupon et forwards instantanés", "Zero-coupon and instantaneous forwards")}>

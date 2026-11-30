@@ -66,6 +66,28 @@ Le moteur calcule des dérivées brutes :
 | Theta $\Theta$ | $\partial V / \partial t$ (le temps passe) | par an | par jour ($\Theta/365$) |
 | Rho $\rho$ | $\partial V / \partial r$ (shift parallèle de la courbe) | pour 1,00 de taux | pour 1 % ($\rho/100$) |
 
+### 2.4 Calendriers et échéanciers
+
+*Fichier : `qplat/core/calendars.py`*
+
+Les jours fériés sont calculés par règle (algorithme de Pâques, « 3e lundi »…), sans source externe :
+
+| Calendrier | Usage | Particularités |
+|---|---|---|
+| TARGET | paiements en EUR | 1er janvier, Vendredi saint, lundi de Pâques, 1er mai, 25 et 26 décembre |
+| FED | paiements en USD | un férié du dimanche passe au lundi, celui du samedi n'est pas déplacé ; le Vendredi saint est ouvré |
+| NYSE | séances US | un férié du samedi ferme le vendredi (sauf le 1er janvier) ; Vendredi saint fermé ; Columbus Day et Veterans Day ouverts |
+| EURONEXT | séances Paris | mêmes fériés que TARGET |
+
+**Report** d'une date non ouvrée :
+- *following* : jour ouvré suivant ;
+- *modified following* : idem, sauf si l'on change de mois, auquel cas on recule ;
+- *preceding* : jour ouvré précédent.
+
+**Spot** : 2 jours ouvrés après la négociation. **Fin de mois** : un tenor compté depuis le dernier jour ouvré d'un mois tombe sur le dernier jour ouvré du mois d'arrivée.
+
+**Où c'est utilisé** : FRA, caps et floors du portefeuille (échéancier à rebours, *modified following*), obligations du portefeuille (paiement *following*, coupon plein), heures d'ouverture des marchés. Les pricers par maturité en années, les CDS et le bootstrap gardent un échéancier régulier. Pas de demi-séances ; toutes les bourses européennes suivent le calendrier de Paris.
+
 ---
 
 ## 3. Courbes de taux
@@ -205,6 +227,28 @@ F_{dirty} = \frac{P_{dirty}(0) - \sum_{t_i \le T_d} CF_i\, P(0,t_i)}{P(0,T_d)}, 
 $$
 
 où $CF$ est le facteur de conversion. Simplifications : un seul titre livrable (pas d'option *cheapest-to-deliver*), pas d'option de calendrier, pas d'ajustement de convexité entre future et forward.
+
+### 4.4 FRA
+
+*Fichier : `qplat/pricers/fra.py`*
+
+Un FRA $a \times b$ fixe le taux simple $K$ de la période $[T_1, T_2]$, de longueur $\tau$ en ACT/360. Les deux dates sont comptées en mois depuis le spot et reportées en *modified following* ; le fixing a lieu 2 jours ouvrés avant $T_1$. Règlement en $T_1$ pour le payeur du taux fixe :
+
+$$
+\frac{N\,\tau\,(L - K)}{1 + L\,\tau}
+$$
+
+Sur une seule courbe, le taux forward et la valeur sont :
+
+$$
+F = \frac{1}{\tau}\left(\frac{P(0,T_1)}{P(0,T_2)} - 1\right), \qquad V = N\,\tau\,P(0,T_2)\,(F - K) = N\left[P(0,T_1) - (1 + K\tau)\,P(0,T_2)\right]
+$$
+
+La seconde forme est la réplication : acheter $N$ zéro-coupons de maturité $T_1$ et vendre $N(1 + K\tau)$ zéro-coupons de maturité $T_2$. Sur une seule courbe, la valeur ne demande aucun modèle de taux.
+
+**En portefeuille**, le FRA est valorisé sur la courbe jusqu'à $T_1$, puis vaut zéro. Les fixings ne sont pas enregistrés : entre le fixing et le règlement, le forward de la courbe remplace le taux constaté, et le P&L final réglé n'est pas conservé.
+
+**Limite.** La courbe est celle des emprunts d'État : le forward n'est pas un FRA Euribor ou Term SOFR coté.
 
 ---
 
@@ -889,8 +933,9 @@ Chaque position est valorisée avec le pricer adapté :
 | Cap / floor | caplets en Black-76 ou Bachelier sur la courbe de la devise (section 21.1) ; strike ATM figé à l'ajout ; quantité = nominal |
 | Swap de variance | variance réalisée depuis le départ (historique) + strike juste de la durée restante répliqué sur la surface SVI (section 12.5) ; quantité = notionnel vega |
 | Option de change | Garman-Kohlhagen à la vol du smile de la position (ATM, RR et BF saisis) au strike ; sous-jacent EUR/USD ; quantité = nominal en EUR |
+| Calendriers et FRA | dates de Pâques publiées, fériés NYSE et Fed 2026 et TARGET 2025, 252 séances NYSE en 2024, reports et fin de mois, dates d'un swap EUR 5 ans, paiements d'obligation, forward et réplication du FRA, FRA consécutifs chaînés |
 | CDS | bootstrap de la courbe de spreads de la position, puis jambes ISDA (section 20) ; quantité = nominal, positive pour un acheteur de protection |
-| Unwind et base CDS-obligation | exemple du cours (400 → 300 bp), RPV01 recalculé à la main, décomposition additive, espérance de la position opposée = valeur d'unwind, z-spread et asset swap aller-retour, base PECS nulle au prix CDS, espérance du montage = décote |
+| Unwind et base CDS-obligation | exemple 400 → 300 bp, RPV01 recalculé à la main, décomposition additive, espérance de la position opposée = valeur d'unwind, z-spread et asset swap aller-retour, base PECS nulle au prix CDS, espérance du montage = décote |
 
 **Données de marché** : dernier cours, dividende, courbe de la devise. La volatilité est la vol ATM de la surface SVI à la maturité de la position quand le sous-jacent a des options cotées, sinon la vol réalisée sur un an.
 
@@ -1653,7 +1698,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 266 tests*
+*Dossier : `tests/` — 281 tests*
 
 | Référence | Vérification |
 |---|---|
@@ -1691,7 +1736,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 ## 25. Limites et extensions possibles
 
 - **Volatilité** : Heston et volatilité locale sont calibrés séparément. Un modèle à volatilité locale-stochastique (LSV) combinerait les deux.
-- **Calendrier** : pas de jours fériés (NYSE, Euronext) ; échéancier obligataire régulier calculé à rebours.
+- **Calendrier** : calendriers par règle, sans demi-séances ; échéanciers datés pour les FRA, les caps et les obligations du portefeuille seulement (section 2.4).
 - **Future obligataire** : sans option *cheapest-to-deliver* ni ajustement de convexité.
 - **Options européennes** : Yahoo ne diffuse pas de chaînes d'options pour l'Europe, donc pas de smile EUR.
 - **Taux** : déterministes pour le pricing. Le modèle de Vasicek (section 19.7) est estimé et calibré, mais n'est pas encore branché sur les pricers ; Hull-White, qui colle exactement à la courbe, permettrait de pricer des produits sensibles aux taux.

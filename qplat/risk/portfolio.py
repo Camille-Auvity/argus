@@ -16,21 +16,22 @@ from typing import Callable, Optional
 
 import numpy as np
 
+from qplat.core.calendars import PAYMENT_CALENDAR, Roll, adjust, roll_back
 from qplat.core.conventions import year_fraction
+from qplat.pricers.fra import FRA, fra_risk
 from qplat.credit import CDS, cds_risk
 from qplat.fx import FXMarket, build_smile, gk_greeks
 from qplat.pricers.capfloor import strip_value
 from qplat.curves.rate_curve import RateCurve
 from qplat.instruments import (
     AmericanOption, AsianOption, Autocallable, BarrierOption, CliquetOption, DigitalOption, EquityFuture, EuropeanOption,
-    FixedRateBond,
 )
 from qplat.pricers import (
-    AnalyticBarrierPricer, AnalyticDigitalPricer, BinomialTreePricer, BlackScholesPricer, DiscountingBondPricer,
+    AnalyticBarrierPricer, AnalyticDigitalPricer, BinomialTreePricer, BlackScholesPricer,
     FuturesPricer, GeometricAsianPricer, MonteCarloAutocallPricer, MonteCarloExoticPricer,
 )
 
-KINDS = ("equity", "option", "barrier", "digital", "asian", "cliquet", "autocall", "bond", "future", "cds", "capfloor", "fxoption",
+KINDS = ("equity", "option", "barrier", "digital", "asian", "cliquet", "autocall", "bond", "future", "cds", "capfloor", "fra", "fxoption",
          "varswap")
 FX_TICKER = "EURUSD=X"   # underlying of FX options: price of 1 EUR in USD
 CDS_TENORS = (1.0, 2.0, 3.0, 5.0, 7.0, 10.0)
@@ -124,6 +125,9 @@ def describe(p: Position) -> str:
         return f"Obligation {q['currency']} {100 * q['coupon_rate']:.3f} % éch. {q['maturity']}"
     if p.kind == "future":
         return f"Future {p.ticker} éch. {q['expiry']} (×{q.get('multiplier', 1):g})"
+    if p.kind == "fra":
+        side = "payeur" if p.quantity >= 0 else "receveur"
+        return f"FRA {q['currency']} {side} {100 * q['strike']:.3f} %, {q['start_date']} → {q['end_date']}"
     if p.kind == "capfloor":
         vol = (f"{1e4 * q['vol']:.0f} bp normale" if q.get("model", "bachelier") == "bachelier"
                else f"{100 * q['vol']:.1f} % log-normale")
@@ -209,13 +213,32 @@ def _seasoned_cliquet(p: Position, m: MarketSnapshot, common: dict) -> CliquetOp
     return inst
 
 
+def bond_cashflows(q: dict, valuation: date) -> tuple[np.ndarray, np.ndarray]:
+    """Remaining cash flows of a dated bond. Coupons are rolled back from maturity and not adjusted (full coupon);
+    a payment falling on a weekend or holiday is made on the following business day (Treasury / OAT convention)."""
+    maturity, f, face = date.fromisoformat(q["maturity"]), int(q.get("frequency", 2)), q.get("face", 100.0)
+    cal = PAYMENT_CALENDAR[q["currency"]]
+    due = roll_back(valuation - timedelta(days=15), maturity, f)
+    pay = [adjust(d, cal, Roll.FOLLOWING) for d in due]
+    times = np.array([year_fraction(valuation, d) for d in pay])
+    amounts = np.array([face * q["coupon_rate"] / f + (face if d == maturity else 0.0) for d in due])
+    keep = times > 0
+    return times[keep], amounts[keep]
+
+
 def capfloor_schedule(q: dict, valuation: date) -> tuple[np.ndarray, np.ndarray]:
     """Caplet periods (start, end) in years from the valuation date; the first period of the trade is excluded."""
     start = date.fromisoformat(q["start_date"])
     end = date.fromisoformat(q["maturity"])
     f = int(q["frequency"])
     n = max(int(round((end - start).days / 365 * f)), 2)
-    dates = [start + timedelta(days=round((end - start).days * i / n)) for i in range(n + 1)]
+    # market schedule: rolled back from maturity, modified following on the payment calendar of the currency
+    cal = PAYMENT_CALENDAR[q["currency"]]
+    ends = [d for d in roll_back(start, end, f) if (d - start).days > 7]      # a stub of a few days is merged
+    if len(ends) >= 2:
+        dates = [adjust(start, cal)] + [adjust(d, cal) for d in ends]
+    else:                                                                     # shorter than two periods: even split
+        dates = [start + timedelta(days=round((end - start).days * i / n)) for i in range(n + 1)]
     t = np.array([(d - valuation).days / 365 for d in dates])
     return t[1:-1], t[2:]
 
@@ -306,7 +329,7 @@ def value_position(p: Position, m: MarketSnapshot, mc_paths: int = 20_000) -> Va
     """Price one position and its Greeks (desk units), converted to the base currency."""
     q = p.params
     mult = float(q.get("multiplier", 1.0))
-    if p.kind in ("bond", "cds", "capfloor"):
+    if p.kind in ("bond", "cds", "capfloor", "fra"):
         ccy = q["currency"]
     else:
         ccy = m.currencies.get(p.ticker, "USD")
@@ -322,16 +345,18 @@ def value_position(p: Position, m: MarketSnapshot, mc_paths: int = 20_000) -> Va
 
     try:
         if p.kind == "bond":
-            T = _T(m, q["maturity"])
-            if T <= 0:
+            times, amounts = bond_cashflows(q, m.valuation_date)
+            if not len(times):
                 return result(0.0)
-            bond = FixedRateBond(maturity=T, coupon_rate=q["coupon_rate"], frequency=int(q.get("frequency", 2)),
-                                 face=q.get("face", 100.0))
-            pricer = DiscountingBondPricer(m.curves[ccy])
-            dirty = pricer.dirty_price(bond)
-            bp = 1e-4
-            dv01 = (pricer.dirty_price(bond, m.curves[ccy].shifted(-bp)) - pricer.dirty_price(bond, m.curves[ccy].shifted(bp))) / 2
-            theta = (DiscountingBondPricer(m.curves[ccy]).dirty_price(dataclasses.replace(bond, maturity=T - 1 / 365)) - dirty)
+            curve, bp = m.curves[ccy], 1e-4
+
+            def pv(cv=curve, dt=0.0):
+                keep = times - dt > 0
+                return float(np.sum(amounts[keep] * np.asarray(cv.discount(times[keep] - dt), float)))
+
+            dirty = pv()
+            dv01 = (pv(curve.shifted(-bp)) - pv(curve.shifted(bp))) / 2
+            theta = pv(dt=1 / 365) - dirty
             return result(dirty, dv01_base=dv01 * scale, rho_base=-100 * dv01 * scale, theta_base=theta * scale)
 
         if p.kind == "cds":
@@ -344,6 +369,14 @@ def value_position(p: Position, m: MarketSnapshot, mc_paths: int = 20_000) -> Va
             r, _ = cds_risk(cds, q.get("tenors", CDS_TENORS), spreads, m.curves[ccy], buyer=True)
             return result(r.value, cs01_base=r.cs01 * scale, jtd_base=r.jump_to_default * scale,
                           rho_base=100 * r.ir01 * scale, dv01_base=-r.ir01 * scale, theta_base=r.carry_1d * scale)
+
+        if p.kind == "fra":
+            # quantity = notional (> 0: payer of the fixed rate); nothing left once the FRA has settled at its start date
+            fra = FRA(ccy, date.fromisoformat(q["start_date"]), date.fromisoformat(q["end_date"]), q["strike"])
+            if fra.start <= m.valuation_date:
+                return result(0.0)
+            r = fra_risk(fra, m.curves[ccy], m.valuation_date)
+            return result(r.value, dv01_base=r.dv01 * scale, rho_base=-100 * r.dv01 * scale, theta_base=r.theta * scale)
 
         if p.kind == "capfloor":
             return _value_capfloor(p, m, ccy, scale, result)

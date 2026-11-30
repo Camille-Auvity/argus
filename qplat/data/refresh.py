@@ -7,6 +7,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from qplat import config
+from qplat.core.calendars import EXCHANGE_CALENDAR, is_business_day
 from qplat.data import market, news
 from qplat.data.db import Database
 from qplat.models import surface_history
@@ -17,9 +18,11 @@ JOBS = ("info", "prices", "options", "rates", "news", "sentiment")
 
 
 def market_is_open(now: datetime | None = None, market: config.Market = config.MARKETS["US"]) -> bool:
-    """Weekday trading-hours check (no exchange holiday calendar)."""
+    """Trading-hours check on the exchange calendar (NYSE / Euronext holidays; half-days count as full days)."""
     now = (now or datetime.now(ZoneInfo(market.tz))).astimezone(ZoneInfo(market.tz))
-    return now.weekday() < 5 and market.open <= now.time() <= market.close
+    if not is_business_day(now.date(), EXCHANGE_CALENDAR[market.name]):
+        return False
+    return market.open <= now.time() <= market.close
 
 
 def open_markets(now: datetime | None = None) -> set[str]:

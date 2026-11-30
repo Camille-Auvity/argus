@@ -66,6 +66,28 @@ The engine computes raw derivatives:
 | Theta $\Theta$ | $\partial V / \partial t$ (time passes) | per year | per day ($\Theta/365$) |
 | Rho $\rho$ | $\partial V / \partial r$ (parallel shift of the curve) | per 1.00 of rate | per 1% ($\rho/100$) |
 
+### 2.4 Calendars and schedules
+
+*File: `qplat/core/calendars.py`*
+
+Holidays are computed by rule (Easter algorithm, "3rd Monday"…), with no external source:
+
+| Calendar | Use | Specifics |
+|---|---|---|
+| TARGET | EUR payments | 1 January, Good Friday, Easter Monday, 1 May, 25 and 26 December |
+| FED | USD payments | a Sunday holiday moves to Monday, a Saturday one is not moved; Good Friday is a business day |
+| NYSE | US sessions | a Saturday holiday closes the Friday (except 1 January); Good Friday closed; Columbus Day and Veterans Day open |
+| EURONEXT | Paris sessions | same holidays as TARGET |
+
+**Rolling** of a non-business date:
+- *following*: next business day;
+- *modified following*: same, unless the month changes, in which case it moves back;
+- *preceding*: previous business day.
+
+**Spot**: 2 business days after the trade. **End of month**: a tenor counted from the last business day of a month falls on the last business day of the target month.
+
+**Where it is used**: FRAs, portfolio caps and floors (schedule rolled back, *modified following*), portfolio bonds (*following* payment, full coupon), market opening hours. Pricers quoted in years, CDS and the bootstrap keep a regular schedule. No half-days; every European exchange follows the Paris calendar.
+
 ---
 
 ## 3. Rate curves
@@ -205,6 +227,28 @@ F_{dirty} = \frac{P_{dirty}(0) - \sum_{t_i \le T_d} CF_i\, P(0,t_i)}{P(0,T_d)}, 
 $$
 
 where $CF$ is the conversion factor. Simplifications: a single deliverable bond (no *cheapest-to-deliver* option), no timing option, no convexity adjustment between future and forward.
+
+### 4.4 FRA
+
+*File: `qplat/pricers/fra.py`*
+
+An $a \times b$ FRA fixes the simple rate $K$ of the period $[T_1, T_2]$, of ACT/360 length $\tau$. Both dates are counted in months from spot and rolled *modified following*; the fixing takes place 2 business days before $T_1$. Settlement at $T_1$ for the payer of the fixed rate:
+
+$$
+\frac{N\,\tau\,(L - K)}{1 + L\,\tau}
+$$
+
+On a single curve, the forward rate and the value are:
+
+$$
+F = \frac{1}{\tau}\left(\frac{P(0,T_1)}{P(0,T_2)} - 1\right), \qquad V = N\,\tau\,P(0,T_2)\,(F - K) = N\left[P(0,T_1) - (1 + K\tau)\,P(0,T_2)\right]
+$$
+
+The second form is the replication: buy $N$ zero-coupon bonds maturing at $T_1$ and sell $N(1 + K\tau)$ maturing at $T_2$. On a single curve, the value needs no rate model.
+
+**In the portfolio**, the FRA is valued on the curve until $T_1$, then is worth zero. Fixings are not stored: between fixing and settlement the curve forward stands in for the observed rate, and the final settled P&L is not kept.
+
+**Limit.** The curve is the government curve: the forward is not a quoted Euribor or Term SOFR FRA.
 
 ---
 
@@ -889,8 +933,9 @@ Each position is valued with the appropriate pricer:
 | Cap / floor | caplets in Black-76 or Bachelier on the currency's curve (section 21.1); ATM strike frozen when added; quantity = notional |
 | Variance swap | realised variance since inception (history) + fair strike of the remaining life replicated on the SVI surface (section 12.5); quantity = vega notional |
 | FX option | Garman-Kohlhagen at the position's smile vol (ATM, RR and BF entered) at the strike; underlying EUR/USD; quantity = EUR notional |
+| Calendars and FRA | published Easter dates, 2026 NYSE and Fed and 2025 TARGET holidays, 252 NYSE sessions in 2024, rolling and month end, dates of a 5-year EUR swap, bond payments, FRA forward and replication, chained consecutive FRAs |
 | CDS | bootstrap of the position's spread curve, then ISDA legs (section 20); quantity = notional, positive for a protection buyer |
-| Unwind and CDS-bond basis | lecture example (400 → 300 bp), RPV01 recomputed by hand, additive attribution, expected offsetting trade = unwind value, z-spread and asset-swap round trips, zero PECS basis at the CDS price, expected package = cheapness |
+| Unwind and CDS-bond basis | 400 → 300 bp example, RPV01 recomputed by hand, additive attribution, expected offsetting trade = unwind value, z-spread and asset-swap round trips, zero PECS basis at the CDS price, expected package = cheapness |
 
 **Market data**: last price, dividend, the currency's curve. The volatility is the SVI surface's ATM vol at the position's maturity when the underlying has listed options, otherwise the one-year realised vol.
 
@@ -1653,7 +1698,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 266 tests*
+*Folder: `tests/` — 281 tests*
 
 | Reference | Check |
 |---|---|
@@ -1691,7 +1736,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 ## 25. Limits and possible extensions
 
 - **Volatility**: Heston and local volatility are calibrated separately. A local-stochastic volatility (LSV) model would combine the two.
-- **Calendar**: no holidays (NYSE, Euronext); regular bond schedule computed backwards.
+- **Calendar**: rule-based calendars, no half-days; dated schedules only for FRAs, portfolio caps and bonds (section 2.4).
 - **Bond future**: no *cheapest-to-deliver* option or convexity adjustment.
 - **European options**: Yahoo does not publish option chains for Europe, so there is no EUR smile.
 - **Rates**: deterministic for pricing. The Vasicek model (section 19.7) is estimated and calibrated but not yet wired into the pricers; Hull-White, which fits the curve exactly, would allow pricing rate-sensitive products.

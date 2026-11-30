@@ -384,3 +384,33 @@ def test_credit_desk(client):
         assert p["total"] == pytest.approx(p["price_pnl"] + p["carry"])
     finally:
         db.delete_position(pid)
+
+
+def test_fra_and_calendars(client):
+    j = client.post("/api/rates/fra", json={"currency": "USD", "start_months": 3, "end_months": 6}).json()
+    assert j["value"] == pytest.approx(0, abs=1e-6) and j["strike"] == j["forward"] and len(j["strip"]) == 11
+    off = client.post("/api/rates/fra", json={"currency": "USD", "strike": 0.01, "side": "receiver"}).json()
+    rep = off["replication"]
+    assert off["value"] < 0 and off["value"] == pytest.approx(rep["n1"] * rep["p1"] + rep["n2"] * rep["p2"])
+    assert client.post("/api/rates/fra", json={"start_months": 6, "end_months": 3}).status_code == 422
+    c = client.get("/api/rates/calendars?year=2026").json()
+    assert {x["name"]: len(x["holidays"]) for x in c["calendars"]} == {"TARGET": 5, "FED": 10, "EURONEXT": 5, "NYSE": 10}
+    assert client.get("/api/rates/calendars?year=1900").status_code == 422
+    s = client.post("/api/rates/schedule", json={}).json()
+    assert s["effective"] == "2025-09-30" and s["maturity"] == "2030-09-30" and len(s["rows"]) == 10
+    eom = client.post("/api/rates/schedule", json={"end_of_month": True}).json()
+    assert (s["rows"][0]["date"], eom["rows"][0]["date"]) == ("2026-03-30", "2026-03-31")
+    assert sum(r["tau_thirty360"] for r in s["rows"]) == pytest.approx(5.0)
+
+    p = client.post("/api/portfolio/positions", json={"kind": "fra", "quantity": 1e7, "params": {
+        "currency": "EUR", "start_months": 3, "end_months": 6}}).json()
+    try:
+        assert p["entry_price"] == pytest.approx(0, abs=1e-12)
+        row = next(x for x in client.get("/api/portfolio").json()["positions"] if x["id"] == p["id"])
+        assert row["kind"] == "fra" and row["error"] is None and row["dv01"] < 0
+        assert client.get("/api/portfolio/risk").status_code == 200
+    finally:
+        client.delete(f"/api/portfolio/positions/{p['id']}")
+    bad = client.post("/api/portfolio/positions", json={"kind": "fra", "quantity": 1, "params": {
+        "currency": "EUR", "start_months": 6, "end_months": 3}})
+    assert bad.status_code == 422

@@ -507,7 +507,7 @@ export const modelsApi = {
 
 // ----------------------------------------------------------------------------- portfolio
 
-export type PositionKind = "equity" | "option" | "barrier" | "digital" | "asian" | "cliquet" | "autocall" | "bond" | "future" | "cds" | "capfloor" | "fxoption" | "varswap";
+export type PositionKind = "equity" | "option" | "barrier" | "digital" | "asian" | "cliquet" | "autocall" | "bond" | "future" | "cds" | "capfloor" | "fra" | "fxoption" | "varswap";
 
 export interface Exposure {
   key: string;
@@ -667,6 +667,38 @@ export interface MertonResponse {
   by_equity: { move: number; spread_bp: number; pd: number; distance_to_default: number }[];
   implied_equity_vol: number | null;
 }
+
+export interface DateInfo { date: string; unadjusted: string; reason: string | null }
+
+export interface FRARequest { currency: Currency; start_months: number; end_months: number; strike: number | null; notional: number; side: "payer" | "receiver" }
+
+export interface FRAResponse {
+  calendar: string; trade: DateInfo; spot: string; fixing: string; start: DateInfo; end: DateInfo;
+  days: number; tau: number; forward: number; strike: number; naive_forward: number; value: number; dv01: number; forward01: number; theta: number;
+  replication: { p1: number; p2: number; n1: number; n2: number };
+  settlement: { fixing: number[]; paid: number[]; undiscounted: number[] };
+  ladder: { shift_bp: number; value: number }[];
+  strip: { label: string; start_months: number; end_months: number; start: string; end: string; days: number; forward: number }[];
+}
+
+export interface CalendarsResponse {
+  year: number;
+  calendars: { name: string; scope: string; kind: "payment" | "exchange"; business_days: number; holidays: { date: string; key: string }[] }[];
+}
+
+export type RollRule = "unadjusted" | "following" | "modified_following" | "preceding";
+export interface ScheduleRequest { currency: Currency; trade: string; years: number; frequency: number; roll: RollRule; end_of_month: boolean; rate: number; notional: number }
+type Taus = "act360" | "act365" | "thirty360" | "actact";
+export interface ScheduleResponse {
+  calendar: string; trade: string; effective: string; maturity: string; moved: number; interest: Record<Taus, number>;
+  rows: ({ start: string; weekday: number; days: number; fixing: string } & DateInfo & Record<`tau_${Taus}`, number>)[];
+}
+
+export const ratesDeskApi = {
+  fra: (req: FRARequest) => post<FRAResponse>("/api/rates/fra", req),
+  calendars: (year: number) => request<CalendarsResponse>(`/api/rates/calendars?year=${year}`),
+  schedule: (req: ScheduleRequest) => post<ScheduleResponse>("/api/rates/schedule", req),
+};
 
 export interface UnwindRequest {
   tenors: number[]; recovery: number; rate: RateSpec; entry_spreads_bp: number[]; spreads_bp: number[];

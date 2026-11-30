@@ -83,6 +83,7 @@ EXACT: dict[str, str] = {
     "portefeuille vide": "empty portfolio", "ticker requis": "ticker required", "position introuvable": "position not found",
     "seule une position CDS a une courbe de spreads": "only a CDS position has a spread curve",
     "le temps écoulé doit rester inférieur à la maturité du CDS": "elapsed time must stay below the CDS maturity",
+    "les mois du FRA doivent vérifier 0 < début < fin": "FRA months must satisfy 0 < start < end",
     "un spread positif par maturité": "one positive spread per maturity", "un spread par maturité": "one spread per maturity",
     "pas d'historique VIX / SPY en base — lancez le rafraîchissement des taux": "no VIX / SPY history stored — run the rates refresh",
     "aucune chaîne SPY en base": "no SPY option chain stored", "pas de courbe USD": "no USD curve",
@@ -119,6 +120,7 @@ def _pct(s: str) -> str:
 TEMPLATES: list[tuple[re.Pattern, callable]] = [
     (re.compile(r"Action (\S+)"), lambda m: f"Equity {m[1]}"),
     (re.compile(r"début possible : (.+)"), lambda m: f"possible start: {m[1]}"),
+    (re.compile(r"année possible : (\d+) à (\d+)"), lambda m: f"possible year: {m[1]} to {m[2]}"),
     (re.compile(r"titre possible : (.+)"), lambda m: f"possible ticker: {m[1]}"),
     (re.compile(r"demi-vie possible : (.+)"), lambda m: f"possible half-life: {m[1]}"),
     (re.compile(r"(Call|Put) (européen|américain) (\S+) K=(\S+) éch\. (\S+)"),
@@ -129,6 +131,8 @@ TEMPLATES: list[tuple[re.Pattern, callable]] = [
      lambda m: f"Autocall {m[1]} {m[2]} years, coupon {_pct(m[3])} / period, protection {_pct(m[4])}"),
     (re.compile(r"Obligation (\S+) (.+) éch\. (\S+)"), lambda m: f"{m[1]} bond {_pct(m[2])} exp. {m[3]}"),
     (re.compile(r"Future (\S+) éch\. (\S+) (\(.+\))"), lambda m: f"Future {m[1]} exp. {m[2]} {m[3]}"),
+    (re.compile(r"FRA (\S+) (payeur|receveur) (.+), (\S+) → (\S+)"),
+     lambda m: f"{m[1]} FRA {'payer' if m[2] == 'payeur' else 'receiver'} {_pct(m[3])}, {m[4]} → {m[5]}"),
     (re.compile(r"(Cap|Floor) (\S+) (.+?) éch\. (\S+) \((\w+), vol (.+)\)"),
      lambda m: f"{m[1]} {m[2]} {_pct(m[3])} exp. {m[4]} ({_FREQ.get(m[5], m[5])}, vol "
                f"{_pct(m[6]).replace(' bp normale', ' bp normal').replace(' log-normale', ' lognormal')})"),
