@@ -265,15 +265,34 @@
     grid-template-columns: 1fr;
     gap: 20px;
   }
+  /* on a phone the card is taller than the screen: the progress comes first, in short (bar and current step),
+     so a visitor opening the link from LinkedIn sees at once that the page is loading */
   .boot-engine {
+    order: -1;
     padding-left: 0;
-    padding-top: 18px;
+    padding-bottom: 16px;
     border-left: 0;
-    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+  .boot-engine-why,
+  .boot-engine .boot-steps li:not(.active) {
+    display: none;
   }
 }
 .about-tour { margin: 14px 0 0; }
 
 /* the brand block is styled for the sidebar (which some worlds paint dark): on the boot card it reads the page roles */
+/* the sidebar brand is hidden on phones: the boot card keeps its own */
+.boot .brand { display: flex; }
 .boot .brand .brand-name { color: var(--text-primary); }
 .boot .brand .brand-sub { color: var(--text-muted); }
+
+/* ------------------------------------------------------------------ language switch in the top bar */
+
+.lang-switch button {
+  flex: 0 0 auto;              /* two-letter codes: never truncated */
+  overflow: visible;
+  padding: 4px 9px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}

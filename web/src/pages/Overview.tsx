@@ -129,12 +129,17 @@ function CurvesCard() {
   );
 }
 
+/** The latest news the sentiment model scored positive or negative (label other than neutral): listicles and stories
+ *  unrelated to the ticker stay on the News & sentiment page. Before any scoring, the plain latest news are shown. */
 function LatestNews() {
-  const { data } = useQuery({ queryKey: ["news", "all"], queryFn: () => api.news(undefined, 8) });
+  const { data } = useQuery({ queryKey: ["news", "all", 80], queryFn: () => api.news(undefined, 80) });
+  const moving = data?.filter((n) => n.label != null && n.label !== "neutral") ?? [];
+  const shown = (moving.length ? moving : data ?? []).slice(0, 6);
   return (
-    <Card title={tr("Dernières news", "Latest news")} actions={<Link to="/sentiment" className="muted">{tr("Toutes les news →", "All news →")}</Link>} flush>
+    <Card title={moving.length ? tr("Dernières news à sentiment marqué", "Latest news with a clear sentiment") : tr("Dernières news", "Latest news")}
+      actions={<Link to="/sentiment" className="muted">{tr("Toutes les news →", "All news →")}</Link>} flush>
       {!data && <div className="card-body"><Skeleton height={120} /></div>}
-      {data?.map((n) => (
+      {shown.map((n) => (
         <div key={n.id} className="news-item">
           <div>
             <span className="badge">{n.ticker}</span>

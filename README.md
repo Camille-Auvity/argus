@@ -1,5 +1,7 @@
 # Argus — pricing, risque et recherche quantitative
 
+[![Tests](https://github.com/Camille-Auvity/argus/actions/workflows/tests.yml/badge.svg)](https://github.com/Camille-Auvity/argus/actions/workflows/tests.yml)
+
 **[Ouvrir la version en ligne](https://camille-auvity.github.io/argus/)** · **[Parcours guidé en quatre pages](https://camille-auvity.github.io/argus/?tour)** · [Méthodologie](docs/METHODOLOGIE.md) · [Methodology (English)](docs/METHODOLOGY.md)
 
 Conçu et développé par **Camille Auvity**, étudiant à l'EDHEC Business School ([GitHub](https://github.com/Camille-Auvity) · [LinkedIn](https://www.linkedin.com/in/camille-auvity/)).

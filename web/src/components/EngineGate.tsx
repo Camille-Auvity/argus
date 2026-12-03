@@ -69,7 +69,7 @@ export function EngineGate({ children }: { children: ReactNode }) {
         </div>
         <div className="boot-engine">
           <h2>{tr("Démarrage du moteur", "Starting the engine")}</h2>
-          <p className="secondary" style={{ marginTop: 0, fontSize: 13 }}>
+          <p className="secondary boot-engine-why" style={{ marginTop: 0, fontSize: 13 }}>
             {tr("Python, numpy et scipy démarrent dans votre navigateur : aucun serveur, tous les prix sont calculés sur votre machine.",
               "Python, numpy and scipy start in your browser: no server, every price is computed on your machine.")}
           </p>

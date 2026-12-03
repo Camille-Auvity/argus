@@ -127,6 +127,7 @@ function TopBar() {
   const { data: tickers } = useTickers();
   const { data: status } = useStatus();
   const { mode, toggle, design } = useTheme();
+  const { lang, setLang } = useLang();
   const qc = useQueryClient();
   const refresh = useMutation({
     mutationFn: () => api.refresh(ticker),
@@ -168,6 +169,14 @@ function TopBar() {
             </span>
           );
         })}
+      <div className="segmented lang-switch" role="radiogroup" aria-label={tr("Langue", "Language")}>
+        {LANGS.map((l) => (
+          <button key={l.value} type="button" role="radio" aria-checked={l.value === lang} lang={l.value} title={l.label}
+            className={l.value === lang ? "on" : ""} onClick={() => setLang(l.value)}>
+            {l.value.toUpperCase()}
+          </button>
+        ))}
+      </div>
       {STATIC_MODE ? (
         <span className="market-chip" title={tr("Les données sont mises à jour automatiquement par GitHub Actions", "Data are refreshed automatically by GitHub Actions")}>
           <Clock size={13} /> {tr("Données", "Data")} {relativeTime(status?.last_refresh)}
