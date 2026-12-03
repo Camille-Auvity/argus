@@ -1,11 +1,10 @@
 import { useSyncExternalStore } from "react";
 
-/** Who built Argus and the facts quoted on the first screens. LINKEDIN stays empty until the exact URL is known: the
- *  link is shown only when it is set. TEST_COUNT is the size of the pytest suite (README and About quote the same). */
+/** Who built Argus and the facts quoted on the first screens (a link is shown only when its URL is set). TEST_COUNT is the size of the pytest suite (README and About quote the same). */
 export const AUTHOR = {
   name: "Camille Auvity",
   github: "https://github.com/Camille-Auvity",
-  linkedin: "",
+  linkedin: "https://www.linkedin.com/in/camille-auvity/",
 };
 export const REPO = "https://github.com/Camille-Auvity/argus";
 export const TEST_COUNT = 388;

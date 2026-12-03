@@ -2,7 +2,7 @@
 
 **[Ouvrir la version en ligne](https://camille-auvity.github.io/argus/)** · **[Parcours guidé en quatre pages](https://camille-auvity.github.io/argus/?tour)** · [Méthodologie](docs/METHODOLOGIE.md) · [Methodology (English)](docs/METHODOLOGY.md)
 
-Conçu et développé par **Camille Auvity**, étudiant à l'EDHEC Business School ([GitHub](https://github.com/Camille-Auvity)).
+Conçu et développé par **Camille Auvity**, étudiant à l'EDHEC Business School ([GitHub](https://github.com/Camille-Auvity) · [LinkedIn](https://www.linkedin.com/in/camille-auvity/)).
 
 Argus price des dérivés actions, de taux, de change et de crédit, mesure le risque d'un portefeuille et reproduit des résultats de recherche publiés, sur des données de marché réelles (US et Europe) rafraîchies toutes les heures en semaine. Le moteur est en Python (numpy, scipy) ; la version en ligne n'a pas de serveur : tout le moteur tourne dans le navigateur grâce à Pyodide. Chaque modèle est documenté avec ses formules et testé contre une référence publiée : **388 tests**.
 
