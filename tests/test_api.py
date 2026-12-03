@@ -535,3 +535,15 @@ def test_cms_endpoints(client):
     assert spread["price"] > 0 and all(c["ok"] for c in spread["provenance"]["checks"])
     assert spread["by_rho"]["price_bp"][0] > spread["by_rho"]["price_bp"][-1]
     assert client.post("/api/cms/spread", json={"tenor_long": 2, "tenor_short": 10}).status_code == 422
+
+
+def test_zabr_endpoint(client):
+    out = client.post("/api/sabr/zabr", json={}).json()
+    checks = {c["formula"]: c["ok"] for c in out["provenance"]["checks"]}
+    assert checks["∂²C/∂K² ≥ 0"] and checks["∫p = 1,  ∫K p = F"]            # the PDE is arbitrage-free
+    assert out["density"]["min_hagan"] < 0 <= out["density"]["min_pde"] + 1e-10  # Hagan is not, at 10 years
+    import numpy as np
+    assert np.interp(0.03, out["strikes"], out["pde"]) == pytest.approx(0.009, abs=1e-5)
+    assert np.interp(0.03, out["strikes"], out["expansion"]) == pytest.approx(0.009, abs=1e-5)
+    assert len(out["gammas"]) == 4 and 0 < out["absorbed"] < 1
+    assert client.post("/api/sabr/zabr", json={"forward": -0.005}).status_code == 422

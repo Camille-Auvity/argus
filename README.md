@@ -88,7 +88,7 @@ web/                      frontend React + TypeScript (Vite, ECharts, TanStack Q
 docs/                     documentation technique (formules) ; DONNEES_BLOOMBERG.md : données à récupérer sur un terminal
 run.py                    lanceur (build du frontend + serveur)
 scripts/refresh.py        point d'entrée du scheduler (cron)
-tests/                    319 tests (moteur, modèles, risques, données, API)
+tests/                    338 tests (moteur, modèles, risques, données, API)
 ```
 
 1. **Moteur** (`instruments`, `pricers`, `curves`) : numpy/scipy uniquement. Aucune dépendance à l'affichage ni au stockage.
@@ -137,7 +137,7 @@ Chaque page de pricing porte un encart « D'où viennent ces chiffres ? » : ori
 - **Exotiques comparés** : la même barrière, le même autocall, la même digitale, asiatique et cliquet pricés sous Black-Scholes, Heston et volatilité locale, pour mesurer le risque de modèle.
 - **Swaps de variance et de volatilité** : strike juste par réplication statique sur la surface SVI (contribution de chaque strike), formule du VIX sur les strikes cotés et VIX recalculé contre le VIX officiel, comparaison Black-Scholes / Heston / volatilité locale, convexité du swap de vol, valeur et vega d'un swap en cours de vie, prime de risque de variance sur 2 ans.
 - **Options de taux et de change** : caps et floors (Black-76 ou Bachelier) sur les courbes USD et EUR, avec parité, strike ATM, vol plate implicite, DV01, vega et détail des caplets ; options EUR/USD en Garman-Kohlhagen (deux rhos, deltas spot / forward / ajusté de la prime), smile construit sur ATM, risk reversal et butterfly 25Δ (butterfly de smile à la Clark, interpolation Vanna-Volga, densité risque-neutre).
-- **SABR** : formule de Hagan, α déduit de la vol ATM, effet des paramètres et backbone, densité, Monte Carlo de contrôle ; calibration sur le smile réel des options actions ; swaptions valorisées sur le smile SABR.
+- **SABR** : formule de Hagan, α déduit de la vol ATM, effet des paramètres et backbone, densité, Monte Carlo de contrôle ; calibration sur le smile réel des options actions ; swaptions valorisées sur le smile SABR ; ZABR (vol de vol en z^γ) résolu par caractéristiques pour tout γ, et smile sans arbitrage par EDP sur la vol locale effective, comparé à la densité négative de Hagan.
 - **Swaptions** : Black-76 et Bachelier, règlement en swap ou en cash, vols implicites, et caps contre swaptions dans un modèle de marché Libor.
 - **CMS et convexité** : coupon CMS ajusté par réplication sur le smile des swaptions (normal, Black ou SABR, modèle linéaire du taux swap terminal), caplets et floorlets CMS, Libor in arrears (réplication contre formule de Black), spread options CMS en Bachelier avec profil de corrélation et Monte Carlo de contrôle.
 - **FRA et calendriers** : dates de marché (spot, fixing, *modified following*), forward, règlement et réplication ; jours fériés par devise et par bourse, échéanciers et bases de calcul.
@@ -181,6 +181,7 @@ Elle ouvre la boîte noire de chaque méthode. Les chiffres viennent des mêmes 
 - Digitales, asiatiques, cliquets : valeurs de Haug, parités, limite de Kemna-Vorst, variable de contrôle, formule fermée du cliquet contre Monte Carlo, delta nul du cliquet.
 - Bootstrap : chaque quote est repricée à 1e-10, une obligation au pair price à 100.
 - Autocall : cas dégénérés (zéro-coupon, forward prépayé, rappel certain), signes des grecques.
+- ZABR : formule fermée SABR retrouvée pour γ = 1, EDP à densité positive, masse et moyenne conservées.
 - CMS : réplication contre formules fermées (Bachelier, Black, Libor in arrears), parité caplet − floorlet sur trois smiles, spread option contre Monte Carlo.
 - Données : aller-retour SQLite, idempotence des news, pipeline de sentiment avec un client Claude simulé.
 

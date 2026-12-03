@@ -945,6 +945,7 @@ Each position is valued with the appropriate pricer:
 | Swaptions | Hull example (2.07), parity, cash settlement against Monte Carlo, implied vol round trips, Greeks; Libor market model: bonds and options on forwards repriced, martingale swap rate, agreement with Rebonato |
 | SABR | Black-Scholes (β = 1, ν = 0) and normal model (β = 0, ν = 0) recovered, ATM cubic, parameter effects and backbone, shifted SABR, calibration round trip, density integrating to 1 and negative density detected, Hagan's formula against Monte Carlo within 0.4 vol point, SABR swaption = Bachelier when ν → 0 |
 | CMS and convexity | Replicated E[S²] = closed forms (Bachelier, Black), replicated Libor in arrears = Black formula, a·S₀ + b = P(0,T_p)/A, closed-form normal adjustment, caplet − floorlet parity on three smiles, zero-vol limit, SABR (β = 0, ν → 0) = normal, adjustment increasing in ν, spread option: parity, ρ = 1, Monte Carlo, price decreasing in ρ |
+| ZABR | γ = 1: order-0 SABR closed form recovered (9 cases β × ρ), ν = 0: exact local vol, ATM α(F+s)^β, effective local vol consistent with x(K), monotone effect of γ on the wings, PDE: positive density, mass 1 and mean F, calibrated ATM price, convergence to Bachelier, negative Hagan density where the PDE stays positive |
 | CDS | bootstrap of the position's spread curve, then ISDA legs (section 20); quantity = notional, positive for a protection buyer |
 | Unwind and CDS-bond basis | 400 → 300 bp example, RPV01 recomputed by hand, additive attribution, expected offsetting trade = unwind value, z-spread and asset-swap round trips, zero PECS basis at the CDS price, expected package = cheapness |
 
@@ -1709,7 +1710,7 @@ The role of $\beta$ is mostly dynamic (backbone): with $\beta = 0$, the normal v
 - the density $\partial^2 C/\partial K^2$ (Breeden-Litzenberger);
 - a Monte Carlo of the true dynamics (exact lognormal $\alpha$, $F$ by Euler, absorbed at 0 if $\beta < 1$), which measures the formula's error.
 
-**Limits.** The approximation degrades far from the money and at long expiries, up to producing a negative density in the low wing: a butterfly arbitrage. The page flags it. Arbitrage-free variants (PDE SABR, Andreasen and Huge's ZABR) are not implemented.
+**Limits.** The approximation degrades far from the money and at long expiries, up to producing a negative density in the low wing: a butterfly arbitrage. The page flags it. The arbitrage-free PDE variant (Andreasen and Huge's ZABR) is the subject of section 21.8.
 
 **Swaptions.** In the swaption pricer (section 21.5), the "SABR" model takes the ATM normal vol and $(\beta, \rho, \nu)$. Each strike is priced with Black at $\sigma_B(K)$; the Greeks are computed with the vol frozen at the strike.
 
@@ -1756,6 +1757,49 @@ $$
 with $F = \mathbb{E}[S_1] - \mathbb{E}[S_2]$. The correlation $\rho$ cannot be read on any vanilla option: it is the main risk parameter (the 2008 curve-steepener products). A Monte Carlo of two correlated Gaussian rates checks the formula.
 
 **Assumptions.** Vols, SABR parameters and correlation are typed: no free source publishes swaption vols. The spread-option adjustments use a flat normal smile.
+
+### 21.8 ZABR and arbitrage-free smile
+
+*Files: `qplat/models/zabr.py`, `api/routers/sabr.py`*
+
+ZABR (Andreasen and Huge, 2011) generalises SABR through the exponent $\gamma$ of the vol of vol:
+
+$$
+dF_t = z_t\,\sigma(F_t)\,dW_t, \qquad dz_t = \varepsilon(z_t)\,dZ_t = \nu\,\alpha^{1-\gamma} z_t^{\gamma}\,dZ_t, \qquad z_0 = \alpha, \quad \sigma(F) = (F+s)^{\beta}
+$$
+
+$\gamma = 1$ gives back SABR; the scaling $\alpha^{1-\gamma}$ keeps the meaning of $\nu$ ($\varepsilon(\alpha)/\alpha = \nu$).
+
+**Short-expiry expansion.** With $x = (F-K)/\sigma_N$, where $\sigma_N$ is the Bachelier vol, a delta-hedged option is a martingale only if $d[x]_t = dt$ as the expiry goes to 0. With $y = \int_K^F du/\sigma(u)$, $x(y,z)$ therefore solves the eikonal equation
+
+$$
+z^2 x_y^2 + \varepsilon(z)^2 x_z^2 + 2\rho\, z\,\varepsilon(z)\, x_y x_z = 1, \qquad x(0, z) = 0
+$$
+
+For $\gamma = 1$ it has a closed-form solution: $x = \frac{1}{\nu}\ln\frac{J - \rho + \nu y/\alpha}{1-\rho}$ with $J = \sqrt{1 - 2\rho\nu y/\alpha + \nu^2y^2/\alpha^2}$. This is Hagan's formula at order 0, without the correction term in $T$.
+
+For any $\gamma$, it is solved by characteristics. The Hamiltonian does not depend on $y$, so $p = x_y$ is constant along a ray. The ray leaves $y = 0$ at vol $z_s$, with $p = 1/z_s$ and $x_z = 0$. The condition $H = 1$ then gives a parametrisation by an angle:
+
+$$
+z(\theta) = \frac{z_s \sin\theta}{\sqrt{1-\rho^2}}, \qquad \frac{dx}{d\theta} = \frac{z_s}{\varepsilon(z)\sqrt{1-\rho^2}}, \qquad \frac{dy}{d\theta} = \frac{z_s\, z\,\sin(\theta + \arcsin\rho)}{\varepsilon(z)\sqrt{1-\rho^2}}, \qquad \theta \ge \arccos\rho
+$$
+
+The rays are indexed by the angle $\theta_e$ where they reach $z = \alpha$. Each ray gives $(y, x, z_s)$ by Gauss-Legendre quadrature; the strike is then interpolated in $y$. The side $K > F$ is obtained by changing $\rho$ into $-\rho$.
+
+**Effective local vol and PDE.** Along the ray, $x_y = 1/z_s$, so $x(K) = \int_K^F du/\sigma_{loc}(u)$ with $\sigma_{loc}(K) = \sigma(K)\,z_s(K)$. This is the short-expiry link between implied and local vol (Berestycki, Busca and Florent, 2002). Dupire's equation is then solved in normal terms,
+
+$$
+\frac{\partial C}{\partial T} = \tfrac12\,\sigma_{loc}(K)^2\,\frac{\partial^2 C}{\partial K^2}, \qquad C(0, K) = (F-K)^+
+$$
+
+The scheme is fully implicit: 100 time steps, 1,201 strikes from $F - 12$ to $F + 36$ standard deviations (or from $-s$), and $\partial^2C/\partial K^2 = 0$ at the edges. Each step is an M-matrix. Prices therefore stay convex and decreasing in $K$, the density is positive, and both the mass and the mean ($=F$) are conserved. The mass that piles up at $-s$ is the rate's absorption at the floor when $\beta > 0$. Andreasen and Huge show that a single implicit step is already enough to avoid arbitrage; several steps follow the local vol more closely. In each method, $\alpha$ is set by the ATM vol: in closed form for the expansion ($\sigma_N^{ATM} = \alpha (F+s)^\beta$), by Brent on the ATM price for the PDE.
+
+**What the page shows.**
+- The smiles of Hagan, of the ZABR expansion and of the PDE, at the same ATM vol.
+- The densities: at 10 years and 3%, Hagan's turns negative in the low wing, which is a butterfly arbitrage; the PDE's stays positive.
+- The effect of $\gamma$, and the effective local vol.
+
+**Limits.** The expansion is order 0 in $T$. The effective local vol does not exactly reproduce the stochastic dynamics at long expiries. The right tail is cut at the edge of the grid; the mass left at that edge is displayed.
 
 ---
 
@@ -1837,7 +1881,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 319 tests*
+*Folder: `tests/` — 338 tests*
 
 | Reference | Check |
 |---|---|
@@ -1887,6 +1931,9 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 - Hagan, P., Kumar, D., Lesniewski, A. and Woodward, D. (2002). Managing Smile Risk. *Wilmott Magazine*.
 - West, G. (2005). Calibration of the SABR model in illiquid markets. *Applied Mathematical Finance*.
 - Hagan, P. (2003). Convexity Conundrums: Pricing CMS Swaps, Caps, and Floors. *Wilmott Magazine*.
+- Andreasen, J. and Huge, B. (2011). ZABR – Expansions for the Masses. *SSRN*.
+- Andreasen, J. and Huge, B. (2011). Volatility Interpolation. *Risk Magazine*.
+- Berestycki, H., Busca, J. and Florent, I. (2002). Asymptotics and calibration of local volatility models. *Quantitative Finance*.
 - Brace, A., Gatarek, D. and Musiela, M. (1997). The market model of interest rate dynamics. *Mathematical Finance*.
 - Rebonato, R. (2002). *Modern Pricing of Interest-Rate Derivatives*. Princeton.
 - O'Kane, D. and Turnbull, S. (2003). *Valuation of Credit Default Swaps*. Lehman Brothers.

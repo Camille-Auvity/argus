@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
-import { ApiError, sabrApi, type SabrLabRequest } from "../api/client";
+import { ApiError, sabrApi, type SabrLabRequest, type ZabrRequest } from "../api/client";
 import { EChart } from "../components/EChart";
 import { ProvenancePanel } from "../components/ProvenancePanel";
 import { Card, ErrorBox, InfoBox, NumberField, Segmented, SelectField, Skeleton, Stat } from "../components/ui";
@@ -15,7 +15,7 @@ const GRID = { left: 8, right: 18, top: 56, bottom: 26, containLabel: true };
 const nbp = (x: number | null | undefined, d = 1) => (x == null ? "—" : `${num(x * 1e4, d)} bp`);
 
 export default function SabrPage() {
-  const [part, setPart] = useState<"lab" | "equity">("lab");
+  const [part, setPart] = useState<"lab" | "zabr" | "equity">("lab");
   return (
     <div className="grid">
       <p className="explainer" style={{ margin: 0 }}>
@@ -33,8 +33,9 @@ export default function SabrPage() {
       </p>
       <Segmented value={part} onChange={setPart} options={[
         { value: "lab", label: tr("Laboratoire (taux)", "Laboratory (rates)") },
+        { value: "zabr", label: tr("ZABR et smile sans arbitrage", "ZABR and arbitrage-free smile") },
         { value: "equity", label: tr("Calibration sur un smile réel", "Calibration on a real smile") }]} />
-      {part === "lab" ? <Lab /> : <Equity />}
+      {part === "lab" ? <Lab /> : part === "zabr" ? <Zabr /> : <Equity />}
     </div>
   );
 }
@@ -134,6 +135,103 @@ function Lab() {
         <InfoBox>{tr(
           "β et ρ créent tous deux du skew, d'où la pratique : fixer β, déduire α de la vol ATM, caler ρ et ν sur les ailes. β décide surtout de la dynamique (backbone) : avec β = 0, la vol normale bouge peu quand les taux montent ; avec β = 1, c'est la vol de Black qui reste fixe. La formule de Hagan est une approximation : loin de la monnaie et aux longues échéances, elle s'écarte du Monte Carlo et peut produire une densité négative, c'est-à-dire un arbitrage. Les valeurs par défaut sont des hypothèses, pas des cotations : aucune source gratuite ne publie de vols de swaptions.",
           "β and ρ both create skew, hence the practice: fix β, back α out of the ATM vol, fit ρ and ν on the wings. β mostly decides the dynamics (backbone): with β = 0 the normal vol barely moves when rates rise; with β = 1 it is the Black vol that stays fixed. Hagan's formula is an approximation: far from the money and at long expiries it departs from Monte Carlo and can produce a negative density, i.e. an arbitrage. Defaults are assumptions, not quotes: no free source publishes swaption vols.")}</InfoBox>
+        <ProvenancePanel p={data?.provenance} busy={isFetching} />
+      </div>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------------- ZABR
+
+function Zabr() {
+  const [req, setReq] = useState<ZabrRequest>({ forward: 0.03, expiry: 10, atm_vol_normal: 0.009, beta: 0.5, rho: -0.3, nu: 0.4, gamma: 1, shift: 0 });
+  const set = (patch: Partial<ZabrRequest>) => setReq((r) => ({ ...r, ...patch }));
+  const debounced = useDebounced(req, 400);
+  const { data, error, isFetching } = useQuery({ queryKey: ["zabr", debounced], queryFn: () => sabrApi.zabr(debounced), placeholderData: keepPreviousData, retry: false });
+
+  const xAxis = { type: "value", min: "dataMin", max: "dataMax", name: "strike", nameLocation: "middle", nameGap: 26, axisLabel: { formatter: (v: number) => pct(v, 1), showMinLabel: false, showMaxLabel: false } };
+  const bpAxis = { type: "value", scale: true, axisLabel: { formatter: (v: number) => `${num(v * 1e4, 0)} bp` } };
+  const pts = (ys: (number | null)[] | null | undefined) => (ys ? data!.strikes.map((k, i) => [k, ys[i]]) : []);
+
+  const smileOption = useCallback((p: ChartPalette) => ({
+    legend: {}, grid: GRID, tooltip: { trigger: "axis", valueFormatter: (v: number) => nbp(v) }, xAxis, yAxis: bpAxis,
+    series: data ? [
+      { type: "line", name: tr("SABR, formule de Hagan", "SABR, Hagan's formula"), showSymbol: false, color: p.muted, lineStyle: { width: 2, type: "dashed" }, data: pts(data.hagan) },
+      { type: "line", name: tr("ZABR, développement", "ZABR, expansion"), showSymbol: false, color: p.series[1], lineStyle: { width: 2 }, data: pts(data.expansion) },
+      { type: "line", name: tr("ZABR, EDP sans arbitrage", "ZABR, arbitrage-free PDE"), showSymbol: false, color: p.series[0], lineStyle: { width: 2.6 }, data: pts(data.pde) },
+    ] : [],
+  }), [data]);
+
+  const gammaOption = useCallback((p: ChartPalette) => ({
+    legend: {}, grid: GRID, tooltip: { trigger: "axis", valueFormatter: (v: number) => nbp(v) }, xAxis, yAxis: bpAxis,
+    series: (data?.gammas ?? []).map((g, i) => ({ type: "line", name: `γ = ${num(g.value, 1)}`, showSymbol: false, color: p.series[i], lineStyle: { width: g.value === 1 ? 2.6 : 2 }, data: pts(g.normal) })),
+  }), [data]);
+
+  const densityOption = useCallback((p: ChartPalette) => ({
+    legend: {}, grid: GRID, tooltip: { trigger: "axis", valueFormatter: (v: number) => num(v, 1) },
+    xAxis: { ...xAxis, name: tr("taux à l'échéance", "rate at expiry") },
+    // Hagan's negative spike can be large: keep the axis within one PDE peak below zero so both curves stay readable
+    yAxis: { type: "value", min: data && data.density.min_hagan != null && data.density.min_hagan < 0 ? -Math.ceil(Math.max(...data.density.pde)) : undefined },
+    series: data ? [
+      ...(data.density.hagan ? [{ type: "line", name: tr("Hagan", "Hagan"), showSymbol: false, color: p.muted, lineStyle: { width: 2, type: "dashed" }, data: data.density.strike.map((k, i) => [k, data.density.hagan![i]]) }] : []),
+      { type: "line", name: tr("EDP ZABR", "ZABR PDE"), showSymbol: false, color: p.series[0], lineStyle: { width: 2.4 }, areaStyle: { opacity: 0.1 }, data: data.density.strike.map((k, i) => [k, data.density.pde[i]]),
+        markLine: { silent: true, symbol: "none", data: [{ yAxis: 0 }], lineStyle: { color: p.critical, type: "dashed" }, label: { show: false } } },
+    ] : [],
+  }), [data]);
+
+  const localOption = useCallback((p: ChartPalette) => ({
+    grid: { ...GRID, top: 24 }, tooltip: { trigger: "axis", valueFormatter: (v: number) => nbp(v) }, xAxis, yAxis: bpAxis,
+    series: [{ type: "line", name: tr("Vol locale effective", "Effective local vol"), showSymbol: false, color: p.series[2], lineStyle: { width: 2.4 }, data: pts(data?.local_vol) }],
+  }), [data]);
+
+  return (
+    <div className="split">
+      <div className="sticky">
+        <Card title={tr("Paramètres", "Parameters")}>
+          <div className="form">
+            <div className="form-row">
+              <NumberField label="Forward" value={req.forward} suffix="%" scale={100} min={-0.05} max={0.3} digits={2} step={0.25} onChange={(forward) => set({ forward })} />
+              <NumberField label={tr("Échéance", "Expiry")} value={req.expiry} suffix={tr("ans", "years")} min={0.1} max={30} digits={1} onChange={(expiry) => set({ expiry })} />
+            </div>
+            <NumberField label={tr("Vol ATM normale", "ATM normal vol")} value={req.atm_vol_normal} suffix="bp" scale={1e4} min={1} max={500} digits={0} onChange={(atm_vol_normal) => set({ atm_vol_normal })} />
+            <div className="form-row">
+              <NumberField label="β" value={req.beta} min={0} max={1} step={0.25} digits={2} onChange={(beta) => set({ beta })} />
+              <NumberField label="ρ" value={req.rho} min={-0.98} max={0.98} step={0.1} digits={2} onChange={(rho) => set({ rho })} />
+            </div>
+            <div className="form-row">
+              <NumberField label="ν" value={req.nu} min={0} max={2} step={0.1} digits={2} onChange={(nu) => set({ nu })} />
+              <NumberField label="γ" value={req.gamma} min={0} max={1.5} step={0.1} digits={2} onChange={(gamma) => set({ gamma })}
+                hint={tr("Exposant de la vol de vol ; γ = 1 : SABR", "Exponent of the vol of vol; γ = 1: SABR")} />
+            </div>
+            <NumberField label="Shift" value={req.shift} suffix="%" scale={100} min={0} max={0.1} digits={2} step={0.5} onChange={(shift) => set({ shift })} />
+          </div>
+        </Card>
+      </div>
+      <div className="grid">
+        <ErrorBox error={error} />
+        <div className="grid cols-4">
+          <Stat label={tr("α (EDP)", "α (PDE)")} value={num(data?.alpha_pde, 5)} foot={data ? tr(`Développement : ${num(data.alpha_expansion, 5)}`, `Expansion: ${num(data.alpha_expansion, 5)}`) : undefined} busy={isFetching} />
+          <Stat label={tr("Densité de Hagan minimale", "Minimum Hagan density")} value={num(data?.density.min_hagan, 1)} foot={data?.density.min_hagan != null && data.density.min_hagan < -1e-6 ? tr("Négative : arbitrage papillon", "Negative: butterfly arbitrage") : tr("Positive", "Positive")} busy={isFetching} />
+          <Stat label={tr("Densité EDP minimale", "Minimum PDE density")} value={num(data?.density.min_pde, 3)} foot={tr("Positive par construction", "Positive by construction")} busy={isFetching} />
+          <Stat label={tr("Masse absorbée en −shift", "Mass absorbed at −shift")} value={pct(data?.absorbed, 1)} foot={tr("Probabilité que le taux touche le plancher", "Probability that the rate hits the floor")} busy={isFetching} />
+        </div>
+        <Card title={tr("Smile : Hagan, développement ZABR et EDP sans arbitrage", "Smile: Hagan, ZABR expansion and arbitrage-free PDE")}>
+          {data ? <EChart option={smileOption} height={340} ariaLabel={tr("Trois smiles en vol normale", "Three smiles in normal vol")} /> : <Skeleton height={300} />}
+        </Card>
+        <div className="grid cols-2">
+          <Card title={tr("Densité du taux à l'échéance", "Density of the rate at expiry")}>
+            {data ? <EChart option={densityOption} height={290} ariaLabel={tr("Densités de Hagan et de l'EDP", "Hagan and PDE densities")} /> : <Skeleton height={270} />}
+          </Card>
+          <Card title={tr("γ : à vol ATM et ν égaux", "γ: same ATM vol and ν")}>
+            {data ? <EChart option={gammaOption} height={290} ariaLabel={tr("Effet de γ sur le smile", "Effect of γ on the smile")} /> : <Skeleton height={270} />}
+          </Card>
+        </div>
+        <Card title={tr("Vol locale effective tirée du développement", "Effective local vol from the expansion")}>
+          {data ? <EChart option={localOption} height={250} ariaLabel={tr("Vol locale normale selon le strike", "Normal local vol by strike")} /> : <Skeleton height={230} />}
+        </Card>
+        <InfoBox>{tr(
+          "Le ZABR remplace la vol de vol ν·z du SABR par ν·z^γ : γ > 1 épaissit les ailes, γ < 1 les aplatit. Son développement à courte échéance se calcule pour tout γ et donne en même temps une vol locale effective ; résoudre l'EDP de Dupire avec cette vol locale produit des prix sans arbitrage : densité positive, masse et moyenne conservées, absorption explicite en −shift. Aux longues échéances et à taux bas, la formule de Hagan donne au contraire une densité négative dans l'aile basse. Le développement est d'ordre 0 en T : à 10 ans, il diffère de Hagan, qui ajoute un terme en T, et de l'EDP, qui tient compte de l'absorption. Les paramètres sont des hypothèses saisies.",
+          "ZABR replaces SABR's vol of vol ν·z with ν·z^γ: γ > 1 fattens the wings, γ < 1 flattens them. Its short-expiry expansion can be computed for any γ and yields at the same time an effective local vol; solving Dupire's PDE with that local vol produces arbitrage-free prices: positive density, mass and mean conserved, explicit absorption at −shift. At long expiries and low rates, Hagan's formula instead gives a negative density in the low wing. The expansion is order 0 in T: at 10 years it differs from Hagan, which adds a T term, and from the PDE, which accounts for absorption. Parameters are typed assumptions.")}</InfoBox>
         <ProvenancePanel p={data?.provenance} busy={isFetching} />
       </div>
     </div>

@@ -945,6 +945,7 @@ Chaque position est valorisée avec le pricer adapté :
 | Swaptions | exemple de Hull (2,07), parité, règlement cash contre Monte Carlo, vols implicites aller-retour, grecques ; modèle de marché Libor : obligations et options sur forwards repricées, taux swap martingale, accord avec Rebonato |
 | SABR | Black-Scholes (β = 1, ν = 0) et modèle normal (β = 0, ν = 0) retrouvés, cubique ATM, sens des paramètres et backbone, SABR décalé, calibration aller-retour, densité d'intégrale 1 et densité négative détectée, formule de Hagan contre Monte Carlo à 0,4 point de vol, swaption SABR = Bachelier quand ν → 0 |
 | CMS et convexité | Réplication de E[S²] = formules fermées (Bachelier, Black), Libor in arrears répliqué = formule de Black, a·S₀ + b = P(0,T_p)/A, ajustement normal fermé, parité caplet − floorlet sur trois smiles, limite à vol nulle, SABR (β = 0, ν → 0) = normal, ajustement croissant en ν, spread option : parité, ρ = 1, Monte Carlo, prix décroissant en ρ |
+| ZABR | γ = 1 : formule fermée SABR d'ordre 0 retrouvée (9 cas β × ρ), ν = 0 : vol locale exacte, ATM α(F+s)^β, vol locale effective cohérente avec x(K), effet monotone de γ sur les ailes, EDP : densité positive, masse 1 et moyenne F, prix ATM calibré, convergence vers Bachelier, densité de Hagan négative là où l'EDP reste positive |
 | CDS | bootstrap de la courbe de spreads de la position, puis jambes ISDA (section 20) ; quantité = nominal, positive pour un acheteur de protection |
 | Unwind et base CDS-obligation | exemple 400 → 300 bp, RPV01 recalculé à la main, décomposition additive, espérance de la position opposée = valeur d'unwind, z-spread et asset swap aller-retour, base PECS nulle au prix CDS, espérance du montage = décote |
 
@@ -1709,7 +1710,7 @@ Le rôle de $\beta$ est surtout dynamique (*backbone*) : avec $\beta = 0$, la vo
 - la densité $\partial^2 C/\partial K^2$ (Breeden-Litzenberger) ;
 - un Monte Carlo de la vraie dynamique ($\alpha$ log-normal exact, $F$ par Euler, absorbé en 0 si $\beta < 1$), qui mesure l'erreur de la formule.
 
-**Limites.** L'approximation se dégrade loin de la monnaie et aux longues échéances, jusqu'à produire une densité négative dans l'aile basse : un arbitrage papillon. La page le signale. Les variantes sans arbitrage (SABR par équation différentielle, ZABR d'Andreasen et Huge) ne sont pas implémentées.
+**Limites.** L'approximation se dégrade loin de la monnaie et aux longues échéances, jusqu'à produire une densité négative dans l'aile basse : un arbitrage papillon. La page le signale. La variante sans arbitrage par équation différentielle (ZABR d'Andreasen et Huge) fait l'objet de la section 21.8.
 
 **Swaptions.** Dans le pricer de swaptions (section 21.5), le modèle « SABR » prend la vol ATM normale et $(\beta, \rho, \nu)$. Chaque strike est valorisé par Black à $\sigma_B(K)$ ; les grecques sont calculées à vol figée au strike.
 
@@ -1756,6 +1757,49 @@ $$
 avec $F = \mathbb{E}[S_1] - \mathbb{E}[S_2]$. La corrélation $\rho$ ne se lit sur aucune option vanille : c'est le paramètre de risque principal (les produits de pente de 2008). Un Monte Carlo de deux taux gaussiens corrélés contrôle la formule.
 
 **Hypothèses.** Vols, paramètres SABR et corrélation sont saisis : aucune source gratuite ne publie de vols de swaptions. Les ajustements des spread options utilisent un smile normal plat.
+
+### 21.8 ZABR et smile sans arbitrage
+
+*Fichiers : `qplat/models/zabr.py`, `api/routers/sabr.py`*
+
+Le ZABR (Andreasen et Huge, 2011) généralise le SABR par l'exposant $\gamma$ de la vol de vol :
+
+$$
+dF_t = z_t\,\sigma(F_t)\,dW_t, \qquad dz_t = \varepsilon(z_t)\,dZ_t = \nu\,\alpha^{1-\gamma} z_t^{\gamma}\,dZ_t, \qquad z_0 = \alpha, \quad \sigma(F) = (F+s)^{\beta}
+$$
+
+$\gamma = 1$ redonne le SABR ; la normalisation $\alpha^{1-\gamma}$ garde à $\nu$ son sens ($\varepsilon(\alpha)/\alpha = \nu$).
+
+**Développement à courte échéance.** Avec $x = (F-K)/\sigma_N$, où $\sigma_N$ est la vol de Bachelier, une option couverte en delta n'est une martingale que si $d[x]_t = dt$ quand l'échéance tend vers 0. Avec $y = \int_K^F du/\sigma(u)$, $x(y,z)$ vérifie donc l'équation eikonale
+
+$$
+z^2 x_y^2 + \varepsilon(z)^2 x_z^2 + 2\rho\, z\,\varepsilon(z)\, x_y x_z = 1, \qquad x(0, z) = 0
+$$
+
+Pour $\gamma = 1$, elle a une solution fermée : $x = \frac{1}{\nu}\ln\frac{J - \rho + \nu y/\alpha}{1-\rho}$ avec $J = \sqrt{1 - 2\rho\nu y/\alpha + \nu^2y^2/\alpha^2}$. C'est la formule de Hagan à l'ordre 0, sans le terme correctif en $T$.
+
+Pour $\gamma$ quelconque, on la résout par caractéristiques. Le hamiltonien ne dépend pas de $y$, donc $p = x_y$ est constant le long d'un rayon. Le rayon part de $y = 0$ à la vol $z_s$, avec $p = 1/z_s$ et $x_z = 0$. La condition $H = 1$ donne alors une paramétrisation par un angle :
+
+$$
+z(\theta) = \frac{z_s \sin\theta}{\sqrt{1-\rho^2}}, \qquad \frac{dx}{d\theta} = \frac{z_s}{\varepsilon(z)\sqrt{1-\rho^2}}, \qquad \frac{dy}{d\theta} = \frac{z_s\, z\,\sin(\theta + \arcsin\rho)}{\varepsilon(z)\sqrt{1-\rho^2}}, \qquad \theta \ge \arccos\rho
+$$
+
+On indexe les rayons par l'angle $\theta_e$ où ils atteignent $z = \alpha$. Chaque rayon donne $(y, x, z_s)$ par quadrature de Gauss-Legendre ; le strike est ensuite interpolé en $y$. Le côté $K > F$ s'obtient en changeant $\rho$ en $-\rho$.
+
+**Vol locale effective et EDP.** Le long du rayon, $x_y = 1/z_s$, donc $x(K) = \int_K^F du/\sigma_{loc}(u)$ avec $\sigma_{loc}(K) = \sigma(K)\,z_s(K)$. C'est le lien, à courte échéance, entre vol implicite et vol locale (Berestycki, Busca et Florent, 2002). On résout alors l'équation de Dupire en normal,
+
+$$
+\frac{\partial C}{\partial T} = \tfrac12\,\sigma_{loc}(K)^2\,\frac{\partial^2 C}{\partial K^2}, \qquad C(0, K) = (F-K)^+
+$$
+
+Le schéma est entièrement implicite : 100 pas de temps, 1 201 strikes de $F - 12$ à $F + 36$ écarts types (ou à partir de $-s$), et $\partial^2C/\partial K^2 = 0$ aux bords. Chaque pas est une M-matrice. Les prix restent donc convexes et décroissants en $K$, la densité est positive, et la masse comme la moyenne ($=F$) sont conservées. La masse qui s'accumule en $-s$ est l'absorption du taux au plancher quand $\beta > 0$. Andreasen et Huge montrent qu'un seul pas implicite suffit déjà à éviter l'arbitrage ; plusieurs pas suivent mieux la vol locale. Dans chaque méthode, $\alpha$ est fixé par la vol ATM : en forme fermée pour le développement ($\sigma_N^{ATM} = \alpha (F+s)^\beta$), par Brent sur le prix ATM pour l'EDP.
+
+**Ce que montre la page.**
+- Les smiles de Hagan, du développement ZABR et de l'EDP, à vol ATM égale.
+- Les densités : à 10 ans et 3 %, celle de Hagan devient négative dans l'aile basse, ce qui constitue un arbitrage papillon ; celle de l'EDP reste positive.
+- L'effet de $\gamma$, et la vol locale effective.
+
+**Limites.** Le développement est d'ordre 0 en $T$. La vol locale effective ne reproduit pas exactement la dynamique stochastique aux longues échéances. La queue droite est coupée au bord de la grille ; la masse qui reste au bord est affichée.
 
 ---
 
@@ -1837,7 +1881,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 319 tests*
+*Dossier : `tests/` — 338 tests*
 
 | Référence | Vérification |
 |---|---|
@@ -1887,6 +1931,9 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 - Hagan, P., Kumar, D., Lesniewski, A. et Woodward, D. (2002). Managing Smile Risk. *Wilmott Magazine*.
 - West, G. (2005). Calibration of the SABR model in illiquid markets. *Applied Mathematical Finance*.
 - Hagan, P. (2003). Convexity Conundrums: Pricing CMS Swaps, Caps, and Floors. *Wilmott Magazine*.
+- Andreasen, J. et Huge, B. (2011). ZABR – Expansions for the Masses. *SSRN*.
+- Andreasen, J. et Huge, B. (2011). Volatility Interpolation. *Risk Magazine*.
+- Berestycki, H., Busca, J. et Florent, I. (2002). Asymptotics and calibration of local volatility models. *Quantitative Finance*.
 - Brace, A., Gatarek, D. et Musiela, M. (1997). The market model of interest rate dynamics. *Mathematical Finance*.
 - Rebonato, R. (2002). *Modern Pricing of Interest-Rate Derivatives*. Princeton.
 - O'Kane, D. et Turnbull, S. (2003). *Valuation of Credit Default Swaps*. Lehman Brothers.

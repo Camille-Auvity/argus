@@ -743,8 +743,17 @@ export interface SabrEquityResponse {
   provenance?: Provenance | null;
 }
 
+export interface ZabrRequest { forward: number; expiry: number; atm_vol_normal: number; beta: number; rho: number; nu: number; gamma: number; shift: number }
+export interface ZabrResponse {
+  alpha_expansion: number; alpha_pde: number; strikes: number[]; expansion: number[]; pde: number[]; hagan: (number | null)[] | null;
+  local_vol: number[]; gammas: { value: number; normal: number[] }[]; absorbed: number; upper_mass: number;
+  density: { strike: number[]; pde: number[]; hagan: number[] | null; min_pde: number; min_hagan: number | null };
+  provenance?: Provenance | null;
+}
+
 export const sabrApi = {
   lab: (req: SabrLabRequest) => post<SabrLabResponse>("/api/sabr/lab", req),
+  zabr: (req: ZabrRequest) => post<ZabrResponse>("/api/sabr/zabr", req),
   equity: (ticker: string, expiry: string | null, beta: number) =>
     request<SabrEquityResponse>(`/api/sabr/equity/${encodeURIComponent(ticker)}?beta=${beta}${expiry ? `&expiry=${encodeURIComponent(expiry)}` : ""}`),
 };

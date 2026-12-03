@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from api.provenance import check, date, inp, method, num, panel, pct, raw, step, txt
 from api.routers.models import _chain_version, _market, _surface
+from qplat.models import zabr
 from qplat.models.sabr import (
     SabrParams, alpha_from_atm, black_undiscounted, calibrate, density, implied_black_vol, lognormal_vol, normal_vol, simulate,
 )
@@ -206,3 +207,111 @@ def _lab_cached(payload: str) -> dict:
 def lab(req: LabRequest):
     """Smile in Black and normal vol, effect of each parameter, backbone, density and Monte Carlo check."""
     return _lab_cached(req.model_dump_json())
+
+
+# ----------------------------------------------------------------------------- ZABR
+
+class ZabrRequest(BaseModel):
+    forward: float = Field(0.03, ge=-0.05, le=0.3)
+    expiry: float = Field(10.0, gt=0.05, le=30)
+    atm_vol_normal: float = Field(0.009, gt=0, le=0.1)
+    beta: float = Field(0.5, ge=0, le=1)
+    rho: float = Field(-0.3, gt=-0.99, lt=0.99)
+    nu: float = Field(0.4, ge=0, le=2)
+    gamma: float = Field(1.0, ge=0, le=1.5)
+    shift: float = Field(0.0, ge=0, le=0.1)
+
+
+def _zabr(req: ZabrRequest) -> dict:
+    F, T, s, atm = req.forward, req.expiry, req.shift, req.atm_vol_normal
+    if req.beta > 0 and F + s <= 0:
+        raise HTTPException(422, "le forward doit dépasser −shift (taux négatifs : augmenter le shift)")
+    sd = atm * math.sqrt(T)
+    lo = F - 3 * sd if req.beta == 0 else max(-s + 0.1 * (F + s), F - 3 * sd)
+    k = np.linspace(lo, F + 4 * sd, 71)
+    try:
+        a_exp = zabr.alpha_for_atm(F, T, atm, req.beta, req.rho, req.nu, req.gamma, s, method="expansion")
+        p_exp = zabr.ZabrParams(a_exp, req.beta, req.rho, req.nu, req.gamma, s)
+        exp_vol, _ = zabr.expansion(F, k, p_exp)
+        a_pde = zabr.alpha_for_atm(F, T, atm, req.beta, req.rho, req.nu, req.gamma, s)
+        p_pde = zabr.ZabrParams(a_pde, req.beta, req.rho, req.nu, req.gamma, s)
+        q = zabr.pde(F, T, p_pde)
+        gammas = [{"value": g, "normal": zabr.expansion(F, k, zabr.ZabrParams(a_exp, req.beta, req.rho, req.nu, g, s))[0].tolist()}
+                  for g in (0.0, 0.5, 1.0, 1.3)]
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    inside = (q.strikes >= k[0]) & (q.strikes <= k[-1])
+    pde_vol = np.interp(k, q.strikes[inside & np.isfinite(q.normal_vol)], q.normal_vol[inside & np.isfinite(q.normal_vol)])
+    loc = np.interp(k, q.strikes, q.local_vol)
+
+    hagan, h_dens, h_min = None, None, None
+    kd = q.strikes[(q.strikes > q.strikes[0]) & (q.strikes <= F + 5 * sd)]
+    if F + s > 0:
+        try:
+            atm_black = implied_black_vol(F, F, T, atm * math.sqrt(T / (2 * math.pi)), 1, s)
+            ph = SabrParams(alpha_from_atm(atm_black, F, T, req.beta, req.rho, req.nu, s), req.beta, req.rho, req.nu, s)
+            hagan = [_or_none(lambda kk=kk: normal_vol(F, kk, T, float(lognormal_vol(F, kk, T, ph)), s)) for kk in k]
+            h_dens = density(F, T, ph, kd)
+            h_min = float(h_dens.min())
+        except ValueError:
+            hagan = None
+    h = q.strikes[1] - q.strikes[0]
+    lower = zabr.absorbed(q)                       # beta > 0: absorption at -shift; beta = 0: left tail cut at the grid edge
+    absorbed = lower if req.beta > 0 else 0.0
+    upper = float(-(q.calls[-1] - q.calls[-2]) / h)
+    mass = lower + float(np.sum(q.density[1:-1]) * h) + upper
+    mean = lower * q.strikes[0] + float(np.sum(q.density[1:-1] * q.strikes[1:-1]) * h) + upper * q.strikes[-1]
+    step_d = max(1, len(kd) // 200)
+    pd_min = float(q.density[1:-1].min())
+    g1 = zabr.ZabrParams(a_exp, req.beta, req.rho, req.nu, 1.0, s)
+    closed_gap = float(np.max(np.abs(zabr.expansion(F, k, g1)[0] - zabr.sabr_order0(F, k, g1))))
+    prov = panel(
+        inputs=[inp(raw("Forward"), pct(F, 3), "typed"), inp(txt("Échéance", "Expiry"), num(T, 2), "typed"),
+                inp(txt("Vol ATM normale", "ATM normal vol"), num(atm * 1e4, 1), "typed",
+                    txt("En bp par an ; fixe α dans chaque méthode. Saisie : pas de source gratuite de vols de taux.", "In bp a year; sets α in each method. Typed: no free source of rate vols.")),
+                inp(raw("β, ρ, ν, γ"), raw(f"{req.beta:g} / {req.rho:g} / {req.nu:g} / {req.gamma:g}"), "typed",
+                    txt("γ = 1 : SABR. La vol de vol vaut ν·z^γ, normalisée pour valoir ν·α en z = α.", "γ = 1: SABR. The vol of vol is ν·z^γ, scaled to equal ν·α at z = α.")),
+                inp(raw("Shift"), pct(s, 2), "typed")],
+        intro=txt("Le ZABR généralise le SABR par l'exposant γ de la vol de vol. Le développement à courte échéance se résout par caractéristiques ; "
+                  "il fournit une vol locale effective, d'où une EDP dont les prix sont sans arbitrage.",
+                  "ZABR generalises SABR through the exponent γ of the vol of vol. The short-expiry expansion is solved by characteristics; "
+                  "it yields an effective local vol, hence a PDE whose prices are arbitrage-free."),
+        steps=[step(txt("Distance x(K)", "Distance x(K)"), "z²x_y² + ε(z)²x_z² + 2ρzε(z)x_y x_z = 1,  x(0, z) = 0", txt("résolue par caractéristiques", "solved by characteristics")),
+               step(txt("Vol normale (ordre 0)", "Normal vol (order 0)"), "σ_N(K) = (F − K) / x(K)", txt("ATM : {0} bp", "ATM: {0} bp", num(float(np.interp(F, k, exp_vol)) * 1e4, 1))),
+               step(txt("Vol locale effective", "Effective local vol"), "σ_loc(K) = (K + s)^β · z_s(K)", txt("au forward : {0} bp", "at the forward: {0} bp", num(float(np.interp(F, k, loc)) * 1e4, 1))),
+               step(raw("α (EDP)"), "C^{EDP}(F) = σ_{ATM}√(T/2π)", num(a_pde, 5)),
+               step(txt("Masse absorbée en −shift", "Mass absorbed at −shift"), "1 + ∂C/∂K (K_min)", pct(absorbed, 1))],
+        methods=[method(txt("Développement ZABR", "ZABR expansion"), txt("Équation eikonale d[x] = dt, rayons en quadrature de Gauss-Legendre.", "Eikonal equation d[x] = dt, rays by Gauss-Legendre quadrature."),
+                        txt("Ordre 0 en T : pas de terme correctif en T, contrairement à Hagan.", "Order 0 in T: no T correction term, unlike Hagan."),
+                        txt("Vaut pour tout γ ; avec γ = 1, c'est la formule SABR à l'ordre 0.", "Holds for any γ; with γ = 1 it is the order-0 SABR formula."), doc="21.8"),
+                 method(txt("EDP sans arbitrage", "Arbitrage-free PDE"), txt("∂C/∂T = ½σ_loc²(K)∂²C/∂K², pas implicites.", "∂C/∂T = ½σ_loc²(K)∂²C/∂K², implicit steps."),
+                        txt("1 201 strikes, 100 pas de temps, ∂²C/∂K² = 0 aux bords.", "1,201 strikes, 100 time steps, ∂²C/∂K² = 0 at the edges."),
+                        txt("Chaque pas est une M-matrice : prix convexes, masse et moyenne conservées.", "Each step is an M-matrix: convex prices, mass and mean conserved."), doc="21.8")],
+        checks=[check(txt("γ = 1 : formule fermée SABR retrouvée", "γ = 1: SABR closed form recovered"), "max |σ_N^{rayons} − σ_N^{fermée}|",
+                      txt("{0} bp", "{0} bp", num(closed_gap * 1e4, 3)), closed_gap < 5e-6),
+                check(txt("Densité EDP positive", "Positive PDE density"), "∂²C/∂K² ≥ 0", txt("minimum {0}", "minimum {0}", num(pd_min, 4)), pd_min >= -1e-10),
+                check(txt("Masse totale et martingale", "Total mass and martingale"), "∫p = 1,  ∫K p = F",
+                      txt("{0} et {1}", "{0} and {1}", num(mass, 8), pct(mean, 4)), abs(mass - 1) < 1e-8 and abs(mean - F) < 1e-9),
+                *([check(txt("Densité de Hagan positive", "Positive Hagan density"), "∂²C^{Hagan}/∂K² ≥ 0", txt("minimum {0}", "minimum {0}", num(h_min, 2)), h_min > -1e-6,
+                         txt("Négative : arbitrage papillon de la formule de Hagan, que l'EDP n'a pas.", "Negative: butterfly arbitrage of Hagan's formula, which the PDE does not have."))]
+                  if h_min is not None else [])],
+        notes=txt("Masse au bord supérieur du domaine : {0} (queue droite coupée à F + 36 écarts types).", "Mass at the upper edge of the grid: {0} (right tail cut at F + 36 standard deviations).", pct(upper, 3)),
+        doc="21.8")
+    return {
+        "alpha_expansion": a_exp, "alpha_pde": a_pde, "strikes": k.tolist(), "expansion": exp_vol.tolist(), "pde": pde_vol.tolist(),
+        "hagan": hagan, "local_vol": loc.tolist(), "gammas": gammas, "absorbed": absorbed, "upper_mass": upper,
+        "density": {"strike": kd[::step_d].tolist(), "pde": np.interp(kd, q.strikes, q.density)[::step_d].tolist(),
+                    "hagan": None if h_dens is None else h_dens[::step_d].tolist(), "min_pde": pd_min, "min_hagan": h_min},
+        "provenance": prov,
+    }
+
+
+@lru_cache(maxsize=64)
+def _zabr_cached(payload: str) -> dict:
+    return _zabr(ZabrRequest.model_validate_json(payload))
+
+
+@router.post("/zabr")
+def zabr_lab(req: ZabrRequest):
+    """ZABR: expansion by characteristics for any gamma, Hagan's SABR and the arbitrage-free PDE on the same ATM vol."""
+    return _zabr_cached(req.model_dump_json())
