@@ -944,6 +944,7 @@ Chaque position est valorisée avec le pricer adapté :
 | Calendriers et FRA | dates de Pâques publiées, fériés NYSE et Fed 2026 et TARGET 2025, 252 séances NYSE en 2024, reports et fin de mois, dates d'un swap EUR 5 ans, paiements d'obligation, forward et réplication du FRA, FRA consécutifs chaînés |
 | Swaptions | exemple de Hull (2,07), parité, règlement cash contre Monte Carlo, vols implicites aller-retour, grecques ; modèle de marché Libor : obligations et options sur forwards repricées, taux swap martingale, accord avec Rebonato |
 | SABR | Black-Scholes (β = 1, ν = 0) et modèle normal (β = 0, ν = 0) retrouvés, cubique ATM, sens des paramètres et backbone, SABR décalé, calibration aller-retour, densité d'intégrale 1 et densité négative détectée, formule de Hagan contre Monte Carlo à 0,4 point de vol, swaption SABR = Bachelier quand ν → 0 |
+| CMS et convexité | Réplication de E[S²] = formules fermées (Bachelier, Black), Libor in arrears répliqué = formule de Black, a·S₀ + b = P(0,T_p)/A, ajustement normal fermé, parité caplet − floorlet sur trois smiles, limite à vol nulle, SABR (β = 0, ν → 0) = normal, ajustement croissant en ν, spread option : parité, ρ = 1, Monte Carlo, prix décroissant en ρ |
 | CDS | bootstrap de la courbe de spreads de la position, puis jambes ISDA (section 20) ; quantité = nominal, positive pour un acheteur de protection |
 | Unwind et base CDS-obligation | exemple 400 → 300 bp, RPV01 recalculé à la main, décomposition additive, espérance de la position opposée = valeur d'unwind, z-spread et asset swap aller-retour, base PECS nulle au prix CDS, espérance du montage = décote |
 
@@ -1712,6 +1713,50 @@ Le rôle de $\beta$ est surtout dynamique (*backbone*) : avec $\beta = 0$, la vo
 
 **Swaptions.** Dans le pricer de swaptions (section 21.5), le modèle « SABR » prend la vol ATM normale et $(\beta, \rho, \nu)$. Chaque strike est valorisé par Black à $\sigma_B(K)$ ; les grecques sont calculées à vol figée au strike.
 
+### 21.7 CMS et ajustements de convexité
+
+*Fichiers : `qplat/pricers/cms.py`, `api/routers/cms.py`*
+
+Un taux payé à une date qui n'est pas celle de son numéraire naturel n'est pas une martingale sous la mesure de paiement : son espérance s'écarte du forward d'un **ajustement de convexité**. On le calcule par **réplication statique** sur le smile (Breeden-Litzenberger) : pour toute fonction $g$ deux fois dérivable,
+
+$$
+\mathbb{E}[g(S)] = g(S_0) + \int_{K<S_0} g''(K)\,\mathrm{Put}(K)\,dK + \int_{K>S_0} g''(K)\,\mathrm{Call}(K)\,dK
+$$
+
+avec des options non actualisées sous la mesure propre du forward. En particulier $\mathrm{Var}(S) = 2\int_{K<S_0}\mathrm{Put}\,dK + 2\int_{K>S_0}\mathrm{Call}\,dK$. Les intégrales sont calculées par Simpson (2 001 points), coupées à $S_0 + 10\,\sigma_N\sqrt T$ (smile normal ou SABR) ou à 8 écarts types logarithmiques (Black).
+
+**Libor in arrears.** Le taux $L$ de la période $[T, T+\tau]$ payé en $T$ au lieu de $T+\tau$ vaut $V = P(0,T+\tau)\,\tau\,\mathbb{E}^{T+\tau}[L(1+\tau L)]$. Sous Black :
+
+$$
+V = P(0,T)\,\tau\,F\,\frac{1 + \tau F e^{\sigma^2 T}}{1 + \tau F}
+$$
+
+Sur un autre smile, $\mathbb{E}[L^2]$ est répliqué ; le taux payé en début de période vaut $F + \tau\,\mathrm{Var}(L)/(1 + \tau F)$.
+
+**Coupon CMS.** Le taux swap $S$ fixé en $T$ et payé en $T_p$. Sous la mesure de l'annuité, avec le **modèle linéaire du taux swap terminal** (Hagan, 2003) $P(T,T_p)/A(T) \approx aS + b$, où $b = 1/\sum\delta_i$ et $aS_0 + b = P(0,T_p)/A(0)$ :
+
+$$
+\mathbb{E}^{T_p}[S] = \frac{A(0)}{P(0,T_p)}\,\mathbb{E}^A\big[S(aS+b)\big] = S_0 + \frac{A(0)\,a}{P(0,T_p)}\,\mathrm{Var}^A(S)
+$$
+
+Sous Bachelier, $\mathrm{Var}^A(S) = \sigma_N^2 T$ et l'ajustement est fermé. Caplet et floorlet CMS de strike $K$, par unité de nominal et de période :
+
+$$
+V_{\mathrm{cap}} = A(0)\Big[(aK+b)\,C(K) + 2a\int_K^{\infty} C(x)\,dx\Big], \qquad V_{\mathrm{floor}} = A(0)\Big[(aK+b)\,P(K) - 2a\int_{-\infty}^{K} P(x)\,dx\Big]
+$$
+
+et $V_{\mathrm{cap}} - V_{\mathrm{floor}} = P(0,T_p)\,(\mathbb{E}^{T_p}[S] - K)$ quel que soit le smile. Le smile est normal plat, Black plat ou SABR ancré sur la vol ATM normale (section 21.6) ; la page compare les trois à prix ATM égal. Le SABR épaissit l'aile droite, donc l'ajustement : c'est le « conundrum » de Hagan, un prix qui dépend d'options très hors de la monnaie. Aux longues maturités et avec de la vol de vol, l'intégrale ne converge plus vraiment et dépend de la coupure.
+
+**Spread options CMS.** Option sur $S_1 - S_2$ (par exemple CMS 10 ans − CMS 2 ans). On calcule d'abord chaque taux CMS ajusté, puis Bachelier sur l'écart :
+
+$$
+\sigma_S^2 = \sigma_1^2 - 2\rho\,\sigma_1\sigma_2 + \sigma_2^2, \qquad V = P(0,T_p)\big[\phi(F-K)\,N(\phi d) + \sigma_S\sqrt{T}\,n(d)\big], \quad d = \frac{F-K}{\sigma_S\sqrt T}
+$$
+
+avec $F = \mathbb{E}[S_1] - \mathbb{E}[S_2]$. La corrélation $\rho$ ne se lit sur aucune option vanille : c'est le paramètre de risque principal (les produits de pente de 2008). Un Monte Carlo de deux taux gaussiens corrélés contrôle la formule.
+
+**Hypothèses.** Vols, paramètres SABR et corrélation sont saisis : aucune source gratuite ne publie de vols de swaptions. Les ajustements des spread options utilisent un smile normal plat.
+
 ---
 
 ## 22. Données et orchestration
@@ -1792,7 +1837,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 308 tests*
+*Dossier : `tests/` — 319 tests*
 
 | Référence | Vérification |
 |---|---|
@@ -1841,6 +1886,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 - Hagan, P., Kumar, D., Lesniewski, A. et Woodward, D. (2002). Managing Smile Risk. *Wilmott Magazine*.
 - West, G. (2005). Calibration of the SABR model in illiquid markets. *Applied Mathematical Finance*.
+- Hagan, P. (2003). Convexity Conundrums: Pricing CMS Swaps, Caps, and Floors. *Wilmott Magazine*.
 - Brace, A., Gatarek, D. et Musiela, M. (1997). The market model of interest rate dynamics. *Mathematical Finance*.
 - Rebonato, R. (2002). *Modern Pricing of Interest-Rate Derivatives*. Princeton.
 - O'Kane, D. et Turnbull, S. (2003). *Valuation of Credit Default Swaps*. Lehman Brothers.

@@ -944,6 +944,7 @@ Each position is valued with the appropriate pricer:
 | Calendars and FRA | published Easter dates, 2026 NYSE and Fed and 2025 TARGET holidays, 252 NYSE sessions in 2024, rolling and month end, dates of a 5-year EUR swap, bond payments, FRA forward and replication, chained consecutive FRAs |
 | Swaptions | Hull example (2.07), parity, cash settlement against Monte Carlo, implied vol round trips, Greeks; Libor market model: bonds and options on forwards repriced, martingale swap rate, agreement with Rebonato |
 | SABR | Black-Scholes (β = 1, ν = 0) and normal model (β = 0, ν = 0) recovered, ATM cubic, parameter effects and backbone, shifted SABR, calibration round trip, density integrating to 1 and negative density detected, Hagan's formula against Monte Carlo within 0.4 vol point, SABR swaption = Bachelier when ν → 0 |
+| CMS and convexity | Replicated E[S²] = closed forms (Bachelier, Black), replicated Libor in arrears = Black formula, a·S₀ + b = P(0,T_p)/A, closed-form normal adjustment, caplet − floorlet parity on three smiles, zero-vol limit, SABR (β = 0, ν → 0) = normal, adjustment increasing in ν, spread option: parity, ρ = 1, Monte Carlo, price decreasing in ρ |
 | CDS | bootstrap of the position's spread curve, then ISDA legs (section 20); quantity = notional, positive for a protection buyer |
 | Unwind and CDS-bond basis | 400 → 300 bp example, RPV01 recomputed by hand, additive attribution, expected offsetting trade = unwind value, z-spread and asset-swap round trips, zero PECS basis at the CDS price, expected package = cheapness |
 
@@ -1712,6 +1713,50 @@ The role of $\beta$ is mostly dynamic (backbone): with $\beta = 0$, the normal v
 
 **Swaptions.** In the swaption pricer (section 21.5), the "SABR" model takes the ATM normal vol and $(\beta, \rho, \nu)$. Each strike is priced with Black at $\sigma_B(K)$; the Greeks are computed with the vol frozen at the strike.
 
+### 21.7 CMS and convexity adjustments
+
+*Files: `qplat/pricers/cms.py`, `api/routers/cms.py`*
+
+A rate paid on a date that is not its natural numeraire's is not a martingale under the payment measure: its expectation departs from the forward by a **convexity adjustment**. It is computed by **static replication** on the smile (Breeden-Litzenberger): for any twice-differentiable $g$,
+
+$$
+\mathbb{E}[g(S)] = g(S_0) + \int_{K<S_0} g''(K)\,\mathrm{Put}(K)\,dK + \int_{K>S_0} g''(K)\,\mathrm{Call}(K)\,dK
+$$
+
+with undiscounted options under the forward's own measure. In particular $\mathrm{Var}(S) = 2\int_{K<S_0}\mathrm{Put}\,dK + 2\int_{K>S_0}\mathrm{Call}\,dK$. The integrals use Simpson's rule (2,001 points), cut at $S_0 + 10\,\sigma_N\sqrt T$ (normal or SABR smile) or at 8 log standard deviations (Black).
+
+**Libor in arrears.** The rate $L$ of the period $[T, T+\tau]$ paid at $T$ instead of $T+\tau$ is worth $V = P(0,T+\tau)\,\tau\,\mathbb{E}^{T+\tau}[L(1+\tau L)]$. Under Black:
+
+$$
+V = P(0,T)\,\tau\,F\,\frac{1 + \tau F e^{\sigma^2 T}}{1 + \tau F}
+$$
+
+On another smile, $\mathbb{E}[L^2]$ is replicated; the rate paid at the start of the period is $F + \tau\,\mathrm{Var}(L)/(1 + \tau F)$.
+
+**CMS coupon.** The swap rate $S$ fixed at $T$ and paid at $T_p$. Under the annuity measure, with the **linear terminal swap-rate model** (Hagan, 2003) $P(T,T_p)/A(T) \approx aS + b$, where $b = 1/\sum\delta_i$ and $aS_0 + b = P(0,T_p)/A(0)$:
+
+$$
+\mathbb{E}^{T_p}[S] = \frac{A(0)}{P(0,T_p)}\,\mathbb{E}^A\big[S(aS+b)\big] = S_0 + \frac{A(0)\,a}{P(0,T_p)}\,\mathrm{Var}^A(S)
+$$
+
+Under Bachelier, $\mathrm{Var}^A(S) = \sigma_N^2 T$ and the adjustment is in closed form. CMS caplet and floorlet of strike $K$, per unit of notional and accrual:
+
+$$
+V_{\mathrm{cap}} = A(0)\Big[(aK+b)\,C(K) + 2a\int_K^{\infty} C(x)\,dx\Big], \qquad V_{\mathrm{floor}} = A(0)\Big[(aK+b)\,P(K) - 2a\int_{-\infty}^{K} P(x)\,dx\Big]
+$$
+
+and $V_{\mathrm{cap}} - V_{\mathrm{floor}} = P(0,T_p)\,(\mathbb{E}^{T_p}[S] - K)$ whatever the smile. The smile is flat normal, flat Black or SABR anchored on the ATM normal vol (section 21.6); the page compares the three at the same ATM price. SABR fattens the right wing, hence the adjustment: this is Hagan's "conundrum", a price that depends on options far out of the money. At long maturities and with vol of vol, the integral no longer really converges and depends on the cut-off.
+
+**CMS spread options.** Option on $S_1 - S_2$ (for instance CMS 10y − CMS 2y). Each CMS-adjusted rate is computed first, then Bachelier on the spread:
+
+$$
+\sigma_S^2 = \sigma_1^2 - 2\rho\,\sigma_1\sigma_2 + \sigma_2^2, \qquad V = P(0,T_p)\big[\phi(F-K)\,N(\phi d) + \sigma_S\sqrt{T}\,n(d)\big], \quad d = \frac{F-K}{\sigma_S\sqrt T}
+$$
+
+with $F = \mathbb{E}[S_1] - \mathbb{E}[S_2]$. The correlation $\rho$ cannot be read on any vanilla option: it is the main risk parameter (the 2008 curve-steepener products). A Monte Carlo of two correlated Gaussian rates checks the formula.
+
+**Assumptions.** Vols, SABR parameters and correlation are typed: no free source publishes swaption vols. The spread-option adjustments use a flat normal smile.
+
 ---
 
 ## 22. Data and orchestration
@@ -1792,7 +1837,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 308 tests*
+*Folder: `tests/` — 319 tests*
 
 | Reference | Check |
 |---|---|
@@ -1841,6 +1886,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 - Hagan, P., Kumar, D., Lesniewski, A. and Woodward, D. (2002). Managing Smile Risk. *Wilmott Magazine*.
 - West, G. (2005). Calibration of the SABR model in illiquid markets. *Applied Mathematical Finance*.
+- Hagan, P. (2003). Convexity Conundrums: Pricing CMS Swaps, Caps, and Floors. *Wilmott Magazine*.
 - Brace, A., Gatarek, D. and Musiela, M. (1997). The market model of interest rate dynamics. *Mathematical Finance*.
 - Rebonato, R. (2002). *Modern Pricing of Interest-Rate Derivatives*. Princeton.
 - O'Kane, D. and Turnbull, S. (2003). *Valuation of Credit Default Swaps*. Lehman Brothers.

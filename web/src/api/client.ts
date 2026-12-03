@@ -749,6 +749,38 @@ export const sabrApi = {
     request<SabrEquityResponse>(`/api/sabr/equity/${encodeURIComponent(ticker)}?beta=${beta}${expiry ? `&expiry=${encodeURIComponent(expiry)}` : ""}`),
 };
 
+export interface CmsRequest {
+  currency: "USD" | "EUR"; fixing_months: number; tenor_years: number; frequency: 1 | 2; accrual: 0.25 | 0.5 | 1;
+  strike: number | null; notional: number; model: "normal" | "black" | "sabr"; vol: number; sabr_beta: number; sabr_rho: number; sabr_nu: number;
+}
+export interface CmsResponse {
+  fixing: string; T: number; pay_time: number; swap_rate: number; cms_rate: number; adjustment: number; annuity: number; p_pay: number;
+  a: number; b: number; variance: number; strike: number; leg_value: number; leg_value_naive: number; caplet: number; floorlet: number;
+  parity_rhs: number; by_model: Partial<Record<"normal" | "black" | "sabr", number>>; atm_normal: number;
+  tail: { strike: number[]; adjustment: number[]; option: number[]; k_all: number[] };
+  term: { fixing: number[]; adjustment: number[] };
+  lia: { forward: number; in_arrears: number; adjustment: number; value: number; value_natural: number; black_vol: number | null; black_closed_form: number | null; variance: number } | null;
+  provenance?: Provenance | null;
+}
+export interface CmsSpreadRequest {
+  currency: "USD" | "EUR"; fixing_months: number; tenor_long: number; tenor_short: number; accrual: 0.25 | 0.5 | 1;
+  vol_long: number; vol_short: number; correlation: number; strike: number; option_type: "call" | "put"; notional: number; mc_paths: number;
+}
+type CmsLeg = { tenor: number; vol: number; forward: number; cms: number; adjustment: number };
+export interface CmsSpreadResponse {
+  fixing: string; T: number; p_pay: number; legs: { long: CmsLeg; short: CmsLeg }; spread_forward: number; spread_forward_naive: number;
+  spread_vol: number; price: number; price_bp: number; twin: number; naive: number; parity_rhs: number;
+  mc: { price: number; se: number; paths: number };
+  by_rho: { rho: number[]; price_bp: number[]; vol: number[] };
+  by_strike: { strike: number[] } & Record<string, number[]>;
+  provenance?: Provenance | null;
+}
+
+export const cmsApi = {
+  price: (req: CmsRequest) => post<CmsResponse>("/api/cms/price", req),
+  spread: (req: CmsSpreadRequest) => post<CmsSpreadResponse>("/api/cms/spread", req),
+};
+
 export const swaptionApi = {
   price: (req: SwaptionRequest) => post<SwaptionResponse>("/api/swaptions/price", req),
   consistency: (req: ConsistencyRequest) => post<ConsistencyResponse>("/api/swaptions/consistency", req),

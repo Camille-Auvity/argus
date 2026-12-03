@@ -88,7 +88,7 @@ web/                      frontend React + TypeScript (Vite, ECharts, TanStack Q
 docs/                     documentation technique (formules) ; DONNEES_BLOOMBERG.md : données à récupérer sur un terminal
 run.py                    lanceur (build du frontend + serveur)
 scripts/refresh.py        point d'entrée du scheduler (cron)
-tests/                    111 tests (moteur, modèles, risques, données, API)
+tests/                    319 tests (moteur, modèles, risques, données, API)
 ```
 
 1. **Moteur** (`instruments`, `pricers`, `curves`) : numpy/scipy uniquement. Aucune dépendance à l'affichage ni au stockage.
@@ -139,6 +139,7 @@ Chaque page de pricing porte un encart « D'où viennent ces chiffres ? » : ori
 - **Options de taux et de change** : caps et floors (Black-76 ou Bachelier) sur les courbes USD et EUR, avec parité, strike ATM, vol plate implicite, DV01, vega et détail des caplets ; options EUR/USD en Garman-Kohlhagen (deux rhos, deltas spot / forward / ajusté de la prime), smile construit sur ATM, risk reversal et butterfly 25Δ (butterfly de smile à la Clark, interpolation Vanna-Volga, densité risque-neutre).
 - **SABR** : formule de Hagan, α déduit de la vol ATM, effet des paramètres et backbone, densité, Monte Carlo de contrôle ; calibration sur le smile réel des options actions ; swaptions valorisées sur le smile SABR.
 - **Swaptions** : Black-76 et Bachelier, règlement en swap ou en cash, vols implicites, et caps contre swaptions dans un modèle de marché Libor.
+- **CMS et convexité** : coupon CMS ajusté par réplication sur le smile des swaptions (normal, Black ou SABR, modèle linéaire du taux swap terminal), caplets et floorlets CMS, Libor in arrears (réplication contre formule de Black), spread options CMS en Bachelier avec profil de corrélation et Monte Carlo de contrôle.
 - **FRA et calendriers** : dates de marché (spot, fixing, *modified following*), forward, règlement et réplication ; jours fériés par devise et par bourse, échéanciers et bases de calcul.
 - **Crédit** : bootstrap d'une courbe d'intensité de défaut à partir de spreads CDS (jambes façon ISDA), spread au pair, upfront, CS01, IR01, sensibilité au recouvrement, jump-to-default ; unwind d'une position (RPV01, décomposition du P&L) ; base CDS-obligation (z-spread, asset swap, PECS, montage) ; modèle de Merton calibré sur la capitalisation, la vol action et le bilan (distance au défaut, probabilité de défaut, spread, courbe CDS implicite, vol implicite d'un CDS de marché).
 - **Théorie appliquée** (cours de finance en temps continu) : réplication sur l'arbre binomial (Δ, B et π à chaque nœud, autofinancement, scénario du market maker, exemple exact du cours) ; couverture dynamique en delta (erreur en 1/√N, indépendance du drift, gamma contre theta, vol réalisée vs implicite) et backtest d'un call SPY vendu au VIX couvert chaque jour ; calcul stochastique vérifié numériquement (variations totale et quadratique, sommes d'Itô, martingales) ; Girsanov et échantillonnage préférentiel, disponible comme option des pricers Monte Carlo ; loi de S_T sous la probabilité réelle P et sous la probabilité risque-neutre Q sur un vrai titre (μ par CAPM ou historique, densité risque-neutre du smile par Breeden-Litzenberger, mode, médiane, moyenne, éventail de quantiles, noyau de prix) ; taux court d'Ornstein-Uhlenbeck estimé par régression AR(1) sur les taux 3 mois depuis 1990 (USD) et 2004 (EUR), biais de petit échantillon de Kendall montré par Monte Carlo, courbe de Vasicek sous P et sous Q comparée à la courbe du marché (prime de terme) ; régression prédictive et biais de Stambaugh (simulateur du biais et de la taille du test, correction d'Amihud-Hurvich, bootstrap), appliquée au rendement du dividende du S&P depuis 1871 (données de Shiller) et au score de sentiment des news.
@@ -180,6 +181,7 @@ Elle ouvre la boîte noire de chaque méthode. Les chiffres viennent des mêmes 
 - Digitales, asiatiques, cliquets : valeurs de Haug, parités, limite de Kemna-Vorst, variable de contrôle, formule fermée du cliquet contre Monte Carlo, delta nul du cliquet.
 - Bootstrap : chaque quote est repricée à 1e-10, une obligation au pair price à 100.
 - Autocall : cas dégénérés (zéro-coupon, forward prépayé, rappel certain), signes des grecques.
+- CMS : réplication contre formules fermées (Bachelier, Black, Libor in arrears), parité caplet − floorlet sur trois smiles, spread option contre Monte Carlo.
 - Données : aller-retour SQLite, idempotence des news, pipeline de sentiment avec un client Claude simulé.
 
 ## Données

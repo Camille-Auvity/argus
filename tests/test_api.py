@@ -521,3 +521,17 @@ def test_sabr_endpoints(client):
     assert sabr["greeks"]["price"] == pytest.approx(bach["greeks"]["price"], rel=1e-6)
     skew = client.post("/api/swaptions/price", json={"currency": "USD", "model": "sabr", "strike": 0.03}).json()
     assert skew["sabr"]["vol_at_strike"] > skew["sabr"]["atm_black"] and all(c["ok"] for c in skew["provenance"]["checks"])
+
+
+def test_cms_endpoints(client):
+    out = client.post("/api/cms/price", json={"currency": "USD"}).json()
+    assert out["adjustment"] > 0 and out["cms_rate"] > out["swap_rate"]
+    assert out["caplet"] - out["floorlet"] == pytest.approx(out["parity_rhs"], rel=1e-6)
+    assert out["by_model"]["sabr"] > out["by_model"]["normal"]             # same ATM price, fatter right wing
+    assert all(c["ok"] for c in out["provenance"]["checks"]) and out["lia"]["adjustment"] > 0
+    black = client.post("/api/cms/price", json={"currency": "USD", "model": "black", "vol": 0.25}).json()
+    assert len(black["provenance"]["checks"]) == 2 and all(c["ok"] for c in black["provenance"]["checks"])
+    spread = client.post("/api/cms/spread", json={"currency": "USD", "mc_paths": 20_000}).json()
+    assert spread["price"] > 0 and all(c["ok"] for c in spread["provenance"]["checks"])
+    assert spread["by_rho"]["price_bp"][0] > spread["by_rho"]["price_bp"][-1]
+    assert client.post("/api/cms/spread", json={"tenor_long": 2, "tenor_short": 10}).status_code == 422

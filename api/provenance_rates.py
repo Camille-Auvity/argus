@@ -240,6 +240,94 @@ def swaption(req, sw, curve, S: float, A: float, g, other_vol, sabr=None, vol_k:
         doc="21.5")
 
 
+# ----------------------------------------------------------------------------- CMS and convexity
+
+def cms(req, sw, curve, out: dict) -> dict:
+    ccy, K = req.currency, out["strike"]
+    model = {"normal": "Bachelier", "black": "Black", "sabr": "SABR"}[req.model]
+    lia = out["lia"]
+    n_acc = req.notional * req.accrual
+    return panel(
+        inputs=[curve_input(ccy, sw.pay[-1]),
+                inp(txt("Coupon CMS", "CMS coupon"), raw(f"{req.tenor_years}y, {req.fixing_months} m"), "contract",
+                    txt("Taux swap {0} ans fixé dans {1} an, payé {2} an après le départ du swap.",
+                        "{0}-year swap rate fixed in {1} y, paid {2} y after the swap start.", num(req.tenor_years, 0), num(out["T"], 3), num(req.accrual, 2))),
+                inp(txt("Smile du taux swap", "Swap-rate smile"), bp(req.vol) if req.model != "black" else pct(req.vol, 1), "typed",
+                    txt("Saisi : les vols de swaptions ne sont pas diffusées gratuitement." + (" Vol ATM normale ; β, ρ, ν = {0}." if req.model == "sabr" else ""),
+                        "Typed: swaption vols are not published for free." + (" ATM normal vol; β, ρ, ν = {0}." if req.model == "sabr" else ""),
+                        raw(f"{req.sabr_beta:g} / {req.sabr_rho:g} / {req.sabr_nu:g}"))),
+                inp(raw("Strike"), pct(K, 3), "model" if req.strike is None else "contract",
+                    txt("À la monnaie : le taux swap forward.", "At the money: the forward swap rate.") if req.strike is None else None)],
+        intro=txt("Un taux swap payé à une autre date que celle de son annuité n'est pas une martingale sous la mesure de paiement : "
+                  "son espérance est décalée d'un ajustement de convexité, lu sur le smile des swaptions par réplication statique.",
+                  "A swap rate paid on a date other than its annuity's is not a martingale under the payment measure: its expectation is "
+                  "shifted by a convexity adjustment, read on the swaption smile by static replication."),
+        steps=[step(txt("Annuité et taux swap forward", "Annuity and forward swap rate"), "A = Σ δ_i P(0,T_i),  S₀ = [P(0,T₀) − P(0,T_n)] / A",
+                    txt("A = {0}, S₀ = {1}", "A = {0}, S₀ = {1}", num(out["annuity"], 5), pct(out["swap_rate"], 4))),
+               step(txt("Modèle linéaire du taux swap terminal", "Linear terminal swap-rate model"), "P(T,T_p)/A(T) = a·S + b,  b = 1/Σδ_i,  a·S₀ + b = P(0,T_p)/A",
+                    txt("a = {0}, b = {1}", "a = {0}, b = {1}", num(out["a"], 4), num(out["b"], 4))),
+               step(txt("Variance répliquée sur le smile", "Variance replicated on the smile"), "Var(S) = 2∫_{K<S₀} Put(K) dK + 2∫_{K>S₀} Call(K) dK",
+                    txt("√Var = {0}", "√Var = {0}", bp(math.sqrt(max(out["variance"], 0.0))))),
+               step(txt("Ajustement de convexité", "Convexity adjustment"), "E^{T_p}[S] − S₀ = A·a·Var(S) / P(0,T_p)", bp(out["adjustment"], 2)),
+               step(txt("Jambe CMS", "CMS leg"), "N·δ·P(0,T_p)·E^{T_p}[S]", money(out["leg_value"], ccy, 0)),
+               step(txt("Caplet CMS", "CMS caplet"), "N·δ·A·[(aK + b)·C(K) + 2a∫_K^∞ C(x) dx]", money(out["caplet"], ccy, 0))],
+        methods=[method(raw(f"TSR + {model}"), txt("Réplication statique (Breeden-Litzenberger) du payoff par des swaptions, intégrale par trapèzes.",
+                                                  "Static replication (Breeden-Litzenberger) of the payoff with swaptions, trapezoidal integral."),
+                        txt("Intégrale coupée à S₀ + 10 σ_N√T (normal, SABR) ou à 8 écarts types logarithmiques (Black) ; Simpson, 2 001 points.", "Integral cut at S₀ + 10 σ_N√T (normal, SABR) or 8 log standard deviations (Black); Simpson, 2,001 points."),
+                        txt("Le CMS dépend de tout le smile, surtout de l'aile droite : c'est elle que SABR épaissit.",
+                            "The CMS depends on the whole smile, mostly its right wing: SABR fattens it."), value=bp(out["adjustment"], 2), doc="21.7")],
+        checks=[check(txt("Caplet − floorlet = CMS forward", "Caplet − floorlet = CMS forward"), "V_{cap} − V_{floor} = N·δ·P(0,T_p)·(E[S] − K)",
+                      txt("{0} = {1}", "{0} = {1}", money(out["caplet"] - out["floorlet"], ccy, 0), money(out["parity_rhs"], ccy, 0)),
+                      abs(out["caplet"] - out["floorlet"] - out["parity_rhs"]) < 1e-5 * n_acc),
+                *([check(txt("Libor in arrears : réplication = formule de Black", "Libor in arrears: replication = Black formula"),
+                         "F + τ·Var(L)/(1 + τF)  vs  F(1 + τF e^{σ²T})/(1 + τF)",
+                         txt("{0} et {1}", "{0} and {1}", pct(lia["in_arrears"], 4), pct(lia["black_closed_form"], 4)),
+                         abs(lia["in_arrears"] - lia["black_closed_form"]) < 2e-7,
+                         txt("Égalité exacte en Black ; avec un autre smile, la formule de Black utilise la vol ATM équivalente.",
+                             "Exact equality under Black; with another smile, the Black formula uses the equivalent ATM vol."))]
+                  if lia and lia.get("black_closed_form") is not None and req.model == "black" else [])],
+        notes=txt("Sans ajustement, la jambe vaudrait {0} : l'écart vient seulement de la convexité.",
+                  "Without the adjustment, the leg would be worth {0}: the gap comes from convexity alone.", money(out["leg_value_naive"], ccy, 0)),
+        doc="21.7")
+
+
+def cms_spread(req, out: dict) -> dict:
+    ccy = req.currency
+    lg, sh = out["legs"]["long"], out["legs"]["short"]
+    phi = 1 if req.option_type == "call" else -1
+    n_acc = req.notional * req.accrual
+    from api.provenance import mc_check
+    return panel(
+        inputs=[curve_input(ccy, out["T"] + req.tenor_long),
+                inp(txt("Vols normales", "Normal vols"), raw(f"{lg['vol'] * 1e4:.0f} / {sh['vol'] * 1e4:.0f} bp"), "typed",
+                    txt("Saisies : taux {0} ans et {1} ans.", "Typed: {0}-year and {1}-year rates.", num(req.tenor_long, 0), num(req.tenor_short, 0))),
+                inp(txt("Corrélation", "Correlation"), num(req.correlation, 2), "typed",
+                    txt("Le paramètre clé : non observable directement, il se lit sur les prix de spread options.",
+                        "The key parameter: not directly observable, it is read from spread option prices.")),
+                inp(raw("Strike"), bp(req.strike), "contract")],
+        intro=txt("L'option porte sur l'écart entre deux taux CMS : on calcule d'abord chaque taux CMS ajusté, puis Bachelier sur l'écart.",
+                  "The option is on the gap between two CMS rates: each CMS-adjusted rate first, then Bachelier on the spread."),
+        steps=[step(txt("Taux CMS ajustés", "CMS-adjusted rates"), "E[S_i] = S_{i,0} + ajustement_i",
+                    txt("{0} (+{1}) et {2} (+{3})", "{0} (+{1}) and {2} (+{3})", pct(lg["cms"], 4), bp(lg["adjustment"], 2), pct(sh["cms"], 4), bp(sh["adjustment"], 2))),
+               step(txt("Spread forward", "Forward spread"), "F = E[S₁] − E[S₂]", bp(out["spread_forward"], 2)),
+               step(txt("Vol du spread", "Spread vol"), "σ² = σ₁² − 2ρσ₁σ₂ + σ₂²", bp(out["spread_vol"], 2)),
+               step(txt("Prix", "Price"), "N·δ·P(0,T_p)·[φ(F − K)N(φd) + σ√T n(d)]", money(out["price"], ccy, 0))],
+        methods=[method(raw("Bachelier"), txt("Écart supposé gaussien sous la mesure de paiement.", "Spread assumed Gaussian under the payment measure."),
+                        txt("Ajustements CMS par réplication sur un smile normal plat.", "CMS adjustments by replication on a flat normal smile."),
+                        txt("Les taux peuvent se croiser : un modèle normal est naturel pour un écart.", "Rates can cross: a normal model is natural for a spread."),
+                        value=money(out["price"], ccy, 0), doc="21.7"),
+                 method(raw("Monte Carlo"), txt("Deux taux gaussiens corrélés simulés à l'échéance.", "Two correlated Gaussian rates simulated at expiry."),
+                        txt("{0} trajectoires antithétiques, graine fixe.", "{0} antithetic paths, fixed seed.", num(out["mc"]["paths"], 0)),
+                        txt("Contrôle indépendant de la formule fermée.", "Independent check of the closed form."), value=money(out["mc"]["price"], ccy, 0))],
+        checks=[check(txt("Call − put = spread forward", "Call − put = forward spread"), "V_{call} − V_{put} = N·δ·P(0,T_p)·(F − K)",
+                      txt("{0} = {1}", "{0} = {1}", money(phi * (out["price"] - out["twin"]), ccy, 0), money(phi * out["parity_rhs"], ccy, 0)),
+                      abs(phi * (out["price"] - out["twin"]) - phi * out["parity_rhs"]) < 1e-6 * n_acc),
+                mc_check(1e4 * out["mc"]["price"] / n_acc, 1e4 * out["mc"]["se"] / n_acc, 1e4 * out["price"] / n_acc,
+                         txt("Monte Carlo cohérent avec la formule (en bp du nominal)", "Monte Carlo consistent with the formula (bp of notional)"))],
+        notes=txt("Sans les ajustements CMS, l'option vaudrait {0}.", "Without the CMS adjustments, the option would be worth {0}.", money(out["naive"], ccy, 0)),
+        doc="21.7")
+
+
 # ----------------------------------------------------------------------------- EUR/USD options
 
 def fx(req, out: dict, spot_date: str | None) -> dict:
