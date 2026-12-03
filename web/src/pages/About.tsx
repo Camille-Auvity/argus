@@ -109,8 +109,8 @@ export default function About() {
       <section className="about-section">
         <h2>{tr("Pourquoi faire confiance aux chiffres", "Why the numbers can be trusted")}</h2>
         <p className="about-prose">
-          {tr("297 tests automatisés comparent la plateforme à des valeurs publiées : prix de référence, tableaux d'articles, formules fermées. La méthodologie complète, avec toutes les formules, tient en 26 sections.",
-            "297 automated tests compare the platform with published values: reference prices, tables from papers, closed-form formulas. The full methodology, with every formula, runs to 26 sections.")}{" "}
+          {tr("298 tests automatisés comparent la plateforme à des valeurs publiées : prix de référence, tableaux d'articles, formules fermées. La méthodologie complète, avec toutes les formules, tient en 26 sections.",
+            "298 automated tests compare the platform with published values: reference prices, tables from papers, closed-form formulas. The full methodology, with every formula, runs to 26 sections.")}{" "}
           <Link to="/documentation">{tr("Lire la méthodologie →", "Read the methodology →")}</Link>
         </p>
         <ReplicatedResults />

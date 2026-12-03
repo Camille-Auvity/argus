@@ -1,5 +1,7 @@
 """API tests against a temporary database seeded with synthetic data (no network)."""
 
+import math
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -440,3 +442,27 @@ def test_swaptions(client):
         client.delete(f"/api/portfolio/positions/{p['id']}")
     for bad in ({"expiry": "2020-01-01"}, {"tenor_years": 0}, {"vol": 0}, {"settlement": "gold"}, {"strike": None, "currency": "GBP"}):
         assert client.post("/api/portfolio/positions", json={**body, "params": {**body["params"], **bad}}).status_code == 422
+
+
+def test_vanilla_provenance(client):
+    db = services.get_db()
+    h = db.spot_history("AAPL")
+    from qplat.data.market import realized_vol
+    spot, vol = float(h.close.iloc[-1]), realized_vol(h.close.astype(float))
+    body = {"spot": spot, "vol": vol, "dividend_yield": 0.005, "strike": 100, "expiry": 0.5, "ticker": "AAPL",
+            "tree_steps": 200, "mc_paths": 20_000}
+    d = client.post("/api/explain/vanilla/provenance", json=body).json()
+    m = d["inputs"]["market"]
+    assert m["spot"] == pytest.approx(spot) and m["vol"] == pytest.approx(vol) and m["dividend_yield"] == pytest.approx(0.005)
+    assert m["vol_returns"] == 252 and d["inputs"]["rate"]["source"] == "FRED"
+    priced = client.post("/api/price/vanilla", json={k: v for k, v in body.items() if k != "ticker"}).json()["results"]
+    assert d["black_scholes"]["price"] == pytest.approx(priced[0]["greeks"]["price"], rel=1e-12)
+    assert d["black_scholes"]["greeks"]["delta"] == pytest.approx(priced[0]["greeks"]["delta"], rel=1e-12)
+    assert d["black_scholes"]["steps"][-1]["value"] == pytest.approx(d["black_scholes"]["price"])
+    assert d["tree"]["price"] == pytest.approx(priced[1]["greeks"]["price"]) and d["monte_carlo"]["std_error"] > 0
+    p = d["checks"]["parity"]
+    assert p["call"] - p["put"] == pytest.approx(p["forward_value"], abs=1e-10)
+    assert d["inputs"]["rate"]["discount"] == pytest.approx(math.exp(-d["inputs"]["rate"]["zero"] * 0.5))
+    am = client.post("/api/explain/vanilla/provenance", json={**body, "exercise": "american", "option_type": "put", "ticker": None}).json()
+    assert am["black_scholes"]["european_only"] and am["inputs"]["market"] == {} and am["monte_carlo"]["lsm_steps"] == 50
+    assert am["tree"]["price"] >= am["black_scholes"]["price"]

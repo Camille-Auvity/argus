@@ -49,8 +49,8 @@ export function ReplicatedResults() {
         </table>
       </div>
       <p className="caption-note">
-        {tr("Chaque valeur est vérifiée par la suite de 297 tests automatisés ; les formules sont dans la ",
-          "Every value is checked by the suite of 297 automated tests; the formulas are in the ")}
+        {tr("Chaque valeur est vérifiée par la suite de 298 tests automatisés ; les formules sont dans la ",
+          "Every value is checked by the suite of 298 automated tests; the formulas are in the ")}
         <Link to="/documentation">{tr("documentation méthodologique", "methodology document")}</Link>.
       </p>
     </Card>

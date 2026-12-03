@@ -19,6 +19,8 @@ The platform is organised in four layers, each unaware of how the others work:
 
 **Instrument / pricer separation.** An instrument (`EuropeanOption`, `BarrierOption`, `Autocallable`, `FixedRateBond`…) is an immutable data container: it does not know how to price itself. A pricer receives the instrument and exposes the same interface: `price`, `delta`, `gamma`, `vega`, `theta`, `rho`, `greeks()`. The same object can thus be priced by several methods without duplication.
 
+**Traceable results.** On the Vanilla options page, a "Where do these numbers come from?" panel returns, for the current input: the source of each parameter (market, estimated, typed, contract, with the date of the data), the Black-Scholes calculation redone with those numbers, the settings of the tree and of Monte Carlo, and cross-checks (put-call parity, tree and Monte Carlo against the formula). The values come from the same code as the prices shown (`POST /api/explain/vanilla/provenance`), not from separately written text.
+
 ---
 
 ## 2. Conventions
@@ -1742,7 +1744,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 297 tests*
+*Folder: `tests/` — 298 tests*
 
 | Reference | Check |
 |---|---|

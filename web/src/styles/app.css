@@ -1353,3 +1353,23 @@ table.data td.strong {
   .card-controls { justify-content: flex-start; }
   .card-controls .slider input[type="range"] { width: 110px; }
 }
+
+/* ------------------------------------------------------------------ provenance ("where does this number come from?") */
+table.data.provenance td.note, table.data.provenance th.note { text-align: left; white-space: normal; min-width: 160px; }
+table.data.provenance td.note { color: var(--text-secondary); font-size: 12.5px; line-height: 1.5; }
+table.data.provenance td.mono { font-family: var(--mono); font-size: 12px; }
+.badge.source-market, .badge.check-ok { background: var(--accent-soft); color: var(--accent); }
+.badge.source-estimated { background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--text-primary); }
+.badge.source-typed { background: var(--surface-3); color: var(--text-primary); outline: 1px dashed var(--border); }
+.badge.check-ko { background: color-mix(in srgb, var(--critical, #e5484d) 18%, transparent); color: var(--text-primary); }
+.provenance-lead { color: var(--text-secondary); font-size: 13px; line-height: 1.55; padding-bottom: 4px; }
+.provenance-foot { padding: 0 16px 14px; }
+.provenance-methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.provenance-methods section { padding: 14px 16px; border-right: 1px solid var(--border); }
+.provenance-methods section:last-child { border-right: 0; }
+.provenance-methods header { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.provenance-methods dl { margin: 0; display: grid; gap: 4px; }
+.provenance-methods dt { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-top: 6px; }
+.provenance-methods dd { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-secondary); }
+.provenance-methods dd.mono { font-family: var(--mono); font-size: 12px; }
+@media (max-width: 760px) { .provenance-methods section { border-right: 0; border-bottom: 1px solid var(--border); } }

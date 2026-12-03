@@ -44,6 +44,18 @@ export default function Documentation() {
   }, [source]);
   const [active, setActive] = useState(toc[0]?.id);
 
+  // a link to /documentation#section (from a "where does this number come from?" panel) lands on that section
+  useEffect(() => {
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    if (!id) return;
+    const timer = window.setTimeout(() => {
+      const main = document.querySelector(".main");
+      const el = document.getElementById(id);
+      if (main && el) main.scrollTo({ top: el.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop - 12 });
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   useEffect(() => {
     const main = document.querySelector(".main");
     const onScroll = () => {

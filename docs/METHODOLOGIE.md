@@ -19,6 +19,8 @@ La plateforme est organisée en quatre couches, chacune ignorant le fonctionneme
 
 **Séparation instrument / pricer.** Un instrument (`EuropeanOption`, `BarrierOption`, `Autocallable`, `FixedRateBond`…) est un conteneur de données immuable : il ne sait pas se pricer. Un pricer reçoit l'instrument et expose la même interface : `price`, `delta`, `gamma`, `vega`, `theta`, `rho`, `greeks()`. Le même objet peut ainsi être pricé par plusieurs méthodes sans duplication.
 
+**Traçabilité des résultats.** Sur la page Options vanille, un encart « D'où viennent ces chiffres ? » renvoie, pour la saisie en cours : l'origine de chaque paramètre (marché, estimé, saisi, contrat, avec la date de la donnée), le calcul de Black-Scholes refait avec ces nombres, les réglages de l'arbre et du Monte Carlo, et des contrôles croisés (parité call-put, arbre et Monte Carlo contre la formule). Les valeurs viennent du même code que les prix affichés (`POST /api/explain/vanilla/provenance`), pas d'un texte écrit à part.
+
 ---
 
 ## 2. Conventions
@@ -1742,7 +1744,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 297 tests*
+*Dossier : `tests/` — 298 tests*
 
 | Référence | Vérification |
 |---|---|

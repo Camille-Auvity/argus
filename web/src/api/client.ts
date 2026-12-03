@@ -406,7 +406,22 @@ export interface ExplainGreeks {
   closed_form: Record<string, number> | null;
 }
 
+export interface VanillaProvenance {
+  inputs: {
+    spot: number; strike: number; T: number; vol: number; dividend_yield: number; option_type: "call" | "put"; exercise: "european" | "american";
+    market: { spot?: number; spot_date?: string; vol?: number | null; vol_returns?: number; vol_from?: string | null; dividend_yield?: number; dividend_updated?: string | null };
+    rate: { mode: "curve" | "flat"; currency?: Currency; source?: string; asof?: string; quote_type?: string; pillars?: number[]; zero: number; discount: number };
+  };
+  black_scholes: { steps: CalcStep[]; d1: number; n_d1: number; forward: number; prob_itm: number; price: number; european_only: boolean;
+    greeks: { price: number; delta: number; gamma: number; vega: number; theta: number; rho: number } };
+  tree: { steps: number; dt: number; u: number; d: number; p: number; p_last: number; step_discount: number; price: number };
+  monte_carlo: { paths: number; price: number; std_error: number; antithetic: boolean; seed: number; lsm_steps: number | null; lsm_degree: number | null };
+  bumps: { spot_rel: number; vol_abs: number; rate_abs: number; days: number };
+  checks: { parity: { call: number; put: number; forward_value: number }; intrinsic: number };
+}
+
 export const explainApi = {
+  vanillaProvenance: (req: VanillaRequest & { ticker: string }) => post<VanillaProvenance>("/api/explain/vanilla/provenance", req),
   blackScholes: (req: VanillaRequest) => post<ExplainBS>("/api/explain/black-scholes", req),
   tree: (req: VanillaRequest & { display_steps: number }) => post<ExplainTree>("/api/explain/tree", req),
   monteCarlo: (req: VanillaRequest) => post<ExplainMC>("/api/explain/monte-carlo", req),

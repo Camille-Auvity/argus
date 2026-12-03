@@ -5,6 +5,7 @@ import {
   explainApi, type CalcStep, type Currency, type ExplainGreeks, type ExplainTree, type TreeNode, type VanillaRequest,
 } from "../api/client";
 import { EChart } from "../components/EChart";
+import { Formula } from "../components/Formula";
 import { defaultMarket } from "../components/pricing";
 import { Card, ErrorBox, InfoBox, NumberField, Segmented, SelectField, Skeleton, Stat } from "../components/ui";
 import { ccySymbol, num, pct } from "../lib/format";
@@ -104,18 +105,6 @@ function StepsTable({ steps, resultLabel }: { steps: CalcStep[]; resultLabel?: s
   );
 }
 
-/** Plain-text maths with ^{...} superscripts and _{...} subscripts. */
-function Formula({ text }: { text: string }) {
-  const parts = text.split(/([\^_]\{[^}]*\})/g);
-  return (
-    <>
-      {parts.map((part, i) =>
-        part.startsWith("^{") ? <sup key={i}>{part.slice(2, -1)}</sup>
-          : part.startsWith("_{") ? <sub key={i}>{part.slice(2, -1)}</sub>
-            : <span key={i}>{part}</span>)}
-    </>
-  );
-}
 
 function useExplain<T>(key: string, req: unknown, fn: () => Promise<T>) {
   return useQuery({ queryKey: ["explain", key, req], queryFn: fn, placeholderData: keepPreviousData });

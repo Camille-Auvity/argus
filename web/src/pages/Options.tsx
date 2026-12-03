@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 import { api, type VanillaRequest } from "../api/client";
 import { EChart } from "../components/EChart";
 import { defaultMarket, GreeksTable, MarketForm } from "../components/pricing";
+import { VanillaProvenance } from "../components/Provenance";
 import { Card, ErrorBox, NumberField, Segmented, SelectField, Skeleton, Stat } from "../components/ui";
 import { ccySymbol, num } from "../lib/format";
 import { useDebounced, useTicker } from "../lib/hooks";
@@ -50,7 +51,7 @@ function OptionsDesk() {
             <div className="form">
               <MarketForm value={req} onChange={(m) => set(m)} currency={ccy} />
               <div className="form-sep" />
-              <div className="form-group-title">Contrat</div>
+              <div className="form-group-title">{tr("Contrat", "Contract")}</div>
               <Segmented value={req.option_type} onChange={(option_type) => set({ option_type })}
                 options={[{ value: "call", label: "Call" }, { value: "put", label: "Put" }]} />
               <Segmented value={req.exercise} onChange={(exercise) => set({ exercise })}
@@ -85,6 +86,8 @@ function OptionsDesk() {
           <Card title={tr("Comparaison des méthodes", "Method comparison")} flush>
             {pricing.data ? <GreeksTable results={pricing.data.results} busy={busy} /> : <div className="card-body"><Skeleton height={110} /></div>}
           </Card>
+
+          <VanillaProvenance req={debounced} ticker={ticker} ccy={ccy} />
 
           <ProfileCharts profile={profile.data} spot={req.spot} strike={req.strike} busy={profile.isFetching} />
         </div>
