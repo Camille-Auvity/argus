@@ -8,6 +8,7 @@ import { ccySymbol, money, num, pct } from "../lib/format";
 import { useDebounced, useTicker } from "../lib/hooks";
 import type { ChartPalette } from "../lib/theme";
 import { tr } from "../lib/i18n";
+import { ProvenancePanel } from "../components/ProvenancePanel";
 
 export const VARIANCE_PAGES = [
   { path: "replication", label: ["Strike juste et réplication", "Fair strike and replication"] },
@@ -232,6 +233,7 @@ export function ReplicationPage() {
             </div>
           ) : <div className="card-body"><Skeleton height={160} /></div>}
         </Card>
+        <ProvenancePanel p={swap.data?.provenance} busy={swap.isFetching} />
         <div className="grid cols-2">
           <Card title={tr("Heston : distribution de la vol réalisée", "Heston: distribution of realised vol")}>
             {d ? <EChart option={distOption} height={300} ariaLabel={tr("Distribution de la vol réalisée sous Heston", "Distribution of realised vol under Heston")} /> : <Skeleton height={260} />}

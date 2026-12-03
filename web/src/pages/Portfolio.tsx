@@ -10,6 +10,7 @@ import { CDS_PRESETS, CDS_TENORS } from "../lib/credit";
 import { useTickers } from "../lib/hooks";
 import type { ChartPalette } from "../lib/theme";
 import { tr } from "../lib/i18n";
+import { ProvenancePanel } from "../components/ProvenancePanel";
 
 const KIND_PAIRS: Record<PositionKind, [string, string]> = {
   equity: ["Action", "Equity"], option: ["Option", "Option"], barrier: ["Barrière", "Barrier"], digital: ["Digitale", "Digital"],
@@ -141,6 +142,7 @@ export function PositionsPage() {
           </div>
         )}
       </Card>
+      <ProvenancePanel p={data?.provenance} />
       {data && data.by_underlying.length > 0 && (
         <>
           <div className="grid cols-2">
@@ -621,6 +623,7 @@ export function RiskPage() {
           <Card title={tr("Stress test : P&L par choc actions × choc de volatilité (revalorisation complète)", "Stress test: P&L by equity shock × volatility shock (full revaluation)")}>
             <EChart option={stressOption} height={360} ariaLabel={tr("Matrice de stress actions et volatilité", "Equity and volatility stress matrix")} />
           </Card>
+          <ProvenancePanel p={data?.provenance} />
           <div className="grid cols-2">
             <Card title={tr("Distribution du P&L journalier (scénarios historiques)", "Daily P&L distribution (historical scenarios)")}>
               <EChart option={histOption} height={320} ariaLabel={tr("Distribution historique du P&L", "Historical P&L distribution")} />

@@ -10,6 +10,7 @@ import pandas as pd
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from api import provenance_credit_vol as prov
 from api import services
 from api.schemas import RateSpec
 from qplat.credit import (
@@ -74,7 +75,7 @@ def _cds(req: CDSRequest) -> dict:
     surv = hazard.survival(grid)
     term = [{"maturity": float(T), "par_bp": cds_legs(CDS(maturity=float(T), recovery=req.recovery), hazard, curve).par_spread * 1e4}
             for T in np.arange(0.5, max(tenors[-1], req.maturity) + 1e-9, 0.5)]
-    return {
+    out = {
         "risk": {k: float(v) for k, v in risk.__dict__.items()},
         "table": table,
         "curves": {"t": grid.tolist(), "survival": surv.tolist(), "default_probability": (1 - surv).tolist(),
@@ -83,6 +84,8 @@ def _cds(req: CDSRequest) -> dict:
         "pillars": list(hazard.pillars),
         "hazards": list(hazard.hazards),
     }
+    out["provenance"] = prov.cds(req, tenors, spreads, hazard, risk, table)
+    return out
 
 
 @lru_cache(maxsize=128)
@@ -149,6 +152,15 @@ def merton_inputs(ticker: str):
     }
 
 
+def _merton_inputs_or_none(ticker: Optional[str]) -> Optional[dict]:
+    if not ticker:
+        return None
+    try:
+        return merton_inputs(ticker)
+    except HTTPException:
+        return None
+
+
 # ----------------------------------------------------------------------------- Merton model
 
 class MertonRequest(BaseModel):
@@ -159,6 +171,7 @@ class MertonRequest(BaseModel):
     currency: Literal["USD", "EUR"] = "USD"
     recovery: float = Field(0.4, ge=0, lt=1)
     market_spread_bp: Optional[float] = Field(None, gt=0, description="CDS 5 ans de marché, pour la vol implicite")
+    ticker: Optional[str] = Field(None, max_length=20, description="company whose balance sheet the inputs are compared with")
 
 
 def _merton(req: MertonRequest) -> dict:
@@ -197,7 +210,7 @@ def _merton(req: MertonRequest) -> dict:
     down = calibrate_merton(req.equity * 0.99, req.equity_vol, req.debt_face, req.horizon, r)
     implied = (implied_equity_vol(req.equity, req.debt_face, curve, req.market_spread_bp * 1e-4, 5.0, req.recovery, req.horizon)
                if req.market_spread_bp else None)
-    return {
+    out = {
         "rate": r,
         "fit": {k: float(v) for k, v in fit.__dict__.items()},
         "spread_bp": fit.spread * 1e4,
@@ -211,6 +224,8 @@ def _merton(req: MertonRequest) -> dict:
         "by_equity": by_equity,
         "implied_equity_vol": implied,
     }
+    out["provenance"] = prov.merton(req, fit, r, _merton_inputs_or_none(req.ticker))
+    return out
 
 
 @lru_cache(maxsize=64)
@@ -283,11 +298,13 @@ def unwind_cds(req: UnwindRequest):
     offset = sign * offset_outcomes(live, r.par_now, curve, taus) * n
     money = {k: getattr(r, k) * n for k in ("clean", "accrued", "dirty", "entry_value", "carry", "rolldown", "spread_pnl",
                                             "spread_linear", "spread_convexity", "total")}
-    return {"remaining": r.remaining, "coupon_bp": r.coupon * 1e4, "par_entry_bp": r.par_entry * 1e4,
+    out = {"remaining": r.remaining, "coupon_bp": r.coupon * 1e4, "par_entry_bp": r.par_entry * 1e4,
             "par_now_bp": r.par_now * 1e4, "rpv01": r.rpv01, **money, "cs01": risk.cs01 * n,
             "jump_to_default": risk.jump_to_default * n,
             "survival_to_maturity": float(hazard.survival(r.remaining)), "ladder": ladder,
             "offset": {"tau": taus.tolist(), "pv": offset.tolist()}}
+    out["provenance"] = prov.unwind(req, r, risk)
+    return out
 
 
 @router.get("/unwind/positions")
@@ -365,7 +382,7 @@ def bond_basis(req: BasisRequest):
         sweep.append({"clean": float(p - acc), "z": (x.cds_spread - x.z_spread) * 1e4,
                       "asw": (x.cds_spread - x.asset_swap) * 1e4, "pecs": None if x.pecs is None else (x.cds_spread - x.pecs) * 1e4})
     bp = lambda v: None if v is None else v * 1e4  # noqa: E731
-    return {"cds_bp": bp(b.cds_spread), "z_bp": bp(b.z_spread), "asw_bp": bp(b.asset_swap), "pecs_bp": bp(b.pecs),
+    out = {"cds_bp": bp(b.cds_spread), "z_bp": bp(b.z_spread), "asw_bp": bp(b.asset_swap), "pecs_bp": bp(b.pecs),
             "basis_z_bp": bp(b.cds_spread - b.z_spread), "basis_asw_bp": bp(b.cds_spread - b.asset_swap),
             "basis_pecs_bp": None if b.pecs is None else bp(b.cds_spread - b.pecs),
             "clean": dirty - acc, "accrued": acc, "dirty": dirty, "model_clean": b.model_price - acc,
@@ -373,3 +390,5 @@ def bond_basis(req: BasisRequest):
             "package": {"hedge": hedge, "neutral_hedge": neutral, "default_now": float(npv[0]), "survival": float(npv[-1]),
                         "expected": expected, "tau": taus.tolist(), "npv": npv[:-1].tolist()},
             "sweep": sweep}
+    out["provenance"] = prov.basis(req, b, dirty, acc, out["package"], fund)
+    return out

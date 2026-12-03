@@ -19,7 +19,13 @@ The platform is organised in four layers, each unaware of how the others work:
 
 **Instrument / pricer separation.** An instrument (`EuropeanOption`, `BarrierOption`, `Autocallable`, `FixedRateBond`…) is an immutable data container: it does not know how to price itself. A pricer receives the instrument and exposes the same interface: `price`, `delta`, `gamma`, `vega`, `theta`, `rho`, `greeks()`. The same object can thus be priced by several methods without duplication.
 
-**Traceable results.** On the Vanilla options page, a "Where do these numbers come from?" panel returns, for the current input: the source of each parameter (market, estimated, typed, contract, with the date of the data), the Black-Scholes calculation redone with those numbers, the settings of the tree and of Monte Carlo, and cross-checks (put-call parity, tree and Monte Carlo against the formula). The values come from the same code as the prices shown (`POST /api/explain/vanilla/provenance`), not from separately written text.
+**Traceable results.** Every pricing page (vanilla options, exotics, structured products, implied volatility, Heston, SVI, variance swaps, bonds, futures, FRA, caps, swaptions, FX, CDS, unwind, basis, Merton, portfolio and risk) carries a "Where do these numbers come from?" panel. For the current input, it gives:
+- the source of each parameter: market (with the date of the data), estimated, typed, contract, model or assumption;
+- the calculation redone with those numbers;
+- the method, its actual settings, how the Greeks are obtained, and its limits;
+- checks that depend on no model (parities, bounds, agreement between methods).
+
+The panel is built by the API from the same objects as the prices shown (the `provenance` field of the responses, `api/provenance*.py`), not from separately written text. A value is called "market" or "estimated" when it equals the one stored for the selected underlying; otherwise it is "typed".
 
 ---
 
@@ -1744,7 +1750,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 298 tests*
+*Folder: `tests/` — 299 tests*
 
 | Reference | Check |
 |---|---|

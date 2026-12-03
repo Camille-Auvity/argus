@@ -3,6 +3,7 @@
 
 import { engineRequest, STATIC_MODE } from "../engine/bridge";
 import { currentLang } from "../lib/i18n";
+import type { Provenance } from "../components/ProvenancePanel";
 
 export type Currency = "USD" | "EUR";
 
@@ -17,6 +18,7 @@ export interface MarketParams {
   vol: number;
   dividend_yield: number;
   rate: RateSpec;
+  ticker?: string | null;
 }
 
 export interface Greeks {
@@ -96,6 +98,7 @@ export interface BarrierResponse {
   results: MethodResult[];
   vanilla_price: number;
   profile: Profile;
+  provenance?: Provenance | null;
 }
 
 export interface DigitalRequest extends MarketParams {
@@ -112,6 +115,7 @@ export interface DigitalResponse {
   vanilla_price: number;
   call_spread: { width: number; price: number }[];
   profile: Profile;
+  provenance?: Provenance | null;
 }
 
 export interface AsianRequest extends MarketParams {
@@ -130,6 +134,7 @@ export interface AsianResponse {
   cv_beta: number | null;
   convergence: { n_paths: number; plain: number; plain_se: number; cv: number; cv_se: number }[];
   profile: Profile;
+  provenance?: Provenance | null;
 }
 
 export interface CliquetRequest extends MarketParams {
@@ -150,6 +155,7 @@ export interface CliquetResponse {
   floor_hit_rate: number | null;
   histogram: { edges: number[]; counts: number[] };
   vol_profile: Profile;
+  provenance?: Provenance | null;
 }
 
 export interface AutocallRequest extends MarketParams {
@@ -173,6 +179,7 @@ export interface AutocallResponse {
   redemption_probabilities: number[];
   coupon_probabilities: number[];
   greeks: Greeks | null;
+  provenance?: Provenance | null;
 }
 
 export interface CurveResponse {
@@ -207,12 +214,14 @@ export interface BondResponse {
   convexity: number;
   dv01: number;
   cashflows: { time: number; amount: number; discount: number; pv: number }[];
+  provenance?: Provenance | null;
 }
 
 export interface FuturePrice {
   price: number;
   basis: number | null;
   curve_currency: Currency;
+  provenance?: Provenance | null;
 }
 
 export interface SmilePoint {
@@ -230,6 +239,7 @@ export interface SmileResponse {
   dividend_yield: number;
   expiries: { expiry: string; days: number; T: number; points: SmilePoint[] }[];
   atm_term_structure: { expiry: string; T: number; iv: number }[];
+  provenance?: Provenance | null;
 }
 
 export interface NewsItem {
@@ -444,6 +454,7 @@ export interface HestonResponse {
     calibrated_on: { strike: number[]; iv: number[] };
     model: { strike: number[]; iv: (number | null)[] };
   }[];
+  provenance?: Provenance | null;
 }
 
 export interface SurfaceHistory {
@@ -471,6 +482,7 @@ export interface SurfaceResponse {
     calendar: { T1: number; T2: number; min_gap: number; ok: boolean }[];
   };
   grid: { k: number[]; T: number[]; implied: (number | null)[][]; local: (number | null)[][] };
+  provenance?: Provenance | null;
 }
 
 export interface ExoticsRequest {
@@ -576,6 +588,7 @@ export interface PortfolioResponse {
   by_underlying: Exposure[];
   by_kind: Exposure[];
   by_book: Exposure[];
+  provenance?: Provenance | null;
 }
 
 export interface RiskResponse {
@@ -595,6 +608,7 @@ export interface RiskResponse {
     rows: { id: number; description: string; return: number; actual: number; delta: number; gamma: number; theta: number; residual: number }[];
     totals: { actual: number; delta: number; gamma: number; theta: number; residual: number };
   };
+  provenance?: Provenance | null;
 }
 
 export interface PositionIn {
@@ -639,6 +653,7 @@ export interface CDSResponse {
   par_curve: { maturity: number; par_bp: number }[];
   pillars: number[];
   hazards: number[];
+  provenance?: Provenance | null;
 }
 
 export interface MertonInputs {
@@ -666,6 +681,7 @@ export interface MertonRequest {
   currency: Currency;
   recovery: number;
   market_spread_bp: number | null;
+  ticker?: string | null;
 }
 
 export interface MertonResponse {
@@ -681,6 +697,7 @@ export interface MertonResponse {
   by_vol: { equity_vol: number; spread_bp: number; pd: number; asset_vol: number }[];
   by_equity: { move: number; spread_bp: number; pd: number; distance_to_default: number }[];
   implied_equity_vol: number | null;
+  provenance?: Provenance | null;
 }
 
 export interface SwaptionRequest {
@@ -695,6 +712,7 @@ export interface SwaptionResponse {
   other_vol: number | null; rule_normal: number | null; atm_normal: number | null; implied_vol: number | null; forward_swap_value: number;
   profile: { strike: number[]; payer: number[]; receiver: number[] };
   smile: { strike: number; black: number | null; normal: number | null }[];
+  provenance?: Provenance | null;
 }
 
 export interface ConsistencyRequest { currency: Currency; expiry_months: number; tenor_years: number; vol: number; beta: number }
@@ -720,6 +738,7 @@ export interface FRAResponse {
   settlement: { fixing: number[]; paid: number[]; undiscounted: number[] };
   ladder: { shift_bp: number; value: number }[];
   strip: { label: string; start_months: number; end_months: number; start: string; end: string; days: number; forward: number }[];
+  provenance?: Provenance | null;
 }
 
 export interface CalendarsResponse {
@@ -753,6 +772,7 @@ export interface UnwindResponse {
   jump_to_default: number; survival_to_maturity: number;
   ladder: { shift_bp: number; exact: number; linear: number }[];
   offset: { tau: number[]; pv: number[] };
+  provenance?: Provenance | null;
 }
 
 export interface UnwindPosition {
@@ -772,6 +792,7 @@ export interface BasisResponse {
   clean: number; accrued: number; dirty: number; model_clean: number; riskless_clean: number;
   package: { hedge: number; neutral_hedge: number; default_now: number; survival: number; expected: number; tau: number[]; npv: number[] };
   sweep: { clean: number; z: number; asw: number; pecs: number | null }[];
+  provenance?: Provenance | null;
 }
 
 export const creditApi = {
@@ -809,6 +830,7 @@ export interface CapResponse {
   implied_vol: number | null;
   caplets: { start: number; end: number; accrual: number; forward: number; discount: number; price: number; delta: number; vega: number }[];
   profile: { strike: number[]; cap: number[]; floor: number[] };
+  provenance?: Provenance | null;
 }
 
 export interface FXMarketResponse {
@@ -846,6 +868,7 @@ export interface FXResponse {
     strike: number; vol: number; atm_vol: number; option_type: "call" | "put"; delta: number; smile_effect_usd: number;
     greeks: Record<string, number>;
   };
+  provenance?: Provenance | null;
 }
 
 export const ratesFxApi = {
@@ -898,6 +921,7 @@ export interface VarianceSwapResponse {
   contract: { strike_vol: number; realized_vol_so_far: number; elapsed_days: number; variance_notional: number; value: number;
     vega: number; expected_variance_pts: number;
     profile: { realized_vol: number[]; variance_swap: number[]; volatility_swap: number[] } };
+  provenance?: Provenance | null;
 }
 
 export interface VrpResponse {

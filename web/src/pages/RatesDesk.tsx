@@ -8,6 +8,7 @@ import { money, num, pct, signedMoney } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
 import { locale, tr } from "../lib/i18n";
 import type { ChartPalette } from "../lib/theme";
+import { ProvenancePanel } from "../components/ProvenancePanel";
 
 /** Dated rate instruments: FRA, holiday calendars and payment schedules. */
 
@@ -123,6 +124,7 @@ export function FRAPage() {
               </div>
             ) : <div className="card-body"><Skeleton height={160} /></div>}
           </Card>
+          <ProvenancePanel p={data?.provenance} busy={isFetching} />
           <div className="grid cols-2">
             <Card title={tr("Règlement selon le fixing", "Settlement against the fixing")}>
               {data ? <EChart option={settleOption} height={320} ariaLabel={tr("Règlement du FRA selon le taux constaté", "FRA settlement against the observed rate")} /> : <Skeleton height={300} />}

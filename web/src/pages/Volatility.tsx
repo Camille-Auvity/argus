@@ -7,6 +7,7 @@ import { num, pct, signed } from "../lib/format";
 import { useTicker } from "../lib/hooks";
 import { useTheme, type ChartPalette } from "../lib/theme";
 import { locale, tr } from "../lib/i18n";
+import { ProvenancePanel } from "../components/ProvenancePanel";
 
 const MAX_SERIES = 6; // fixed categorical slots; more expiries would need folding
 
@@ -105,6 +106,7 @@ export default function Volatility() {
           }>
             <EChart option={smileOption} height={520} ariaLabel={tr(`Smile de volatilité implicite de ${ticker}`, `${ticker} implied volatility smile`)} />
           </Card>
+          <ProvenancePanel p={data?.provenance} />
           <div className="grid cols-2">
             <Card title={tr("Structure par terme de la vol ATM", "ATM vol term structure")}>
               <EChart option={termOption} height={360} ariaLabel={tr("Volatilité ATM par maturité", "ATM volatility by maturity")} />

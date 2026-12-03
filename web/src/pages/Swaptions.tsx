@@ -7,6 +7,7 @@ import { money, num, pct, signedMoney } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
 import { locale, tr } from "../lib/i18n";
 import type { ChartPalette } from "../lib/theme";
+import { ProvenancePanel } from "../components/ProvenancePanel";
 
 const GRID = { left: 8, right: 18, top: 56, bottom: 26, containLabel: true };
 const CCY = [{ value: "USD" as const, label: "USD" }, { value: "EUR" as const, label: "EUR" }];
@@ -121,6 +122,7 @@ export default function SwaptionPage() {
             <tbody>{rows.map(([l, v, n], i) => <tr key={l}><td className="strong">{l}</td><td>{v == null ? "—" : `${num(v, 0)} ${ccy === "EUR" ? "€" : "$"}`}</td><td>{i === 0 || v == null || !st ? "—" : signedMoney(v - st.swap, ccy)}</td><td className="muted" style={NOTE}>{n}</td></tr>)}</tbody>
           </table></div>
         </Card>
+        <ProvenancePanel p={data?.provenance} busy={isFetching} />
         <div className="grid cols-2">
           <Card title={tr("Valeur selon le strike", "Value against the strike")}>
             {data ? <EChart option={profileOption} height={320} ariaLabel={tr("Valeur de la swaption selon le strike", "Swaption value against the strike")} /> : <Skeleton height={300} />}

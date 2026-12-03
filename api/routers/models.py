@@ -10,6 +10,7 @@ import pandas as pd
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from api import provenance_credit_vol as prov
 from api import services
 from qplat import config
 from qplat.analytics import compute_smile
@@ -68,7 +69,7 @@ def heston(ticker: str):
     fit = _heston(ticker, asof)
     _, spot, q, _ = _market(ticker, asof)
     p = fit.result.params
-    return {
+    out = {
         "asof": asof, "spot": spot, "dividend_yield": q,
         "params": {"v0": p.v0, "kappa": p.kappa, "theta": p.theta, "sigma": p.sigma, "rho": p.rho},
         "derived": {"vol_initiale": p.v0 ** 0.5, "vol_long_terme": p.theta ** 0.5, "feller": p.feller(),
@@ -78,6 +79,8 @@ def heston(ticker: str):
                     "elapsed_s": fit.elapsed_s, "success": fit.result.success},
         "curves": fit.curves,
     }
+    out["provenance"] = prov.heston(ticker, asof, spot, q, fit)
+    return out
 
 
 @router.get("/{ticker}/surface")
@@ -85,7 +88,8 @@ def surface(ticker: str):
     """SVI slices, no-arbitrage report, implied and Dupire local vol grids."""
     asof = _chain_version(ticker)
     smile, spot, q, _ = _market(ticker, asof)
-    return {"asof": asof, "spot": spot, **surface_payload(_surface(ticker, asof), smile)}
+    payload = surface_payload(_surface(ticker, asof), smile)
+    return {"asof": asof, "spot": spot, **payload, "provenance": prov.surface(ticker, asof, spot, payload)}
 
 
 @router.get("/{ticker}/surface/history")

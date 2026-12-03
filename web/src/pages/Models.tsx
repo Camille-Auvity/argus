@@ -12,6 +12,7 @@ import { num, pct } from "../lib/format";
 import { useTicker } from "../lib/hooks";
 import { useTheme, type ChartPalette, type ThemeMode } from "../lib/theme";
 import { locale, tr } from "../lib/i18n";
+import { ProvenancePanel } from "../components/ProvenancePanel";
 
 export const MODEL_PAGES = [
   { path: "heston", label: ["Heston (volatilité stochastique)", "Heston (stochastic volatility)"] },
@@ -150,6 +151,7 @@ export function HestonPage() {
               Snapshot {new Date(data.asof).toLocaleString(locale())} · {data.quality.n_evaluations} {tr("évaluations", "evaluations")} · {num(data.quality.elapsed_s, 2)} s
             </div>
           </Card>
+          <ProvenancePanel p={data?.provenance} />
           <div className="grid cols-2">
             {data.curves.map((c) => (
               <Card key={c.expiry} title={tr(`${c.expiry} · ${c.days} j`, `${c.expiry} · ${c.days} d`)} actions={<span className="muted num">RMSE {num(c.rmse_vol * 100, 2)} pts</span>}>
@@ -256,6 +258,7 @@ export function SurfacePage() {
               </>
             )}
           </Card>
+          <ProvenancePanel p={data?.provenance} />
           <SurfaceHistoryPanel ticker={ticker} />
           <div className="grid cols-2">
             {data.slices.map((s) => (

@@ -8,6 +8,7 @@ import { money, num, pct } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
 import type { ChartPalette } from "../lib/theme";
 import { tr } from "../lib/i18n";
+import { ProvenancePanel } from "../components/ProvenancePanel";
 
 export const RATES_FX_PAGES = [
   { path: "caps", label: ["Caps & floors", "Caps & floors"] },
@@ -161,6 +162,7 @@ export function CapsPage() {
         <Card title={tr("Caplets : valeur, forward et strike", "Caplets: value, forward and strike")}>
           {data ? <EChart option={capletOption} height={360} ariaLabel={tr("Valeur de chaque caplet et taux forward", "Value of each caplet and forward rate")} /> : <Skeleton height={300} />}
         </Card>
+        <ProvenancePanel p={data?.provenance} busy={isFetching} />
         <div className="grid cols-2">
           <Card title={tr("Prix selon le strike (même vol)", "Price by strike (same vol)")}>
             {data ? <EChart option={profileOption} height={320} ariaLabel={tr("Prix du cap et du floor selon le strike", "Cap and floor price by strike")} /> : <Skeleton height={260} />}
@@ -299,6 +301,7 @@ function FxDesk({ market }: { market: FXMarketResponse }) {
         <Card title={tr("Smile de volatilité et densité risque-neutre", "Volatility smile and risk-neutral density")}>
           {data ? <EChart option={smileOption} height={400} ariaLabel={tr("Smile EUR/USD et densité risque-neutre", "EUR/USD smile and risk-neutral density")} /> : <Skeleton height={320} />}
         </Card>
+        <ProvenancePanel p={data?.provenance} busy={isFetching} />
         <Explainer>
           {tr(<>
             Le marché des changes cote le smile en delta. La vol ATM est celle du straddle delta-neutre. Le risk reversal mesure

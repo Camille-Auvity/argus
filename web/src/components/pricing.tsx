@@ -14,6 +14,8 @@ export function defaultMarket(snapshot: ReturnType<typeof useTicker>["snapshot"]
     vol: snapshot?.realized_vol_1y ?? 0.2,
     dividend_yield: snapshot?.dividend_yield ?? 0,
     rate: { mode: "curve", currency: (snapshot?.currency as Currency) ?? "USD", flat_rate: 0.03 },
+    // lets the API tell market values from typed ones in the "where do these numbers come from?" panel
+    ticker: snapshot?.ticker ?? null,
   };
 }
 

@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Query
 
+from api import provenance_credit_vol as prov
 from api import services
 from api.schemas import RateSpec
 from qplat import config
@@ -123,6 +124,7 @@ def vol_smile(ticker: str, rate_mode: str = "curve", flat_rate: float = 0.03):
     return {
         "asof": asof, "spot": spot, "dividend_yield": q, "expiries": expiries,
         "atm_term_structure": atm.to_dict("records"),
+        "provenance": prov.smile(ticker, asof, spot, q, spec, smile, atm),
     }
 
 

@@ -10,6 +10,7 @@ import { useDebounced } from "../lib/hooks";
 import { tr } from "../lib/i18n";
 import type { ChartPalette } from "../lib/theme";
 import { bps, Explainer } from "./Credit";
+import { ProvenancePanel } from "../components/ProvenancePanel";
 
 /** Credit desk: unwind of an existing CDS (RPV01, P&L attribution) and CDS-bond basis. */
 
@@ -146,6 +147,7 @@ export function UnwindPage() {
             </div>
           ) : <div className="card-body"><Skeleton height={160} /></div>}
         </Card>
+        <ProvenancePanel p={data?.provenance} busy={isFetching} />
         <div className="grid cols-2">
           <Card title={tr("Valeur si les spreads bougent encore", "Value if spreads move again")}>
             {data ? <EChart option={ladderOption} height={320} ariaLabel={tr("Valeur d'unwind selon le mouvement des spreads", "Unwind value against the spread move")} /> : <Skeleton height={300} />}
@@ -302,6 +304,7 @@ export function BasisPage() {
             </table>
           </div>
         </Card>
+        <ProvenancePanel p={data?.provenance} busy={isFetching} />
         <div className="grid cols-2">
           <Card title={tr("Base selon le prix de l'obligation", "Basis against the bond price")}>
             {data ? <EChart option={sweepOption} height={320} ariaLabel={tr("Base selon le prix de l'obligation, pour trois mesures", "Basis against the bond price, for three measures")} /> : <Skeleton height={300} />}

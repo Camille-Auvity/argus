@@ -50,7 +50,9 @@ export default function Documentation() {
     if (!id) return;
     const timer = window.setTimeout(() => {
       const main = document.querySelector(".main");
-      const el = document.getElementById(id);
+      // "#s8.2": a section by its number, whatever the language of its title
+      const prefix = /^s\d+(\.\d+)*$/.test(id) ? `${id.slice(1).replace(/\./g, "-")}-` : null;
+      const el = prefix ? [...document.querySelectorAll("h2[id], h3[id]")].find((h) => h.id.startsWith(prefix)) : document.getElementById(id);
       if (main && el) main.scrollTo({ top: el.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop - 12 });
     }, 50);
     return () => window.clearTimeout(timer);

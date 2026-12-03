@@ -19,7 +19,13 @@ La plateforme est organisée en quatre couches, chacune ignorant le fonctionneme
 
 **Séparation instrument / pricer.** Un instrument (`EuropeanOption`, `BarrierOption`, `Autocallable`, `FixedRateBond`…) est un conteneur de données immuable : il ne sait pas se pricer. Un pricer reçoit l'instrument et expose la même interface : `price`, `delta`, `gamma`, `vega`, `theta`, `rho`, `greeks()`. Le même objet peut ainsi être pricé par plusieurs méthodes sans duplication.
 
-**Traçabilité des résultats.** Sur la page Options vanille, un encart « D'où viennent ces chiffres ? » renvoie, pour la saisie en cours : l'origine de chaque paramètre (marché, estimé, saisi, contrat, avec la date de la donnée), le calcul de Black-Scholes refait avec ces nombres, les réglages de l'arbre et du Monte Carlo, et des contrôles croisés (parité call-put, arbre et Monte Carlo contre la formule). Les valeurs viennent du même code que les prix affichés (`POST /api/explain/vanilla/provenance`), pas d'un texte écrit à part.
+**Traçabilité des résultats.** Chaque page de pricing (options vanille, exotiques, structurés, volatilité implicite, Heston, SVI, swaps de variance, obligations, futures, FRA, caps, swaptions, change, CDS, unwind, base, Merton, portefeuille et risques) porte un encart « D'où viennent ces chiffres ? ». Pour la saisie en cours, il donne :
+- l'origine de chaque paramètre : marché (avec la date de la donnée), estimé, saisi, contrat, modèle ou hypothèse ;
+- le calcul refait avec ces nombres ;
+- la méthode, ses réglages réels, la façon d'obtenir les grecques, et ses limites ;
+- des contrôles qui ne dépendent d'aucun modèle (parités, bornes, accord entre méthodes).
+
+L'encart est construit par l'API à partir des mêmes objets que les prix affichés (champ `provenance` des réponses, `api/provenance*.py`), pas par un texte écrit à part. Une valeur est dite « marché » ou « estimée » quand elle est égale à celle stockée pour le sous-jacent choisi ; sinon, elle est « saisie ».
 
 ---
 
@@ -1744,7 +1750,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 298 tests*
+*Dossier : `tests/` — 299 tests*
 
 | Référence | Vérification |
 |---|---|

@@ -3,18 +3,21 @@ UI interactions with the same inputs are instant."""
 
 from __future__ import annotations
 
+import dataclasses
 from functools import lru_cache
 
 import numpy as np
 from fastapi import APIRouter
 from scipy.optimize import brentq
 
+from api import provenance_equity as prov
 from api import services
 from api.schemas import (
     AsianRequest, AsianResponse, AutocallRequest, AutocallResponse, BarrierRequest, BarrierResponse, CliquetRequest,
     CliquetResponse, DigitalRequest, DigitalResponse, FairCouponResponse, ProfileResponse, RateSpec, VanillaRequest,
     VanillaResponse,
 )
+from qplat.instruments.structured import BarrierType
 from qplat.instruments import (
     AmericanOption, AsianOption, Autocallable, BarrierOption, CliquetOption, DigitalOption, EuropeanOption,
 )
@@ -122,8 +125,14 @@ def _price_barrier(payload: str, _curve: str) -> BarrierResponse:
     if mc_supported:
         results.append(services.run_pricer(MonteCarloBarrierPricer(n_paths=req.mc_paths), opt, with_error=True))
     spots = np.linspace(0.5 * req.spot, 1.5 * req.spot, 81)
+    # the knock-in / knock-out twin (same barrier) for the in + out = vanilla check, when there is no rebate
+    complement = None
+    if not req.rebate:
+        twin = {"down-and-in": "down-and-out", "down-and-out": "down-and-in", "up-and-in": "up-and-out", "up-and-out": "up-and-in"}
+        complement = analytic.price(dataclasses.replace(opt, barrier_type=BarrierType(twin[req.barrier_type])))
     return BarrierResponse(results=results, vanilla_price=vanilla,
-                           profile=_greek_profile(analytic, opt, spots, ("price", "delta", "gamma", "vega")))
+                           profile=_greek_profile(analytic, opt, spots, ("price", "delta", "gamma", "vega")),
+                           provenance=prov.barrier(req, opt, results, vanilla, complement))
 
 
 @router.post("/barrier", response_model=BarrierResponse)
@@ -155,7 +164,8 @@ def _price_digital(payload: str, _curve: str) -> DigitalResponse:
             spreads.append({"width": w, "price": req.cash * spread / (hi - lo)})
     spots = np.linspace(0.5 * req.spot, 1.5 * req.spot, 101)
     return DigitalResponse(results=results, vanilla_price=vanilla, call_spread=spreads,
-                           profile=_greek_profile(analytic, opt, spots, ("price", "delta", "gamma", "vega")))
+                           profile=_greek_profile(analytic, opt, spots, ("price", "delta", "gamma", "vega")),
+                           provenance=prov.digital(req, opt, results, vanilla, spreads))
 
 
 @router.post("/digital", response_model=DigitalResponse)
@@ -189,9 +199,11 @@ def _price_asian(payload: str, _curve: str) -> AsianResponse:
         convergence.append({"n_paths": n, "plain": an["plain_price"], "plain_se": an["plain_std_error"],
                             "cv": an["price"], "cv_se": an["std_error"]})
     spots = np.linspace(0.6 * req.spot, 1.4 * req.spot, 61)
-    return AsianResponse(results=results, vanilla_price=BlackScholesPricer().price(_european(req, curve)),
+    vanilla = BlackScholesPricer().price(_european(req, curve))
+    return AsianResponse(results=results, vanilla_price=vanilla,
                          variance_reduction=a["variance_reduction"], cv_beta=a["cv_beta"], convergence=convergence,
-                         profile=_greek_profile(analytic, opt, spots))
+                         profile=_greek_profile(analytic, opt, spots),
+                         provenance=prov.asian(req, opt, results, vanilla, a["cv_beta"], a["variance_reduction"]))
 
 
 @router.post("/asian", response_model=AsianResponse)
@@ -242,6 +254,8 @@ def _price_cliquet(payload: str, _curve: str) -> CliquetResponse:
         floor_hit_rate=float((returns < req.local_floor).mean()) if req.local_floor is not None else None,
         histogram={"edges": edges.tolist(), "counts": counts.tolist()},
         vol_profile=ProfileResponse(spots=vols.tolist(), series={"price": vol_prices}),
+        provenance=prov.cliquet(req, opt, results, float((total_local < opt.notional * req.global_floor).mean())
+                                if req.global_floor is not None else 0.0),
     )
 
 
@@ -273,6 +287,7 @@ def _price_autocall(payload: str, _curve: str) -> AutocallResponse:
         redemption_probabilities=a.redemption_probabilities.tolist(),
         coupon_probabilities=a.coupon_probabilities.tolist(),
         greeks=services.scaled_greeks(pricer.greeks(inst)) if req.with_greeks else None,
+        provenance=prov.autocall(req, inst, a, req.mc_paths),
     )
 
 

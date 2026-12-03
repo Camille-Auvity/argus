@@ -24,6 +24,7 @@ class MarketParams(BaseModel):
     vol: float = Field(gt=0, le=5)
     dividend_yield: float = Field(0.0, ge=-0.2, le=0.5)
     rate: RateSpec = RateSpec()
+    ticker: Optional[str] = Field(None, max_length=20, description="underlying whose stored data the inputs are compared with")
 
 
 class Greeks(BaseModel):
@@ -81,6 +82,7 @@ class BarrierResponse(BaseModel):
     results: list[MethodResult]
     vanilla_price: float
     profile: ProfileResponse
+    provenance: Optional[dict] = None   # where the numbers come from (api/provenance.py)
 
 
 class DigitalRequest(MarketParams):
@@ -97,6 +99,7 @@ class DigitalResponse(BaseModel):
     vanilla_price: float
     call_spread: list[dict]   # [{width, price}]: digital = limit of a tight call spread
     profile: ProfileResponse  # price / delta / gamma / vega vs spot (closed form)
+    provenance: Optional[dict] = None   # where the numbers come from (api/provenance.py)
 
 
 class AsianRequest(MarketParams):
@@ -115,6 +118,7 @@ class AsianResponse(BaseModel):
     cv_beta: Optional[float] = None
     convergence: list[dict]   # [{n_paths, plain, plain_se, cv, cv_se}]
     profile: ProfileResponse
+    provenance: Optional[dict] = None   # where the numbers come from (api/provenance.py)
 
 
 class CliquetRequest(MarketParams):
@@ -135,6 +139,7 @@ class CliquetResponse(BaseModel):
     floor_hit_rate: Optional[float]   # share of periods floored
     histogram: dict                   # {edges, counts} of the payoff
     vol_profile: ProfileResponse      # price vs flat vol (x = vol)
+    provenance: Optional[dict] = None   # where the numbers come from (api/provenance.py)
 
 
 class AutocallRequest(MarketParams):
@@ -158,6 +163,7 @@ class AutocallResponse(BaseModel):
     redemption_probabilities: list[float]
     coupon_probabilities: list[float]
     greeks: Optional[Greeks] = None
+    provenance: Optional[dict] = None   # where the numbers come from (api/provenance.py)
 
 
 class FairCouponResponse(BaseModel):
@@ -199,6 +205,7 @@ class BondResponse(BaseModel):
     convexity: float
     dv01: float
     cashflows: list[dict]  # [{time, amount, discount, pv}]
+    provenance: Optional[dict] = None
 
 
 class EquityFutureRequest(BaseModel):
@@ -215,3 +222,4 @@ class FuturePriceResponse(BaseModel):
     price: float
     basis: Optional[float] = None
     curve_currency: Currency
+    provenance: Optional[dict] = None

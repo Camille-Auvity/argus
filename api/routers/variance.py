@@ -12,6 +12,7 @@ import pandas as pd
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from api import provenance_credit_vol as prov
 from api import services
 from api.routers.models import _chain_version, _heston, _market, _surface
 from qplat.data.market import VOL_INDEX_TICKERS
@@ -132,7 +133,7 @@ def _swap(ticker: str, asof: str, req: SwapRequest) -> dict:
                                           + (1 - elapsed / req.maturity_days) * rep.variance) if elapsed else rep.vol)
     val = value_variance_swap(req.vega_notional, strike, rep.vol, T_total, elapsed / 365.0, realized_so_far,
                               float(curve.discount(T)))
-    return {
+    out = {
         "asof": asof, "spot": spot, "T": T, "T_total": T_total, "atm_vol": atm,
         "fair_vol": rep.vol, "fair_variance": rep.variance, "put_share": rep.put_share,
         "replication": {"k": rep.k[::8].tolist(), "density": rep.density[::8].tolist(), "F": F},
@@ -148,6 +149,8 @@ def _swap(ticker: str, asof: str, req: SwapRequest) -> dict:
                      "variance_notional": val.variance_notional, "value": val.value, "vega": val.vega,
                      "expected_variance_pts": val.expected_variance_pts, "profile": val.payoff_profile},
     }
+    out["provenance"] = prov.variance_swap(ticker, asof, req, out, F, T, atm)
+    return out
 
 
 @lru_cache(maxsize=32)

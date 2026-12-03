@@ -9,6 +9,7 @@ import { CDS_PRESETS as PRESETS, CDS_TENORS as TENORS } from "../lib/credit";
 import { useDebounced, useTicker } from "../lib/hooks";
 import type { ChartPalette } from "../lib/theme";
 import { tr } from "../lib/i18n";
+import { ProvenancePanel } from "../components/ProvenancePanel";
 
 export const CREDIT_PAGES = [
   { path: "cds", label: ["CDS : courbe de défaut et risques", "CDS: default curve and risks"] },
@@ -192,6 +193,7 @@ export function CDSPage() {
             </div>
           ) : <div className="card-body"><Skeleton height={160} /></div>}
         </Card>
+        <ProvenancePanel p={data?.provenance} busy={isFetching} />
         <InfoBox>
           {tr(<>
             Triangle du crédit : λ ≈ spread / (1 − R). Une courbe de spreads croissante implique des intensités <i>forward</i> encore
@@ -241,7 +243,7 @@ function MertonDesk({ inputs }: { inputs: MertonInputs }) {
   const [debt, setDebt] = useState<DebtChoice>("kmv");
   const [req, setReq] = useState<MertonRequest>({
     equity: inputs.equity, equity_vol: inputs.equity_vol, debt_face: inputs.kmv_default_point, horizon: 1,
-    currency: ccy, recovery: 0.4, market_spread_bp: null,
+    currency: ccy, recovery: 0.4, market_spread_bp: null, ticker: inputs.ticker,
   });
   const set = (patch: Partial<MertonRequest>) => setReq((r) => ({ ...r, ...patch }));
   useEffect(() => {
@@ -389,6 +391,7 @@ function MertonDesk({ inputs }: { inputs: MertonInputs }) {
         }>
           {data ? <EChart option={termOption} height={360} ariaLabel={tr("Spread et probabilité de défaut selon la maturité", "Spread and default probability by maturity")} /> : <Skeleton height={300} />}
         </Card>
+        <ProvenancePanel p={data?.provenance} busy={isFetching} />
         <div className="grid cols-2">
           <Card title={tr("Spread selon la volatilité action", "Spread by equity volatility")}>
             {data ? <EChart option={volOption} height={300} ariaLabel={tr("Spread selon la volatilité action", "Spread by equity volatility")} /> : <Skeleton height={260} />}

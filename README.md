@@ -126,7 +126,7 @@ for pricer in (BlackScholesPricer(), BinomialTreePricer(), MonteCarloPricer()):
 | Cliquet | floor/cap locaux et globaux : somme de call spreads forward en formule fermée, Monte Carlo avec floor global |
 | Autocall Phoenix/Athena | Monte Carlo : coupon mémoire, probas de rappel, proba de perte, durée de vie espérée, coupon au pair |
 
-Sur la page Options vanille, l'encart « D'où viennent ces chiffres ? » montre l'origine de chaque paramètre (marché, estimé, saisi), le calcul de Black-Scholes avec les nombres du moment, les réglages de chaque méthode et des contrôles croisés.
+Chaque page de pricing porte un encart « D'où viennent ces chiffres ? » : origine de chaque paramètre (marché avec sa date, estimé, saisi, contrat, modèle, hypothèse), calcul refait avec les nombres du moment, réglages et limites de chaque méthode, contrôles croisés (parités, bornes, accord entre méthodes).
 
 **Courbe de taux.** Les instruments acceptent `rate=0.04` ou `rate=<RateCurve>`. Black-Scholes utilise le taux zéro à l'échéance. L'arbre et les Monte Carlo utilisent les forwards de la courbe pas à pas. Rho correspond à un shift parallèle de la courbe.
 

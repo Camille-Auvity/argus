@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException
 
 from pydantic import BaseModel, Field
 
+from api import provenance_rates as prov
 from api import services
 from api.schemas import (
     BondFutureRequest, BondRequest, BondResponse, CurveResponse, CurveSeries, EquityFutureRequest,
@@ -88,6 +89,7 @@ def bond_analytics(req: BondRequest):
         dv01=a.dv01,
         cashflows=[{"time": float(t), "amount": float(c), "discount": float(d), "pv": float(c * d)}
                    for t, c, d in zip(times, amounts, dfs)],
+        provenance=prov.bond(req, a, times, amounts, np.asarray(dfs, float)),
     )
 
 
@@ -102,7 +104,9 @@ def equity_future(req: EquityFutureRequest):
     row = tickers[tickers.ticker == req.ticker]
     q = float(row.dividend_yield.iloc[0]) if not row.empty and row.dividend_yield.notna().iloc[0] else 0.0
     price = FuturesPricer(_curve_or_404(ccy)).price(EquityFuture(spot=spot, maturity=req.maturity, dividend_yield=q))
-    return FuturePriceResponse(price=price, basis=price - spot, curve_currency=ccy)
+    spot_date = db.spot_history(req.ticker).date.iloc[-1].strftime("%Y-%m-%d")
+    return FuturePriceResponse(price=price, basis=price - spot, curve_currency=ccy,
+                               provenance=prov.equity_future(req.ticker, spot, spot_date, q, ccy, req.maturity, price))
 
 
 @router.post("/futures/bond", response_model=FuturePriceResponse)
@@ -110,7 +114,9 @@ def bond_future(req: BondFutureRequest):
     if req.delivery >= req.maturity:
         raise HTTPException(422, "delivery must be before bond maturity")
     fut = BondFuture(bond=_bond(req), delivery=req.delivery, conversion_factor=req.conversion_factor)
-    return FuturePriceResponse(price=FuturesPricer(_curve_or_404(req.currency)).price(fut), curve_currency=req.currency)
+    curve = _curve_or_404(req.currency)
+    price = FuturesPricer(curve).price(fut)
+    return FuturePriceResponse(price=price, curve_currency=req.currency, provenance=prov.bond_future(req, fut.bond, curve, price))
 
 
 # ----------------------------------------------------------------------------- FRA
@@ -167,6 +173,7 @@ def price_fra(req: FRARequest):
         "settlement": {"fixing": L.tolist(), "paid": (n * settlement(fra, L)).tolist(),
                        "undiscounted": (n * fra.tau * (L - fra.strike)).tolist()},
         "ladder": ladder, "strip": strip,
+        "provenance": prov.fra(req, fra, curve, today, fwd, n * r.value, naive, cal),
     }
 
 

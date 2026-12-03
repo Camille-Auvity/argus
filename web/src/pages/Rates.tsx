@@ -8,6 +8,7 @@ import { useDebounced, useTicker } from "../lib/hooks";
 import type { ChartPalette } from "../lib/theme";
 import { tr } from "../lib/i18n";
 import { RatesNav } from "../components/RatesNav";
+import { ProvenancePanel } from "../components/ProvenancePanel";
 
 const interpLabel = (k: string) => (k === "loglinear_df" ? tr("log-linéaire DF", "log-linear DF") : k === "linear_zero" ? tr("linéaire zéro", "linear zero") : k);
 
@@ -112,6 +113,7 @@ function BondDesk({ ccy }: { ccy: Currency }) {
   const { data, error, isFetching } = useQuery({ queryKey: ["bond", req], queryFn: () => api.bond(req), placeholderData: keepPreviousData });
   const set = (patch: Partial<BondRequest>) => setBond((b) => ({ ...b, ...patch }));
   return (
+    <>
     <Card title={tr(`Pricing obligataire · courbe ${ccy}`, `Bond pricing · ${ccy} curve`)}>
       <div className="split" style={{ gridTemplateColumns: "280px minmax(0,1fr)" }}>
         <div className="form">
@@ -131,6 +133,8 @@ function BondDesk({ ccy }: { ccy: Currency }) {
         </div>
       </div>
     </Card>
+    <ProvenancePanel p={data?.provenance} busy={isFetching} />
+    </>
   );
 }
 
@@ -146,6 +150,7 @@ function FuturesDesk({ ccy, ticker, tickerCcy }: { ccy: Currency; ticker: string
     placeholderData: keepPreviousData, enabled: bf.delivery < bf.maturity,
   });
   return (
+    <>
     <div className="grid cols-2">
       <Card title={tr(`Future sur ${ticker} · courbe ${tickerCcy ?? ""}`, `Future on ${ticker} · ${tickerCcy ?? ""} curve`)}>
         <div className="grid" style={{ gridTemplateColumns: "160px 1fr", alignItems: "end" }}>
@@ -171,5 +176,8 @@ function FuturesDesk({ ccy, ticker, tickerCcy }: { ccy: Currency; ticker: string
         </div>
       </Card>
     </div>
+    <ProvenancePanel p={eq.data?.provenance} busy={eq.isFetching} />
+    <ProvenancePanel p={bfut.data?.provenance} busy={bfut.isFetching} />
+    </>
   );
 }

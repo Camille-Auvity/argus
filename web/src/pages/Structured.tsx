@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 import { api, type AutocallRequest, type BarrierRequest } from "../api/client";
 import { EChart } from "../components/EChart";
 import { defaultMarket, GreekCharts, GreeksTable, MarketForm } from "../components/pricing";
+import { ProvenancePanel } from "../components/ProvenancePanel";
 import { Card, Check, ErrorBox, InfoBox, NumberField, Segmented, SelectField, Skeleton, Stat } from "../components/ui";
 import { ccySymbol, num, pct } from "../lib/format";
 import { useDebounced, useTicker } from "../lib/hooks";
@@ -100,6 +101,7 @@ function BarrierDesk() {
         <Card title={tr("Formule fermée vs Monte Carlo", "Closed form vs Monte Carlo")} flush>
           {data ? <GreeksTable results={data.results} busy={isFetching} /> : <div className="card-body"><Skeleton height={90} /></div>}
         </Card>
+        <ProvenancePanel p={data?.provenance} busy={isFetching} />
         {req.rebate > 0 && req.monitoring_per_year === null && (
           <InfoBox>{tr("Rebate en observation continue : seule la formule fermée est disponible.", "Rebate with continuous monitoring: only the closed form is available.")}</InfoBox>
         )}
@@ -211,6 +213,7 @@ function AutocallDesk() {
         <Card title={tr("Probabilités par date d'observation", "Probabilities by observation date")}>
           {data ? <EChart option={option} height={440} ariaLabel={tr("Probabilités de remboursement et de coupon par date", "Redemption and coupon probabilities by date")} /> : <Skeleton height={300} />}
         </Card>
+        <ProvenancePanel p={data?.provenance} busy={isFetching} />
       </div>
     </div>
   );

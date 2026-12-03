@@ -11,6 +11,7 @@ import pandas as pd
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from api import provenance_rates as prov
 from api import services
 from qplat.data.market import FX_TICKERS, realized_vol
 from qplat.fx import FXMarket, build_smile, delta_of_strike, gk_greeks, risk_neutral_density, strike_from_delta
@@ -97,7 +98,9 @@ def _caps(req: CapRequest) -> dict:
 
 @lru_cache(maxsize=128)
 def _caps_cached(payload: str, _v: str) -> dict:
-    return _caps(CapRequest.model_validate_json(payload))
+    req = CapRequest.model_validate_json(payload)
+    out = _caps(req)
+    return {**out, "provenance": prov.capfloor(req, out)}
 
 
 @router.post("/caps/price")
@@ -213,7 +216,9 @@ def _fx(req: FXRequest) -> dict:
 
 @lru_cache(maxsize=128)
 def _fx_cached(payload: str, _v: str, _spot: str) -> dict:
-    return _fx(FXRequest.model_validate_json(payload))
+    req = FXRequest.model_validate_json(payload)
+    out = _fx(req)
+    return {**out, "provenance": prov.fx(req, out, _spot or None)}
 
 
 @router.post("/fx/price")

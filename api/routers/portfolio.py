@@ -12,6 +12,7 @@ import pandas as pd
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from api import provenance_portfolio as prov
 from api import services
 from qplat.data.market import FX_TICKERS, realized_vol
 from qplat.pricers.capfloor import forward_swap_rate
@@ -164,6 +165,7 @@ def portfolio():
             f"Crédit {v.position.params.get('reference') or v.currency}" if v.position.kind == "cds" else f"Taux {v.currency}")),
         "by_kind": aggregate(vals, lambda v: v.position.kind),
         "by_book": aggregate(vals, lambda v: v.position.book),
+        "provenance": prov.valuation(vals, snap, info),
     }
 
 
@@ -189,8 +191,9 @@ def _risk(version: str):
 
     prev, _ = build_snapshot(tickers, previous_close=True)
     explain = pnl_explain(positions, prev, snap)
-    return {"stress": stress_grid(positions, snap), "var": var, "pnl_explain": explain,
-            "history_days": int(len(rets)), "base_currency": BASE}
+    stress = stress_grid(positions, snap)
+    return {"stress": stress, "var": var, "pnl_explain": explain, "history_days": int(len(rets)), "base_currency": BASE,
+            "provenance": prov.risk(var, int(len(rets)), stress)}
 
 
 @router.get("/risk")

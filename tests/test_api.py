@@ -466,3 +466,42 @@ def test_vanilla_provenance(client):
     am = client.post("/api/explain/vanilla/provenance", json={**body, "exercise": "american", "option_type": "put", "ticker": None}).json()
     assert am["black_scholes"]["european_only"] and am["inputs"]["market"] == {} and am["monte_carlo"]["lsm_steps"] == 50
     assert am["tree"]["price"] >= am["black_scholes"]["price"]
+
+
+def test_provenance_panels(client):
+    """Every pricing endpoint explains itself: inputs with a source, and checks that pass."""
+    db = services.get_db()
+    h = db.spot_history("AAPL")
+    from qplat.data.market import realized_vol
+    mk = {"spot": float(h.close.iloc[-1]), "vol": realized_vol(h.close.astype(float)), "dividend_yield": 0.005, "ticker": "AAPL"}
+    cases = [
+        ("/api/price/digital", {**mk, "strike": 100, "expiry": 0.5, "mc_paths": 20_000}),
+        ("/api/price/asian", {**mk, "strike": 100, "expiry": 1, "mc_paths": 20_000}),
+        ("/api/price/cliquet", {**mk, "mc_paths": 20_000}),
+        ("/api/price/barrier", {**mk, "strike": 100, "expiry": 1, "barrier": 80, "barrier_type": "down-and-out", "mc_paths": 20_000}),
+        ("/api/price/autocall", {**mk, "maturity": 3, "mc_paths": 20_000}),
+        ("/api/bonds/analytics", {"currency": "USD", "maturity": 10, "coupon_rate": 0.045, "frequency": 2}),
+        ("/api/futures/bond", {"currency": "USD", "maturity": 10, "coupon_rate": 0.045, "delivery": 0.5}),
+        ("/api/rates/fra", {"currency": "USD", "start_months": 3, "end_months": 6}),
+        ("/api/caps/price", {}), ("/api/swaptions/price", {"currency": "USD"}),
+        ("/api/credit/cds", {}), ("/api/credit/unwind", {"entry_spreads_bp": [400] * 6, "spreads_bp": [300] * 6}),
+        ("/api/credit/basis", {}),
+        ("/api/credit/merton", {"equity": 1e11, "equity_vol": 0.3, "debt_face": 5e10, "currency": "USD"}),
+    ]
+    for url, body in cases:
+        r = client.post(url, json=body)
+        assert r.status_code == 200, (url, r.text[:200])
+        p = r.json()["provenance"]
+        assert p["inputs"] and all(i["source"] in ("market", "estimated", "typed", "contract", "model", "assumption") for i in p["inputs"]), url
+        assert all(c["ok"] for c in p["checks"]), (url, [c["label"] for c in p["checks"] if not c["ok"]])
+        for text in [i["detail"] for i in p["inputs"] if i["detail"]] + [m["why"] for m in p["methods"]]:
+            assert len(text["t"]) == 2 and all(f"{{{k}}}" in text["t"][0] for k in range(len(text["a"]))), (url, text)
+    d = client.post("/api/price/digital", json={**mk, "strike": 100, "expiry": 0.5, "mc_paths": 20_000}).json()
+    assert [i["source"] for i in d["provenance"]["inputs"][:3]] == ["market", "estimated", "market"]   # all as stored
+    hand = client.post("/api/price/digital", json={**mk, "dividend_yield": 0.01, "strike": 100, "expiry": 0.5, "mc_paths": 20_000}).json()
+    assert hand["provenance"]["inputs"][2]["source"] == "typed"
+    assert d["provenance"]["steps"][-1]["value"]["v"] == pytest.approx(d["results"][0]["greeks"]["price"])
+    typed = client.post("/api/price/digital", json={**mk, "spot": mk["spot"] * 1.1, "strike": 100, "expiry": 0.5, "mc_paths": 20_000}).json()
+    assert typed["provenance"]["inputs"][0]["source"] == "typed"
+    book = client.get("/api/portfolio").json()
+    assert book.get("provenance") is None or book["provenance"]["methods"]

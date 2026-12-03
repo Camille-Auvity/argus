@@ -11,6 +11,7 @@ import numpy as np
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from api import provenance_rates as prov
 from api import services
 from api.routers.caps_fx import _curve, _curves_version
 from qplat.core.calendars import spot_date
@@ -88,6 +89,7 @@ def _price(req: SwaptionRequest) -> dict:
         "atm_normal": atm_normal,
         "implied_vol": None if req.market_price is None else _or_none(lambda: implied_vol(sw, curve, req.market_price, req.model)),
         "forward_swap_value": req.notional * A * sw.phi * (S - sw.strike), "profile": profile, "smile": smile,
+        "provenance": prov.swaption(req, sw, curve, S, A, g, _or_none(lambda: implied_vol(unit, curve, swap / req.notional, other))),
     }
 
 

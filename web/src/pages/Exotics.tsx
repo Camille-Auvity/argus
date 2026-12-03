@@ -4,6 +4,7 @@ import { NavLink, Outlet } from "react-router-dom";
 import { api, type AsianRequest, type CliquetRequest, type DigitalRequest } from "../api/client";
 import { EChart } from "../components/EChart";
 import { defaultMarket, GreekCharts, GreeksTable, MarketForm } from "../components/pricing";
+import { ProvenancePanel } from "../components/ProvenancePanel";
 import { Card, Check, ErrorBox, InfoBox, NumberField, Segmented, SelectField, Skeleton, Stat } from "../components/ui";
 import { ccySymbol, num, pct } from "../lib/format";
 import { useDebounced, useTicker } from "../lib/hooks";
@@ -132,6 +133,7 @@ function DigitalDesk() {
         <Card title={tr("Formule fermée vs Monte Carlo", "Closed form vs Monte Carlo")} flush>
           {data ? <GreeksTable results={data.results} busy={isFetching} /> : <div className="card-body"><Skeleton height={90} /></div>}
         </Card>
+        <ProvenancePanel p={data?.provenance} busy={isFetching} />
         <InfoBox>
           {tr("Les grecques Monte Carlo d'une digitale sont bruitées : le payoff est discontinu en K, donc la différence finie du gamma ne voit que les rares trajectoires qui finissent près du strike. C'est pour ça qu'on préfère la formule fermée, ou la réplication par call spread.",
             "Monte Carlo Greeks of a digital are noisy: the payoff is discontinuous at K, so the finite difference for gamma only sees the rare paths that end near the strike. That is why the closed form, or call-spread replication, is preferred.")}
@@ -244,6 +246,7 @@ function AsianDesk() {
         <Card title={tr("Méthodes de pricing", "Pricing methods")} flush>
           {data ? <GreeksTable results={data.results} busy={isFetching} /> : <div className="card-body"><Skeleton height={110} /></div>}
         </Card>
+        <ProvenancePanel p={data?.provenance} busy={isFetching} />
         <Card title={tr("Variable de contrôle : erreur selon le nombre de trajectoires", "Control variate: error by number of paths")}>
           <Explainer>
             {tr(`La moyenne géométrique a un prix exact (log-normale) et est très corrélée à la moyenne arithmétique sur les mêmes trajectoires. On corrige donc l'estimateur : X − β (Y − E[Y]). L'erreur décroît toujours en 1/√N, mais à un niveau bien plus bas : à précision égale, il faut environ ${data?.variance_reduction ? num(data.variance_reduction, 0) : "…"} fois moins de trajectoires.`,
@@ -376,6 +379,7 @@ function CliquetDesk() {
         <Card title={tr("Méthodes de pricing", "Pricing methods")} flush>
           {data ? <GreeksTable results={data.results} busy={isFetching} /> : <div className="card-body"><Skeleton height={90} /></div>}
         </Card>
+        <ProvenancePanel p={data?.provenance} busy={isFetching} />
         <InfoBox>
           {tr("Sans bornes globales, chaque période est un call spread à départ différé sur le rendement, et le prix a une formule fermée sous Black-Scholes. Le floor global, lui, est une option sur la somme et nécessite le Monte Carlo. Le prix ne dépend que des volatilités forward : sous un smile réel, c'est le skew forward qui compte (voir Modèles de volatilité → Digitale, asiatique, cliquet).",
             "Without global bounds, each period is a forward-start call spread on the return, and the price has a closed form under Black-Scholes. The global floor is an option on the sum and needs Monte Carlo. The price depends only on forward volatilities: under a real smile it is the forward skew that matters (see Volatility models → Digital, Asian, cliquet).")}
