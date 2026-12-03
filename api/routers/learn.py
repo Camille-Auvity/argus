@@ -3,7 +3,7 @@
 Every lesson follows one real listed contract (an at-the-money SPY call about three months out, chosen from the
 latest stored chain), so the numbers on the page are today's market numbers, computed by the engine: payoff and
 premium, replication in a one-period tree, the Black-Scholes formula step by step and its tree limit, and the
-implied volatility found by bisection. References: Hull, Options, Futures and Other Derivatives (ch. 10, 13, 15);
+implied volatility found by bisection, then the Greeks and the delta hedge. References: Hull, Options, Futures and Other Derivatives (ch. 10, 13, 15, 19);
 Cox, Ross and Rubinstein (1979); EDHEC Continuous-Time Finance, lecture 2.
 """
 
@@ -21,8 +21,9 @@ from api.schemas import RateSpec
 from qplat.analytics.smile import compute_smile, expiry_year_fraction
 from qplat.data.market import realized_vol
 from qplat.instruments import EuropeanOption
-from qplat.pricers import BinomialTreePricer
+from qplat.pricers import BinomialTreePricer, BlackScholesPricer
 from qplat.pricers.black_scholes import bs_breakdown, bs_price, implied_vol_bisection, implied_volatility
+from qplat.theory.hedging import bs_value_delta_gamma, one_step_hedged_pnl
 from qplat.theory.replication import build_tree, expected_value_under
 
 router = APIRouter(prefix="/api/learn", tags=["learn"])
@@ -168,4 +169,37 @@ def implied(ticker: str = "SPY"):
         "steps": [s.__dict__ for s in steps],
         "price_vs_vol": [{"vol": float(v), "price": float(bs_price(S, K, T, r, q, v, 1))} for v in vols],
         "smile": smile[["strike", "moneyness", "iv", "option_type"]].to_dict("records"),
+    }
+
+
+# ----------------------------------------------------------------------------- lesson 5: Greeks and hedging
+
+@router.get("/greeks")
+def greeks(ticker: str = "SPY"):
+    """The lesson call's Greeks, each checked by a full revaluation; delta and gamma across spots and maturities;
+    one day of the seller's P&L, naked and delta-hedged."""
+    c = contract(ticker)
+    S, K, T, r, q, sigma = c["spot"], c["strike"], c["T"], c["r"], c["q"], c["vol_realized"]
+    opt = EuropeanOption(spot=S, strike=K, expiry=T, vol=sigma, dividend_yield=q, rate=r, option_type="call")
+    g = BlackScholesPricer().greeks(opt)
+    V = lambda s=S, t=T, rr=r, v=sigma: float(bs_price(s, K, t, rr, q, v, 1))  # noqa: E731
+    day = 1 / 365
+    checks = [
+        {"greek": "delta", "bump": "spot +1", "predicted": g.delta + 0.5 * g.gamma, "first_order": g.delta, "actual": V(s=S + 1) - V()},
+        {"greek": "vega", "bump": "vol +1", "predicted": g.vega / 100, "first_order": g.vega / 100, "actual": V(v=sigma + 0.01) - V()},
+        {"greek": "theta", "bump": "1 jour", "predicted": g.theta * day, "first_order": g.theta * day, "actual": V(t=T - day) - V()},
+        {"greek": "rho", "bump": "taux +1", "predicted": g.rho / 100, "first_order": g.rho / 100, "actual": V(rr=r + 0.01) - V()},
+    ]
+    spots = np.linspace(0.85 * S, 1.15 * S, 121)
+    profiles = []
+    for days in (c["days"], 30, 7):
+        _, d, gm = bs_value_delta_gamma(spots, K, days / 365, r, q, sigma, 1)
+        profiles.append({"days": days, "delta": d.tolist(), "gamma": gm.tolist()})
+    h = one_step_hedged_pnl(S, K, T, r, q, sigma, np.linspace(-0.03, 0.03, 61), day, 1)
+    return {
+        "contract": c, "vol": sigma, "price": g.price,
+        "greeks": {"delta": g.delta, "gamma": g.gamma, "vega": g.vega / 100, "theta": g.theta * day, "rho": g.rho / 100},
+        "checks": checks, "spots": spots.tolist(), "profiles": profiles,
+        "hedge": {"moves": h["moves"].tolist(), "naked": h["naked"].tolist(), "hedged": h["hedged"].tolist(),
+                  "approx": h["approx"].tolist(), "breakeven_move": h["breakeven_move"]},
     }

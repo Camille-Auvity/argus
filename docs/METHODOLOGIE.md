@@ -377,7 +377,7 @@ $$
 
 ### 5.5 La page Cours : le calcul montré pas à pas
 
-*Fichiers : `qplat/pricers/black_scholes.py` (`bs_breakdown`, `implied_vol_bisection`), `qplat/theory/replication.py` (`expected_value_under`), `api/routers/learn.py`*
+*Fichiers : `qplat/pricers/black_scholes.py` (`bs_breakdown`, `implied_vol_bisection`), `qplat/theory/replication.py` (`expected_value_under`), `qplat/theory/hedging.py` (`one_step_hedged_pnl`), `api/routers/learn.py`*
 
 La page Cours suit un seul contrat réel d'une leçon à l'autre. Dans la dernière chaîne d'options stockée du SPY, on prend l'échéance la plus proche de 91 jours (au moins 30), puis le call coté des deux côtés dont le strike est le plus proche du cours. Son prix de marché est le milieu bid/ask. $T$ est compté en ACT/365F jusqu'à la clôture de 16 h à New York, $r$ est le taux zéro de la courbe USD à $T$, $q$ le rendement du dividende et $\sigma$ la volatilité réalisée sur un an (section 22.2).
 
@@ -398,6 +398,14 @@ $$
 Elle n'est égale au prix de réplication que pour $p = \pi = (R - d)/(u - d)$.
 
 **Volatilité implicite par dichotomie.** Le prix d'un call croît avec $\sigma$ (vega positif). On encadre donc la racine dans $[1\,\%\,;\,100\,\%]$, on évalue le prix au milieu et on garde la moitié qui contient le prix coté, jusqu'à une largeur inférieure à $10^{-4}$ : 14 itérations, puisque $0{,}99 / 2^{14} < 10^{-4}$. La racine est celle de la méthode de Brent (section 5.4), à $10^{-4}$ près.
+
+**Grecques et couverture (leçon 5).** Les grecques du call sont celles de `BlackScholesPricer` en unités desk (vega et rho pour un point, theta par jour). Chacune est comparée à une réévaluation complète : cours $+1$ \$ (prévision $\Delta + \tfrac12\Gamma$), volatilité $+1$ point, un jour de moins, taux $+1$ point. Pour la journée du vendeur couvert, on vend le call au prix $V_0$, on achète $\Delta_0$ actions financées au taux $r$, et l'on réévalue après un mouvement $m$ sur $dt = 1/365$ :
+
+$$
+\text{P\&L}_{\text{couvert}} = (V_0 - \Delta_0 S)\,e^{r\,dt} + \Delta_0 S(1+m) + \Delta_0 S\,(e^{q\,dt} - 1) - V(S(1+m),\,T - dt) \;\approx\; \tfrac12\,\Gamma S^2\left(\sigma^2 dt - m^2\right)
+$$
+
+Le vendeur gagne le theta tant que $|m| < \sigma\sqrt{dt}$ et perd au-delà (Hull, chapitre 19 ; Derman et Kamal, 1999). Le non-couvert gagne $V_0 e^{r\,dt} - V(S(1+m), T - dt)$.
 
 Références : Hull, *Options, Futures and Other Derivatives*, chapitres 13 et 15 ; Cox, Ross et Rubinstein (1979) ; cours Continuous-Time Finance de l'EDHEC, séance 2.
 
@@ -2141,12 +2149,12 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 394 tests*
+*Dossier : `tests/` — 396 tests*
 
 | Référence | Vérification |
 |---|---|
 | Hull, exemple 15.6 | call 4,7594 et put 0,8086 (S = 42, K = 40, r = 10 %, σ = 20 %, T = 0,5) |
-| Page Cours | exemple 15.6 de Hull décomposé (d₁ = 0,7693, d₂ = 0,6278, N(d₁) = 0,7791, N(d₂) = 0,7349), jambes action et cash, parité call-put ; dichotomie = Brent à 10⁻⁴ en 14 itérations ; espérance sous p égale au prix seulement en p = π (call du cours : Δ = 0,5, B = −38,095, prix 11,905) ; contrat à la monnaie à environ 3 mois, vol implicite aller-retour |
+| Page Cours | exemple 15.6 de Hull décomposé (d₁ = 0,7693, d₂ = 0,6278, N(d₁) = 0,7791, N(d₂) = 0,7349), jambes action et cash, parité call-put ; dichotomie = Brent à 10⁻⁴ en 14 itérations ; espérance sous p égale au prix seulement en p = π (call du cours : Δ = 0,5, B = −38,095, prix 11,905) ; contrat à la monnaie à environ 3 mois, vol implicite aller-retour ; journée couverte = ½ΓS²(σ²dt − m²) à 2·10⁻³ près, gain ½ΓS²σ²dt à m = 0, perte au-delà de σ√dt ; chaque grecque prévoit la réévaluation complète à 5 % près ; gamma plus haut à 7 jours qu'à 3 mois |
 | Relations d'arbitrage | parité call-put ; parité in/out des barrières ; obligation au pair égale à 100 |
 | Grecques | formules fermées comparées aux différences finies |
 | Convergence | arbre et Monte Carlo vers Black-Scholes, y compris avec une courbe non plate |

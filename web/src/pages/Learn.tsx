@@ -1,7 +1,8 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Calculator, Check, CircleCheck, Lightbulb, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { learnApi, type LearnContract, type OnePeriodRequest } from "../api/client";
+import { learnApi, type LearnContract, type LearnGreeks, type OnePeriodRequest } from "../api/client";
 import { EChart } from "../components/EChart";
 import { Tex } from "../components/Tex";
 import { Card, ErrorBox, NumberField, Segmented, Skeleton, Stat } from "../components/ui";
@@ -11,7 +12,9 @@ import { locale, tr } from "../lib/i18n";
 import type { ChartPalette } from "../lib/theme";
 
 /** Course page: options step by step, for a reader who starts from zero. Every number comes from the engine, on one
- *  real listed contract (an at-the-money SPY call about three months out) that the four lessons follow. */
+ *  real listed contract (an at-the-money SPY call about three months out) that the five lessons follow. Each lesson
+ *  has the same reading order: the question it answers and what the reader will know, the idea, the calculation on
+ *  the real contract, a lab to play with, then what to remember and one question to check yourself. */
 
 type Pair = [string, string];
 const t = (p: Pair) => tr(p[0], p[1]);
@@ -21,14 +24,29 @@ export const LEARN_PAGES: { path: string; label: Pair; short: Pair }[] = [
   { path: "arbre", label: ["2. Le prix sans arbitrage", "2. The no-arbitrage price"], short: ["Le prix sans arbitrage", "The no-arbitrage price"] },
   { path: "black-scholes", label: ["3. De l'arbre à Black-Scholes", "3. From the tree to Black-Scholes"], short: ["De l'arbre à Black-Scholes", "From the tree to Black-Scholes"] },
   { path: "volatilite-implicite", label: ["4. La volatilité implicite", "4. Implied volatility"], short: ["La volatilité implicite", "Implied volatility"] },
+  { path: "grecques", label: ["5. Les grecques et la couverture", "5. The Greeks and hedging"], short: ["Les grecques et la couverture", "The Greeks and hedging"] },
 ];
+
+const SEEN_KEY = "argus.learn.seen";
+function readSeen(): string[] {
+  try { return JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]") as string[]; } catch { return []; }
+}
+function markSeen(path: string) {
+  try {
+    const seen = readSeen();
+    if (!seen.includes(path)) localStorage.setItem(SEEN_KEY, JSON.stringify([...seen, path]));
+  } catch { /* private mode: progress is only a convenience */ }
+}
 
 export default function Learn() {
   const nav = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
+  const seen = readSeen();
   useEffect(() => {
     const bar = nav.current, link = bar?.querySelector<HTMLElement>("a.on");
-    if (bar && link) bar.scrollLeft = Math.max(0, link.offsetLeft - bar.offsetLeft - (bar.clientWidth - link.offsetWidth) / 2);
+    if (!bar || !link) return;
+    const offset = link.getBoundingClientRect().left - bar.getBoundingClientRect().left;
+    bar.scrollLeft = Math.max(0, bar.scrollLeft + offset - (bar.clientWidth - link.offsetWidth) / 2);
   }, [pathname]);
   return (
     <div className="learn">
@@ -36,15 +54,25 @@ export default function Learn() {
         <div>
           <h1 className="page-title">{tr("Cours : les options pas à pas", "Course: options step by step")}</h1>
           <div className="page-sub">
-            {tr("Quatre leçons pour qui part de zéro. Chaque calcul est fait sous vos yeux, sur un vrai contrat coté aujourd'hui, et chaque chiffre vient du moteur d'Argus.",
-              "Four lessons for readers starting from zero. Every calculation is done in front of you, on a real contract quoted today, and every number comes from the Argus engine.")}
+            {tr("Cinq leçons pour qui part de zéro, à suivre dans l'ordre. Chaque calcul est fait sous vos yeux, sur un vrai contrat coté aujourd'hui, et chaque chiffre vient du moteur d'Argus.",
+              "Five lessons for readers starting from zero, to follow in order. Every calculation is done in front of you, on a real contract quoted today, and every number comes from the Argus engine.")}
           </div>
         </div>
       </div>
-      <nav ref={nav} className="tabs subnav" aria-label={tr("Leçons", "Lessons")}>
-        {LEARN_PAGES.map((m) => (
-          <NavLink key={m.path} to={`/learn/${m.path}`} className={({ isActive }) => (isActive ? "on" : "")}>{t(m.label)}</NavLink>
-        ))}
+      <nav ref={nav} className="learn-stepper" aria-label={tr("Leçons", "Lessons")}>
+        <ol>
+          {LEARN_PAGES.map((m, i) => {
+            const done = seen.includes(m.path) && !pathname.endsWith(`/${m.path}`);
+            return (
+              <li key={m.path}>
+                <NavLink to={`/learn/${m.path}`} className={({ isActive }) => (isActive ? "on" : done ? "done" : "")}>
+                  <span className="learn-step-num" aria-hidden>{done ? <Check size={14} strokeWidth={2.5} /> : i + 1}</span>
+                  <span className="learn-step-label">{t(m.short)}</span>
+                </NavLink>
+              </li>
+            );
+          })}
+        </ol>
       </nav>
       <Outlet />
     </div>
@@ -53,12 +81,68 @@ export default function Learn() {
 
 // ----------------------------------------------------------------------------- shared pieces
 
-function Section({ title, children }: { title: ReactNode; children: ReactNode }) {
+type Kind = "idea" | "calc" | "lab";
+const KIND_ICON = { idea: Lightbulb, calc: Calculator, lab: SlidersHorizontal };
+
+/** One part of a lesson; the icon tells the reader what kind of part it is: an idea, a calculation, a lab. */
+function Section({ title, kind, children }: { title: ReactNode; kind: Kind; children: ReactNode }) {
+  const Icon = KIND_ICON[kind];
   return (
-    <section className="lesson-section">
-      <h2>{title}</h2>
+    <section className={`lesson-section is-${kind}`}>
+      <h3><Icon size={18} strokeWidth={2} aria-hidden className="lesson-section-icon" />{title}</h3>
       {children}
     </section>
+  );
+}
+
+/** The lesson's title, the question it answers and what the reader will know at the end. */
+function LessonHead({ index, question, goals }: { index: number; question: Pair; goals: Pair[] }) {
+  const page = LEARN_PAGES[index];
+  useEffect(() => markSeen(page.path), [page.path]);
+  return (
+    <header className="lesson-head">
+      <span className="lesson-head-num" aria-hidden>{index + 1}</span>
+      <div className="lesson-head-body">
+        <h2>{t(page.short)}</h2>
+        <p className="lesson-head-question">{t(question)}</p>
+        <p className="lesson-goals-lead">{tr("À la fin de la leçon, vous saurez :", "By the end of the lesson, you will know how to:")}</p>
+        <ul className="lesson-goals">{goals.map((g, i) => <li key={i}>{t(g)}</li>)}</ul>
+      </div>
+    </header>
+  );
+}
+
+/** What to remember, then one question to check yourself: the answer comes with its explanation. */
+function Recap({ points, quiz }: { points: Pair[]; quiz: { question: Pair; options: Pair[]; answer: number; explain: Pair } }) {
+  const [pick, setPick] = useState<number | null>(null);
+  const shown = pick != null;
+  return (
+    <div className="lesson-recap">
+      <section className="lesson-takeaways">
+        <h3>{tr("À retenir", "Key points")}</h3>
+        <ul>{points.map((p, i) => <li key={i}>{t(p)}</li>)}</ul>
+      </section>
+      <section className="lesson-quiz">
+        <h3>{tr("Testez-vous", "Check yourself")}</h3>
+        <p className="lesson-quiz-q">{t(quiz.question)}</p>
+        <div className="lesson-quiz-options" role="group" aria-label={t(quiz.question)}>
+          {quiz.options.map((o, i) => {
+            const state = shown && i === quiz.answer ? " right" : pick === i ? " wrong" : "";
+            return (
+              <button key={i} type="button" className={`lesson-quiz-option${state}`} aria-pressed={pick === i} onClick={() => setPick(i)}>
+                <span className="lesson-quiz-mark" aria-hidden>{shown && i === quiz.answer ? <CircleCheck size={16} /> : pick === i ? <X size={16} /> : String.fromCharCode(65 + i)}</span>
+                {t(o)}
+              </button>
+            );
+          })}
+        </div>
+        {shown && (
+          <p className="lesson-quiz-explain" role="status">
+            <b>{pick === quiz.answer ? tr("Exact. ", "Correct. ") : tr("Pas tout à fait. ", "Not quite. ")}</b>{t(quiz.explain)}
+          </p>
+        )}
+      </section>
+    </div>
   );
 }
 
@@ -74,19 +158,22 @@ const usd = (x: number | null | undefined, d = 2) => (x == null ? "—" : tr(`${
 /** The real contract the lessons follow, said in words. */
 function ContractNote({ c }: { c: LearnContract }) {
   return (
-    <div className="lesson-contract">
-      <div className="lesson-contract-label">{tr("Le contrat suivi dans les quatre leçons", "The contract followed through the four lessons")}</div>
-      <p>
-        {tr(`Un call sur le ${c.ticker} (un fonds qui réplique le S&P 500), de strike ${usd(c.strike, 0)}, qui expire le ${fmtDate(c.expiry)}, dans ${c.days} jours. `,
-          `A call on the ${c.ticker} (a fund tracking the S&P 500), struck at ${usd(c.strike, 0)}, expiring on ${fmtDate(c.expiry)}, in ${c.days} days. `)}
-        {tr(`Le ${c.ticker} cote ${usd(c.spot)} ; le call se traite entre ${usd(c.call.bid)} et ${usd(c.call.ask)}, soit ${usd(c.call.mid)} au milieu.`,
-          `The ${c.ticker} trades at ${usd(c.spot)}; the call trades between ${usd(c.call.bid)} and ${usd(c.call.ask)}, ${usd(c.call.mid)} in the middle.`)}
+    <aside className="lesson-contract" aria-label={tr("Le contrat suivi", "The contract followed")}>
+      <p className="lesson-contract-title">
+        {tr(`Le contrat suivi dans tout le cours : un call sur le ${c.ticker}`, `The contract followed through the course: a call on the ${c.ticker}`)}
+        {c.ticker === "SPY" && <span className="muted">{tr(", un fonds qui réplique le S&P 500", ", a fund tracking the S&P 500")}</span>}
       </p>
-      <p className="muted lesson-asof">
+      <dl className="lesson-facts">
+        <div><dt>{tr(`Cours du ${c.ticker}`, `${c.ticker} price`)}</dt><dd className="num">{usd(c.spot)}</dd></div>
+        <div><dt>{tr("Strike K", "Strike K")}</dt><dd className="num">{usd(c.strike, 0)}</dd></div>
+        <div><dt>{tr("Échéance", "Expiry")}</dt><dd>{fmtDate(c.expiry)} <span className="muted">· {tr(`${c.days} jours`, `${c.days} days`)}</span></dd></div>
+        <div><dt>{tr("Prix du call", "Call price")}</dt><dd className="num">{usd(c.call.mid)} <span className="muted">· {usd(c.call.bid)} – {usd(c.call.ask)}</span></dd></div>
+      </dl>
+      <p className="lesson-asof">
         {tr("Chaîne d'options Yahoo Finance du ", "Yahoo Finance option chain of ")}
         {new Date(c.asof).toLocaleString(locale(), { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
       </p>
-    </div>
+    </aside>
   );
 }
 
@@ -156,10 +243,14 @@ export function OptionLesson() {
 
   return (
     <article className="lesson">
+      <LessonHead index={0} question={["Que donne une option à son acheteur, et combien la paie-t-il ?", "What does an option give its buyer, and what does the buyer pay for it?"]}
+        goals={[["lire ce que paie un call ou un put à l'échéance", "read what a call or a put pays at expiry"],
+          ["calculer le point mort d'un achat d'option", "work out the break-even of an option purchase"],
+          ["expliquer pourquoi l'acheteur ne perd jamais plus que la prime", "explain why the buyer never loses more than the premium"]]} />
       <ErrorBox error={error} />
-      {c ? <ContractNote c={c} /> : <Skeleton height={90} />}
+      {c ? <ContractNote c={c} /> : <Skeleton height={110} />}
 
-      <Section title={tr("L'idée", "The idea")}>
+      <Section kind="idea" title={tr("L'idée", "The idea")}>
         <P>{tr(
           "Une option d'achat (un call) donne le droit, sans l'obligation, d'acheter un actif à un prix fixé d'avance, le strike K, à une date fixée, l'échéance. Si à l'échéance le cours S est au-dessus de K, on exerce : on achète à K ce qui vaut S, et on gagne S − K. Sinon on n'exerce pas, et l'option ne paie rien. Une option de vente (un put) est le miroir : elle paie K − S quand le cours finit sous le strike.",
           "A call option gives the right, but not the obligation, to buy an asset at a price fixed in advance, the strike K, on a fixed date, the expiry. If at expiry the price S is above K, we exercise: we buy at K what is worth S, and gain S − K. Otherwise we do not exercise, and the option pays nothing. A put is the mirror image: it pays K − S when the price ends below the strike.")}</P>
@@ -169,7 +260,7 @@ export function OptionLesson() {
           "This right has a value: the buyer pays a premium to the seller today. That is the whole asymmetry of the option: the buyer cannot lose more than the premium, while the gain grows with the price. The rest of the course answers one question: how much is that premium worth?")}</P>
       </Section>
 
-      <Section title={tr("Le calcul, sur le vrai contrat", "The calculation, on the real contract")}>
+      <Section kind="calc" title={tr("Le calcul, sur le vrai contrat", "The calculation, on the real contract")}>
         <P>{c && tr(
           `On achète le call au prix du milieu, ${usd(c.call.mid)}. Voici ce qu'il rapporte à l'échéance si le ${c.ticker} baisse de 10 %, ne bouge pas, ou monte de 10 % :`,
           `We buy the call at the mid price, ${usd(c.call.mid)}. Here is what it returns at expiry if the ${c.ticker} falls 10%, stays put, or rises 10%:`)}</P>
@@ -195,7 +286,7 @@ export function OptionLesson() {
           `The break-even is at K + premium = ${num(c.strike, 0)} + ${num(c.call.mid, 2)} = ${usd(data.call_breakeven)}: the ${c.ticker} has to rise ${pct(data.call_breakeven / c.spot - 1, 1)} for buying the call to pay off. If it does not move, the whole premium is lost.`)}</P>}
       </Section>
 
-      <Section title={tr("À vous", "Your turn")}>
+      <Section kind="lab" title={tr("À vous", "Your turn")}>
         <P>{tr("Survolez la courbe pour lire le payoff et le gain à chaque cours final. Passez au put : il protège contre la baisse, ce qui en fait une assurance.",
           "Hover over the curve to read the payoff and the profit at each final price. Switch to the put: it protects against a fall, which makes it an insurance.")}</P>
         <div className="lesson-controls">
@@ -204,6 +295,13 @@ export function OptionLesson() {
         </div>
         <Card>{data ? <EChart option={option} height={320} ariaLabel={tr("Payoff et gain de l'option à l'échéance", "Option payoff and profit at expiry")} /> : <Skeleton height={320} />}</Card>
       </Section>
+
+      <Recap points={[["Un call paie max(S − K, 0) à l'échéance, un put max(K − S, 0).", "A call pays max(S − K, 0) at expiry, a put max(K − S, 0)."],
+        ["L'acheteur paie une prime aujourd'hui : c'est sa perte maximale.", "The buyer pays a premium today: that is the most he can lose."],
+        ["Le point mort d'un call acheté est K + prime, celui d'un put K − prime.", "The break-even of a bought call is K + premium, of a put K − premium."]]}
+        quiz={{ question: ["À l'échéance, le SPY finit exactement au strike. Qu'a gagné l'acheteur du call ?", "At expiry the SPY ends exactly at the strike. What did the call buyer make?"],
+          options: [["Rien : il récupère sa prime", "Nothing: he gets his premium back"], ["Il a perdu toute la prime", "He lost the whole premium"], ["Il gagne S − K", "He gains S − K"]],
+          answer: 1, explain: ["Au strike, le payoff max(S − K, 0) vaut zéro : l'option ne paie rien, et la prime versée au départ est perdue.", "At the strike the payoff max(S − K, 0) is zero: the option pays nothing, and the premium paid at the start is lost."] }} />
 
       <LessonFooter index={0} further={[{ to: "/options", label: ["Le pricer d'options vanille", "The vanilla option pricer"] }]} />
     </article>
@@ -239,8 +337,12 @@ export function TreeLesson() {
   const call = req.option_type === "call";
   return (
     <article className="lesson">
+      <LessonHead index={1} question={["Pourquoi le prix d'une option ne dépend-il pas de ce qu'on croit sur la hausse ?", "Why does an option's price not depend on what we believe about a rise?"]}
+        goals={[["fabriquer une option avec des actions et de l'argent placé", "build an option from shares and cash"],
+          ["en déduire son prix sans arbitrage", "derive its no-arbitrage price"],
+          ["reconnaître la probabilité risque-neutre π", "recognise the risk-neutral probability π"]]} />
       <ErrorBox error={error} />
-      <Section title={tr("L'idée", "The idea")}>
+      <Section kind="idea" title={tr("L'idée", "The idea")}>
         <P>{tr(
           "Réflexe naturel : le prix d'une option serait son gain moyen. Mais une moyenne demande des probabilités, et personne ne s'accorde sur la probabilité que l'action monte. Le résultat central de la finance des dérivés contourne la question : on peut fabriquer l'option avec des actions et de l'argent placé à la banque. Si ce portefeuille paie exactement la même chose que l'option dans tous les cas, l'option vaut ce qu'il coûte. Sinon, on pourrait gagner de l'argent sans risque : c'est un arbitrage.",
           "A natural reflex: an option's price would be its average gain. But an average needs probabilities, and nobody agrees on the probability that the stock rises. The central result of derivatives pricing sidesteps the question: the option can be built from shares and money in the bank. If that portfolio pays exactly what the option pays in every case, the option is worth what it costs. Otherwise one could make money without risk: an arbitrage.")}</P>
@@ -249,7 +351,7 @@ export function TreeLesson() {
           "The smallest model that shows it: one period, two states. The stock is worth S₀ today, then u × S₀ if it rises or d × S₀ if it falls. Money in the bank is multiplied by R.")}</P>
       </Section>
 
-      <Section title={tr("Le calcul, pas à pas", "The calculation, step by step")}>
+      <Section kind="calc" title={tr("Le calcul, pas à pas", "The calculation, step by step")}>
         {data ? (
           <Steps rows={[
             { what: tr("Les deux cours possibles", "The two possible prices"), formula: String.raw`S_u = u\,S_0,\quad S_d = d\,S_0`, value: `${num(data.Su, 2)} / ${num(data.Sd, 2)}` },
@@ -266,7 +368,7 @@ export function TreeLesson() {
         <Tex block>{String.raw`V_0 = \frac{\pi\,V_u + (1-\pi)\,V_d}{R}, \qquad \pi = \frac{R - d}{u - d}${data ? ` = ${tx(data.pi, 4)}` : ""}`}</Tex>
       </Section>
 
-      <Section title={tr("À vous", "Your turn")}>
+      <Section kind="lab" title={tr("À vous", "Your turn")}>
         <P>{tr(
           "Faites varier la probabilité réelle p de hausse. La moyenne « naïve » des gains change avec elle ; le prix de réplication, lui, ne bouge pas. Les deux ne se croisent qu'en p = π. Changez ensuite u, d, R ou le strike : le prix suit, et si R sort de l'intervalle [d, u], un arbitrage apparaît et le modèle refuse de calculer.",
           "Vary the real probability p of a rise. The 'naive' average gain moves with it; the replication price does not. The two only meet at p = π. Then change u, d, R or the strike: the price follows, and if R leaves the interval [d, u], an arbitrage appears and the model refuses to compute.")}</P>
@@ -289,6 +391,13 @@ export function TreeLesson() {
         </div>
         <Card>{data ? <EChart option={option} height={280} ariaLabel={tr("Moyenne naïve et prix de réplication selon la probabilité réelle", "Naive average and replication price by real probability")} /> : <Skeleton height={280} />}</Card>
       </Section>
+
+      <Recap points={[["Une option se réplique avec Δ actions et un montant B placé ou emprunté.", "An option is replicated with Δ shares and an amount B invested or borrowed."],
+        ["Son prix est le coût de ce portefeuille : aucune probabilité réelle n'intervient.", "Its price is the cost of that portfolio: no real probability comes in."],
+        ["Ce prix s'écrit comme une espérance actualisée sous π = (R − d) / (u − d).", "That price reads as a discounted expectation under π = (R − d) / (u − d)."]]}
+        quiz={{ question: ["Tout le monde pense désormais que l'action a 90 % de chances de monter. Le prix de réplication du call…", "Everyone now thinks the stock has a 90% chance of rising. The call's replication price…"],
+          options: [["monte", "rises"], ["ne change pas", "does not change"], ["baisse", "falls"]],
+          answer: 1, explain: ["Le portefeuille de réplication ne dépend que de S₀, u, d, R et K. La probabilité réelle p n'y entre pas, donc le prix ne bouge pas.", "The replicating portfolio depends only on S₀, u, d, R and K. The real probability p does not enter, so the price does not move."] }} />
 
       <LessonFooter index={1} further={[{ to: "/theory/replication", label: ["L'arbre à plusieurs périodes et la couverture du market maker", "The multi-period tree and the market maker's hedge"] }]} />
     </article>
@@ -323,8 +432,12 @@ export function BlackScholesLesson() {
 
   return (
     <article className="lesson">
+      <LessonHead index={2} question={["D'où vient la formule de Black-Scholes, et que veut dire chacun de ses termes ?", "Where does the Black-Scholes formula come from, and what does each term mean?"]}
+        goals={[["voir l'arbre converger vers la formule", "watch the tree converge to the formula"],
+          ["calculer d₁, d₂ et les deux jambes à la main", "compute d₁, d₂ and the two legs by hand"],
+          ["lire le delta et N(d₂) dans la formule", "read the delta and N(d₂) in the formula"]]} />
       <ErrorBox error={error} />
-      <Section title={tr("L'idée", "The idea")}>
+      <Section kind="idea" title={tr("L'idée", "The idea")}>
         <P>{tr(
           "Un arbre à une période est trop grossier pour un vrai marché. On découpe donc les trois mois en de nombreuses petites périodes, en choisissant u et d pour que la dispersion des cours corresponde à la volatilité σ de l'action. À chaque nœud, on refait la réplication de la leçon 2, en remontant de l'échéance jusqu'à aujourd'hui. Plus l'arbre est fin, plus le prix se stabilise : sa limite est la formule de Black et Scholes (1973).",
           "A one-period tree is too coarse for a real market. So we split the three months into many small periods, choosing u and d so that the spread of prices matches the stock's volatility σ. At every node we redo the replication of lesson 2, working back from expiry to today. The finer the tree, the more the price settles: its limit is the Black and Scholes (1973) formula.")}</P>
@@ -336,7 +449,7 @@ export function BlackScholesLesson() {
           `With 1 period the tree gives ${usd(data.tree[0].price)}, with ${data.tree[data.tree.length - 1].steps} periods ${usd(data.tree[data.tree.length - 1].price)}, and the formula ${usd(data.breakdown.price)}.`)}</P>}
       </Section>
 
-      <Section title={tr("La formule, pas à pas, sur le vrai contrat", "The formula, step by step, on the real contract")}>
+      <Section kind="calc" title={tr("La formule, pas à pas, sur le vrai contrat", "The formula, step by step, on the real contract")}>
         {c && <ContractNote c={c} />}
         <Tex block>{String.raw`C = S\,e^{-qT}\,N(d_1) - K\,e^{-rT}\,N(d_2), \qquad d_1 = \frac{\ln(S/K) + (r - q + \sigma^2/2)\,T}{\sigma\sqrt{T}}, \qquad d_2 = d_1 - \sigma\sqrt{T}`}</Tex>
         <P>{tr(
@@ -376,7 +489,7 @@ export function BlackScholesLesson() {
         ) : <Skeleton height={300} />}
       </Section>
 
-      <Section title={tr("À vous", "Your turn")}>
+      <Section kind="lab" title={tr("À vous", "Your turn")}>
         <P>{tr(
           "Tous les ingrédients s'observent sur le marché, sauf un : la volatilité future. Ci-dessus, on a pris la volatilité passée. Changez-la et regardez le prix réagir : plus l'action peut bouger, plus l'option vaut cher, car l'acheteur profite des grands mouvements sans subir les mauvais.",
           "Every ingredient can be observed in the market but one: future volatility. Above, we used past volatility. Change it and watch the price react: the more the stock can move, the more the option is worth, since the buyer gains from large moves without suffering the bad ones.")}</P>
@@ -395,6 +508,13 @@ export function BlackScholesLesson() {
           "Avec la volatilité réalisée, le prix du modèle ne tombe pas exactement sur le prix coté. Pourquoi ? Parce que le marché ne prend pas la volatilité passée : il en anticipe une autre. Trouver laquelle, c'est la leçon suivante.",
           "With realised volatility, the model price does not land exactly on the quoted price. Why? Because the market does not use past volatility: it anticipates another one. Finding which one is the next lesson.")}</P>
       </Section>
+
+      <Recap points={[["Black-Scholes est la limite de l'arbre quand les périodes deviennent infiniment petites.", "Black-Scholes is the limit of the tree as the periods become infinitely small."],
+        ["Prix du call = jambe action S e^(−qT) N(d₁) − jambe cash K e^(−rT) N(d₂).", "Call price = share leg S e^(−qT) N(d₁) − cash leg K e^(−rT) N(d₂)."],
+        ["Tous les ingrédients s'observent, sauf la volatilité future σ.", "Every ingredient can be observed, except future volatility σ."]]}
+        quiz={{ question: ["La volatilité σ passe de 15 % à 30 %, tout le reste égal. Le prix du call…", "Volatility σ goes from 15% to 30%, all else equal. The call's price…"],
+          options: [["baisse : l'action est plus risquée", "falls: the stock is riskier"], ["ne change pas", "does not change"], ["augmente", "rises"]],
+          answer: 2, explain: ["L'acheteur profite des grands mouvements à la hausse et ne subit pas ceux à la baisse, au-delà de la prime : plus de volatilité, c'est plus de valeur pour lui.", "The buyer gains from large upward moves and does not suffer the downward ones beyond the premium: more volatility means more value to him."] }} />
 
       <LessonFooter index={2} further={[{ to: "/methods/black-scholes", label: ["Black-Scholes et ses grecques", "Black-Scholes and its Greeks"] },
         { to: "/methods/arbre-binomial", label: ["L'arbre binomial", "The binomial tree"] }, { to: "/theory/couverture", label: ["La couverture en delta", "Delta hedging"] }]} />
@@ -450,8 +570,12 @@ export function ImpliedVolLesson() {
 
   return (
     <article className="lesson">
+      <LessonHead index={3} question={["Quelle volatilité le marché met-il dans le prix d'une option ?", "What volatility does the market put into an option's price?"]}
+        goals={[["retrouver la volatilité implicite par dichotomie", "find the implied volatility by bisection"],
+          ["la comparer à la volatilité réalisée", "compare it with realised volatility"],
+          ["lire le skew d'une échéance", "read the skew of one expiry"]]} />
       <ErrorBox error={error} />
-      <Section title={tr("L'idée", "The idea")}>
+      <Section kind="idea" title={tr("L'idée", "The idea")}>
         <P>{tr(
           "Dans la formule de Black-Scholes, un seul ingrédient ne s'observe pas : la volatilité future. Mais le prix de l'option, lui, s'observe. On renverse donc la question : quelle volatilité faut-il mettre dans la formule pour retrouver le prix coté ? C'est la volatilité implicite, celle que le marché « met » dans le prix. Les traders cotent d'ailleurs les options en volatilité plutôt qu'en dollars.",
           "In the Black-Scholes formula, only one ingredient cannot be observed: future volatility. But the option's price can. So we turn the question around: what volatility must go into the formula to give back the quoted price? That is the implied volatility, the one the market 'puts' into the price. Traders in fact quote options in volatility rather than in dollars.")}</P>
@@ -460,7 +584,7 @@ export function ImpliedVolLesson() {
           "There is no closed formula for it, but a call's price always rises with volatility. So we can bracket it and tighten the bracket, by bisection: try the middle, see whether the price is too high or too low, and keep the right half.")}</P>
       </Section>
 
-      <Section title={tr("Le calcul, pas à pas", "The calculation, step by step")}>
+      <Section kind="calc" title={tr("Le calcul, pas à pas", "The calculation, step by step")}>
         {c && data && <P>{tr(
           `Cible : le prix coté du call, ${usd(data.market_price)}. On cherche σ entre 1 % et 100 %.`,
           `Target: the call's quoted price, ${usd(data.market_price)}. We look for σ between 1% and 100%.`)}</P>}
@@ -487,7 +611,7 @@ export function ImpliedVolLesson() {
         </Card>
       </Section>
 
-      <Section title={tr("Ce que la volatilité implicite raconte", "What implied volatility tells")}>
+      <Section kind="lab" title={tr("Ce que la volatilité implicite raconte", "What implied volatility tells")}>
         {data && (
           <div className="grid cols-3">
             <Stat label={tr("Volatilité réalisée (passé)", "Realised volatility (past)")} value={pct(data.vol_realized, 2)} foot={tr("1 an de rendements quotidiens", "1 year of daily returns")} />
@@ -505,9 +629,196 @@ export function ImpliedVolLesson() {
         </Card>
       </Section>
 
+      <Recap points={[["La volatilité implicite est la σ qui redonne le prix coté dans Black-Scholes.", "Implied volatility is the σ that gives back the quoted price in Black-Scholes."],
+        ["Elle se trouve numériquement, par exemple par dichotomie, car le prix croît avec σ.", "It is found numerically, for instance by bisection, since the price rises with σ."],
+        ["Elle change avec le strike : c'est le smile, un skew sur les indices actions.", "It changes with the strike: that is the smile, a skew on equity indices."]]}
+        quiz={{ question: ["Sur le S&P 500, pourquoi les strikes bas ont-ils en général une volatilité implicite plus élevée ?", "On the S&P 500, why do low strikes usually carry a higher implied volatility?"],
+          options: [["Une erreur d'arrondi dans la formule", "A rounding error in the formula"], ["La forte demande de puts qui protègent contre un krach", "Strong demand for puts that protect against a crash"], ["Les dividendes versés par l'indice", "The dividends paid by the index"]],
+          answer: 1, explain: ["Les investisseurs paient cher la protection contre les fortes baisses : les puts de strike bas se négocient au-dessus de leur prix Black-Scholes à vol plate, ce qui relève leur volatilité implicite.", "Investors pay up for protection against large falls: low-strike puts trade above their flat-vol Black-Scholes price, which lifts their implied volatility."] }} />
+
       <LessonFooter index={3} further={[{ to: "/volatility", label: ["Le smile sur toutes les échéances", "The smile across expiries"] },
         { to: "/models/heston", label: ["Heston, un modèle qui produit un skew", "Heston, a model that produces a skew"] },
         { to: "/variance/prime", label: ["La prime de risque de variance", "The variance risk premium"] }]} />
     </article>
   );
 }
+
+// ----------------------------------------------------------------------------- lesson 5: the Greeks and the delta hedge
+
+const GLOSSARY: { sym: string; name: string; def: string; says: Pair }[] = [
+  { sym: "Δ", name: "delta", def: String.raw`\dfrac{\partial V}{\partial S}`, says: ["ce que gagne le call quand le sous-jacent monte de 1 $ ; c'est aussi le nombre d'actions de la couverture", "what the call gains when the underlying rises $1; it is also the number of shares in the hedge"] },
+  { sym: "Γ", name: "gamma", def: String.raw`\dfrac{\partial^2 V}{\partial S^2}`, says: ["de combien le delta lui-même change quand le sous-jacent monte de 1 $", "how much the delta itself changes when the underlying rises $1"] },
+  { sym: "ν", name: "vega", def: String.raw`\dfrac{\partial V}{\partial \sigma}`, says: ["ce que gagne le call si la volatilité monte d'un point", "what the call gains if volatility rises one point"] },
+  { sym: "Θ", name: "theta", def: String.raw`\dfrac{\partial V}{\partial t}`, says: ["ce que le call perd en un jour si rien ne bouge", "what the call loses in one day if nothing moves"] },
+  { sym: "ρ", name: "rho", def: String.raw`\dfrac{\partial V}{\partial r}`, says: ["ce que gagne le call si les taux montent d'un point", "what the call gains if rates rise one point"] },
+];
+
+function GreekChecks({ d }: { d: LearnGreeks }) {
+  const g = d.greeks, c = d.contract;
+  const by = (k: string) => d.checks.find((x) => x.greek === k)!;
+  const rows: { sym: string; value: string; what: string; check: { predicted: number; actual: number } }[] = [
+    { sym: "Δ", value: num(g.delta, 4), check: by("delta"),
+      what: tr(`Le ${c.ticker} monte de 1 $ : prévision Δ + ½Γ`, `The ${c.ticker} rises $1: forecast Δ + ½Γ`) },
+    { sym: "ν", value: num(g.vega, 4), check: by("vega"),
+      what: tr(`La volatilité passe de ${pct(d.vol, 2)} à ${pct(d.vol + 0.01, 2)}`, `Volatility goes from ${pct(d.vol, 2)} to ${pct(d.vol + 0.01, 2)}`) },
+    { sym: "Θ", value: num(g.theta, 4), check: by("theta"),
+      what: tr("Un jour passe, rien d'autre ne bouge", "One day passes, nothing else moves") },
+    { sym: "ρ", value: num(g.rho, 4), check: by("rho"),
+      what: tr(`Le taux passe de ${pct(c.r, 2)} à ${pct(c.r + 0.01, 2)}`, `The rate goes from ${pct(c.r, 2)} to ${pct(c.r + 0.01, 2)}`) },
+  ];
+  return (
+    <div className="table-wrap">
+      <table className="data lesson-checks">
+        <thead><tr>
+          <th>{tr("Grecque", "Greek")}</th><th>{tr("Valeur", "Value")}</th><th>{tr("Scénario", "Scenario")}</th>
+          <th>{tr("Prévision par la grecque", "Greek's forecast")}</th><th>{tr("Prix recalculé − prix", "Repriced − price")}</th>
+        </tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.sym}>
+              <th scope="row">{r.sym}</th><td>{r.value}</td><td className="lesson-checks-what">{r.what}</td>
+              <td>{signed(r.check.predicted, 4)}</td><td className="strong">{signed(r.check.actual, 4)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function GreeksLesson() {
+  const { data, error } = useQuery({ queryKey: ["learn", "greeks"], queryFn: () => learnApi.greeks() });
+  const [view, setView] = useState<"delta" | "gamma">("delta");
+  const [move, setMove] = useState(0.01);
+  const c = data?.contract, g = data?.greeks, h = data?.hedge;
+  const i = h ? Math.max(0, Math.min(h.moves.length - 1, Math.round((move - h.moves[0]) / (h.moves[1] - h.moves[0])))) : 0;
+
+  const profileOption = useCallback((p: ChartPalette) => {
+    if (!data) return {};
+    return {
+      legend: { top: 0 },
+      grid: { top: 36, left: 56, right: 16, bottom: 44 },
+      tooltip: { trigger: "axis", valueFormatter: (v: number) => num(v, view === "delta" ? 3 : 4) },
+      xAxis: { type: "value", name: tr(`cours du ${data.contract.ticker}`, `${data.contract.ticker} price`), nameLocation: "middle", nameGap: 28,
+        min: "dataMin", max: "dataMax", axisLabel: { formatter: (v: number) => num(v, 0) } },
+      yAxis: { type: "value", name: view === "delta" ? "Δ" : "Γ" },
+      series: data.profiles.map((pr, k) => ({
+        type: "line", name: tr(`${pr.days} jours avant l'échéance`, `${pr.days} days to expiry`), showSymbol: false, color: p.series[k], lineStyle: { width: k === 0 ? 2.5 : 2 },
+        data: data.spots.map((s, j) => [s, view === "delta" ? pr.delta[j] : pr.gamma[j]]),
+        ...(k === 0 ? { markLine: { symbol: "none", silent: true, lineStyle: { color: p.muted, type: "dashed" }, label: { color: p.muted, formatter: "{b}", position: "insideEndTop" },
+          data: [{ name: "K", xAxis: data.contract.strike }] } } : {}),
+      })),
+    };
+  }, [data, view]);
+
+  const hedgeOption = useCallback((p: ChartPalette) => {
+    if (!h) return {};
+    const be = h.breakeven_move;
+    return {
+      legend: { top: 0 },
+      grid: { top: 36, left: 56, right: 16, bottom: 44 },
+      tooltip: { trigger: "axis", valueFormatter: (v: number) => num(v, 3) },
+      xAxis: { type: "value", name: tr("mouvement du sous-jacent sur la journée", "underlying move over the day"), nameLocation: "middle", nameGap: 28,
+        min: "dataMin", max: "dataMax", axisLabel: { formatter: (v: number) => pct(v, 1) } },
+      yAxis: { type: "value", name: "$" },
+      series: [
+        { type: "line", name: tr("Vendeur couvert, réévaluation complète", "Hedged seller, full revaluation"), showSymbol: false, color: p.series[0], lineStyle: { width: 2.5 },
+          data: h.moves.map((m, j) => [m, h.hedged[j]]),
+          markLine: { symbol: "none", silent: true, lineStyle: { color: p.muted, type: "dashed" }, label: { color: p.muted, formatter: "{b}", position: "insideEndTop" },
+            data: [{ name: "−σ√dt", xAxis: -be }, { name: "+σ√dt", xAxis: be }, { yAxis: 0, name: "", lineStyle: { color: p.grid, type: "solid" }, label: { show: false } }] } },
+        { type: "line", name: "½ΓS²(σ²dt − m²)", showSymbol: false, color: p.series[1], lineStyle: { width: 2, type: "dashed" },
+          data: h.moves.map((m, j) => [m, h.approx[j]]) },
+        { type: "scatter", name: tr("Votre mouvement", "Your move"), symbolSize: 11, color: p.series[0], z: 5, data: [[h.moves[i], h.hedged[i]]] },
+      ],
+    };
+  }, [h, i]);
+
+  return (
+    <article className="lesson">
+      <LessonHead index={4} question={["Comment le prix de l'option réagit-il au marché, et comment le vendeur se protège-t-il ?", "How does the option's price react to the market, and how does the seller protect himself?"]}
+        goals={[["lire les grecques du call et les vérifier par un nouveau calcul de prix", "read the call's Greeks and check them by repricing"],
+          ["construire une couverture en delta", "build a delta hedge"],
+          ["expliquer l'échange entre gamma et theta", "explain the trade-off between gamma and theta"]]} />
+      <ErrorBox error={error} />
+      {c ? <ContractNote c={c} /> : <Skeleton height={110} />}
+
+      <Section kind="idea" title={tr("L'idée", "The idea")}>
+        <P>{tr(
+          "Une banque qui vend ce call à un client ne veut pas parier sur le marché. Elle doit savoir de combien la valeur de l'option bouge quand chaque ingrédient bouge : le cours, la volatilité, le temps, le taux. Ces sensibilités sont les dérivées partielles du prix, et on les nomme par des lettres grecques.",
+          "A bank that sells this call to a client does not want to bet on the market. It needs to know how much the option's value moves when each ingredient moves: the price, volatility, time, the rate. These sensitivities are the partial derivatives of the price, and they are named by Greek letters.")}</P>
+        <dl className="lesson-glossary">
+          {GLOSSARY.map((x) => (
+            <div key={x.name}>
+              <dt><span className="lesson-glossary-sym">{x.sym}</span> {x.name}</dt>
+              <dd><Tex>{x.def}</Tex><span>{t(x.says)}</span></dd>
+            </div>
+          ))}
+        </dl>
+        <P>{tr(
+          "La plus utile est le delta. Si le vendeur achète Δ actions pour chaque call vendu, un petit mouvement du cours fait gagner aux actions ce que perd l'option : sa position ne dépend plus de la direction du marché. C'est la couverture en delta, la réplication de la leçon 2 refaite en continu.",
+          "The most useful is the delta. If the seller buys Δ shares for every call sold, a small move in the price makes the shares gain what the option loses: the position no longer depends on the market's direction. That is the delta hedge, the replication of lesson 2 redone continuously.")}</P>
+      </Section>
+
+      <Section kind="calc" title={tr("Les grecques du vrai contrat, vérifiées", "The real contract's Greeks, checked")}>
+        {data && g && c ? (
+          <>
+            <P>{tr(
+              `Au prix Black-Scholes de ${usd(data.price)} (volatilité réalisée ${pct(data.vol, 2)}), le call a un delta de ${num(g.delta, 3)} et un gamma de ${num(g.gamma, 4)}. Une grecque est une prévision : on la vérifie en recalculant le prix complet après chaque scénario.`,
+              `At the Black-Scholes price of ${usd(data.price)} (realised volatility ${pct(data.vol, 2)}), the call has a delta of ${num(g.delta, 3)} and a gamma of ${num(g.gamma, 4)}. A Greek is a forecast: we check it by recomputing the full price after each scenario.`)}</P>
+            <GreekChecks d={data} />
+            <P>{tr(
+              `Pour le cours, la prévision au premier ordre serait Δ = ${num(g.delta, 4)} ; le gamma ajoute ½Γ = ${num(g.gamma / 2, 4)}, car le delta grandit pendant que le cours monte. Le theta est négatif : à marché inchangé, l'option perd ${usd(-g.theta, 3)} par jour. C'est la valeur temps qui s'écoule.`,
+              `For the price, the first-order forecast would be Δ = ${num(g.delta, 4)}; gamma adds ½Γ = ${num(g.gamma / 2, 4)}, because the delta grows while the price rises. Theta is negative: with the market unchanged, the option loses ${usd(-g.theta, 3)} a day. That is time value running out.`)}</P>
+          </>
+        ) : <Skeleton height={260} />}
+      </Section>
+
+      <Section kind="lab" title={tr("À vous : le delta bouge", "Your turn: the delta moves")}>
+        <P>{tr(
+          "Le delta n'est pas fixe. Loin sous le strike, le call ne réagit presque pas (Δ proche de 0) ; loin au-dessus, il bouge comme l'action (Δ proche de 1). La transition se fait autour du strike, d'autant plus brutalement que l'échéance approche : c'est là que le gamma est le plus fort, et que la couverture doit être ajustée le plus souvent.",
+          "The delta is not fixed. Far below the strike, the call barely reacts (Δ near 0); far above, it moves like the stock (Δ near 1). The switch happens around the strike, more abruptly as expiry nears: that is where gamma is largest, and where the hedge must be adjusted most often.")}</P>
+        <div className="lesson-controls">
+          <Segmented value={view} onChange={setView} options={[{ value: "delta", label: "Delta" }, { value: "gamma", label: "Gamma" }]} />
+        </div>
+        <Card>{data ? <EChart option={profileOption} height={300} ariaLabel={tr("Delta et gamma du call selon le cours", "Call delta and gamma by price")} /> : <Skeleton height={300} />}</Card>
+      </Section>
+
+      <Section kind="lab" title={tr("À vous : une journée du vendeur couvert", "Your turn: one day for the hedged seller")}>
+        <P>{tr(
+          "Le vendeur a vendu le call et acheté Δ actions. Choisissez le mouvement du sous-jacent sur la journée : on recalcule l'option un jour plus tard et on compte ce que gagne ou perd chaque position.",
+          "The seller has sold the call and bought Δ shares. Pick the underlying's move over the day: the option is repriced one day later and we count what each position makes or loses.")}</P>
+        <label className="lesson-slider">
+          <span>{tr("Mouvement sur la journée", "Move over the day")} m = <b className="num">{signed(move, 1, true)}</b>{c && <span className="muted"> ({signed(move * c.spot, 2)} $)</span>}</span>
+          <input type="range" min={-0.03} max={0.03} step={0.001} value={move} onChange={(e) => setMove(Number(e.target.value))} />
+        </label>
+        {h && (
+          <div className="grid cols-3">
+            <Stat label={tr("Vendeur non couvert", "Naked seller")} value={signed(h.naked[i], 3)} foot={tr("$ par call vendu", "$ per call sold")} />
+            <Stat label={tr("Vendeur couvert en delta", "Delta-hedged seller")} value={signed(h.hedged[i], 3)} foot={tr("réévaluation complète", "full revaluation")} />
+            <Stat label={tr("Approximation gamma-theta", "Gamma-theta approximation")} value={signed(h.approx[i], 3)} foot="½ΓS²(σ²dt − m²)" />
+          </div>
+        )}
+        <Card>{h ? <EChart option={hedgeOption} height={300} ariaLabel={tr("P&L d'une journée du vendeur couvert selon le mouvement", "One-day P&L of the hedged seller by move")} /> : <Skeleton height={300} />}</Card>
+        <P>{tr(
+          "La couverture enlève l'essentiel du risque : non couvert, le vendeur perd ou gagne des dollars à chaque mouvement ; couvert, il ne joue plus que des centimes. Ce qui reste a une forme précise. Sur un pas de temps dt, si le cours bouge de m, le vendeur couvert gagne à peu près",
+          "The hedge removes most of the risk: naked, the seller loses or makes dollars on every move; hedged, only cents are at stake. What remains has a precise shape. Over a time step dt, if the price moves by m, the hedged seller makes roughly")}</P>
+        <Tex block>{String.raw`\text{P\&L} \approx \tfrac12\,\Gamma\,S^2\left(\sigma^2\,dt - m^2\right), \qquad |m| = \sigma\sqrt{dt}${h && c ? ` = ${tx(h.breakeven_move * 100, 2)}\\,\\%` : ""}\ \text{${tr("au point mort", "at break-even")}}`}</Tex>
+        {h && c && <P>{tr(
+          `Si le ${c.ticker} bouge de moins de ${pct(h.breakeven_move, 2)} (soit ${usd(h.breakeven_move * c.spot)}), le vendeur encaisse le theta ; au-delà, dans un sens comme dans l'autre, le gamma lui coûte plus que le theta ne lui rapporte. Vendre une option couverte, c'est parier que la volatilité réalisée sera plus faible que celle du prix : c'est le pont avec la volatilité implicite de la leçon 4.`,
+          `If the ${c.ticker} moves less than ${pct(h.breakeven_move, 2)} (${usd(h.breakeven_move * c.spot)}), the seller collects the theta; beyond that, either way, gamma costs him more than theta brings. Selling a hedged option is a bet that realised volatility will be lower than the one in the price: that is the bridge with lesson 4's implied volatility.`)}</P>}
+      </Section>
+
+      <Recap points={[["Le delta est la sensibilité au cours et le nombre d'actions de la couverture.", "Delta is the sensitivity to the price and the number of shares in the hedge."],
+        ["Le gamma mesure la vitesse du delta : il culmine à la monnaie, près de l'échéance.", "Gamma measures how fast the delta moves: it peaks at the money, near expiry."],
+        ["Couvert en delta, le vendeur gagne le theta si |m| < σ√dt et perd au-delà : P&L ≈ ½ΓS²(σ²dt − m²).", "Delta-hedged, the seller earns theta if |m| < σ√dt and loses beyond: P&L ≈ ½ΓS²(σ²dt − m²)."]]}
+        quiz={{ question: ["Un vendeur de call couvert en delta voit le SPY ne pas bouger de la journée. Il…", "A delta-hedged call seller sees the SPY not move all day. He…"],
+          options: [["perd de l'argent", "loses money"], ["gagne de l'argent", "makes money"], ["ne gagne ni ne perd", "neither makes nor loses"]],
+          answer: 1, explain: ["Avec m = 0, le P&L vaut ½ΓS²σ²dt > 0 : l'option qu'il a vendue a perdu de la valeur temps (le theta), et aucun mouvement n'est venu le lui reprendre.", "With m = 0 the P&L is ½ΓS²σ²dt > 0: the option he sold lost time value (the theta), and no move came to take it back."] }} />
+
+      <LessonFooter index={4} further={[{ to: "/methods/grecques", label: ["Les grecques de tous les pricers", "The Greeks of every pricer"] },
+        { to: "/theory/couverture", label: ["La couverture en delta sur des trajectoires simulées", "Delta hedging on simulated paths"] },
+        { to: "/options", label: ["Le pricer d'options vanille", "The vanilla option pricer"] }]} />
+    </article>
+  );
+}
+

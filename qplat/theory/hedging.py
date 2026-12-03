@@ -126,3 +126,24 @@ def backtest_short_options(closes: np.ndarray, dates: list[str], implied: np.nda
                     "premium_pct": float(premium[0] / S[0]), "pnl_pct": float(pnl / S[0]),
                     "gamma_theta_pct": float(gamma_theta / S[0])})
     return out
+
+
+def one_step_hedged_pnl(S: float, K: float, T: float, r: float, q: float, vol: float, moves, dt: float = 1 / 365,
+                        phi: int = 1) -> dict:
+    """The seller of one option over a single step dt, for each relative move m of the underlying (S -> S (1 + m)).
+
+    Naked: the premium is invested at r and the option is bought back at its new value. Delta-hedged: the seller
+    also holds Delta shares (with their dividend) financed from the premium. Every value is a full Black-Scholes
+    revaluation at T - dt; `approx` is the gamma-theta identity of the hedged book,
+        P&L ~ 1/2 Gamma S^2 (sigma^2 dt - m^2),
+    so the hedged seller earns theta when the move is smaller than sigma sqrt(dt) and loses beyond (Hull, ch. 19;
+    Derman and Kamal, 1999)."""
+    m = np.asarray(moves, float)
+    V0, D0, G0 = (float(x) for x in bs_value_delta_gamma(S, K, T, r, q, vol, phi))
+    S1 = S * (1.0 + m)
+    V1 = bs_value_delta_gamma(S1, K, T - dt, r, q, vol, phi)[0]
+    naked = V0 * math.exp(r * dt) - V1
+    hedged = (V0 - D0 * S) * math.exp(r * dt) + D0 * S1 + D0 * S * (math.exp(q * dt) - 1.0) - V1
+    return {"moves": m, "naked": naked, "hedged": hedged,
+            "approx": 0.5 * G0 * S * S * (vol * vol * dt - m * m),
+            "breakeven_move": vol * math.sqrt(dt), "value": V0, "delta": D0, "gamma": G0}

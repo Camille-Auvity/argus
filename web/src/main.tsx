@@ -67,6 +67,7 @@ const OptionLesson = lazy(() => import("./pages/Learn").then((m) => ({ default: 
 const TreeLesson = lazy(() => import("./pages/Learn").then((m) => ({ default: m.TreeLesson })));
 const BlackScholesLesson = lazy(() => import("./pages/Learn").then((m) => ({ default: m.BlackScholesLesson })));
 const ImpliedVolLesson = lazy(() => import("./pages/Learn").then((m) => ({ default: m.ImpliedVolLesson })));
+const GreeksLesson = lazy(() => import("./pages/Learn").then((m) => ({ default: m.GreeksLesson })));
 const Theory = lazy(() => import("./pages/Theory"));
 const ReplicationLab = lazy(() => import("./pages/Theory").then((m) => ({ default: m.ReplicationLab })));
 const HedgingLab = lazy(() => import("./pages/Theory").then((m) => ({ default: m.HedgingLab })));
@@ -169,6 +170,7 @@ createRoot(document.getElementById("root")!).render(
                     <Route path="arbre" element={<TreeLesson />} />
                     <Route path="black-scholes" element={<BlackScholesLesson />} />
                     <Route path="volatilite-implicite" element={<ImpliedVolLesson />} />
+                    <Route path="grecques" element={<GreeksLesson />} />
                   </Route>
                   <Route path="/theory" element={<Theory />}>
                     <Route index element={<Navigate to="replication" replace />} />

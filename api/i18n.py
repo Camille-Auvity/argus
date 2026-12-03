@@ -125,7 +125,7 @@ EXACT: dict[str, str] = {
     "aucune chaîne d'options en base pour ce sous-jacent": "no option chain stored for this underlying",
     "pas d'arbitrage seulement si d < R < u": "no arbitrage only if d < R < u",
     "le prix de marché sort des bornes de volatilité (1 % à 100 %)": "the market price lies outside the volatility bounds (1% to 100%)",
-    "réalisée": "realised", "choisie": "chosen",
+    "réalisée": "realised", "choisie": "chosen", "1 jour": "1 day", "taux +1": "rate +1",
 }
 
 _FREQ = {"annuel": "annual", "semestriel": "semi-annual", "trimestriel": "quarterly", "mensuel": "monthly"}

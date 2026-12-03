@@ -1446,6 +1446,14 @@ export interface LearnImplied {
   price_vs_vol: { vol: number; price: number }[];
   smile: { strike: number; moneyness: number; iv: number; option_type: string }[];
 }
+export interface LearnGreeks {
+  contract: LearnContract; vol: number; price: number;
+  greeks: { delta: number; gamma: number; vega: number; theta: number; rho: number };
+  checks: { greek: string; bump: string; predicted: number; first_order: number; actual: number }[];
+  spots: number[];
+  profiles: { days: number; delta: number[]; gamma: number[] }[];
+  hedge: { moves: number[]; naked: number[]; hedged: number[]; approx: number[]; breakeven_move: number };
+}
 export const learnApi = {
   payoff: (ticker = "SPY") => request<LearnPayoff>(`/api/learn/payoff?ticker=${encodeURIComponent(ticker)}`),
   onePeriod: (r: OnePeriodRequest) =>
@@ -1453,4 +1461,5 @@ export const learnApi = {
   blackScholes: (vol?: number, ticker = "SPY") =>
     request<LearnBlackScholes>(`/api/learn/black-scholes?ticker=${encodeURIComponent(ticker)}${vol ? `&vol=${vol}` : ""}`),
   implied: (ticker = "SPY") => request<LearnImplied>(`/api/learn/implied?ticker=${encodeURIComponent(ticker)}`),
+  greeks: (ticker = "SPY") => request<LearnGreeks>(`/api/learn/greeks?ticker=${encodeURIComponent(ticker)}`),
 };

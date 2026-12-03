@@ -134,3 +134,33 @@ def test_lesson_endpoints(client):
     assert i["steps"][-1]["mid"] == pytest.approx(i["implied"], abs=1e-4)
     assert i["implied"] == pytest.approx(0.22, abs=0.01)                          # the chain was built at 22 %
     assert len(i["smile"]) > 0 and all(r["strike"] > 0 for r in i["smile"])
+
+
+# ----------------------------------------------------------------------------- lesson 5: Greeks and the delta hedge
+
+def test_one_day_hedged_pnl_is_gamma_against_theta():
+    """Hull ch. 19: the delta-hedged seller earns 1/2 Gamma S^2 (sigma^2 dt - m^2) over a step: theta when the move
+    is small, a loss beyond sigma sqrt(dt). Full revaluations agree with that identity to second order."""
+    from qplat.theory.hedging import one_step_hedged_pnl
+    S, K, T, r, q, vol = 100.0, 100.0, 0.25, 0.04, 0.01, 0.2
+    moves = np.array([-0.02, -0.01, 0.0, 0.01, 0.02])
+    out = one_step_hedged_pnl(S, K, T, r, q, vol, moves)
+    assert out["breakeven_move"] == pytest.approx(0.2 * np.sqrt(1 / 365))
+    np.testing.assert_allclose(out["hedged"], out["approx"], atol=2e-3)
+    assert out["hedged"][2] == pytest.approx(0.5 * vol**2 * S**2 * out["gamma"] / 365, rel=1e-2)
+    assert out["hedged"][2] > 0 and out["hedged"][0] < 0 and out["hedged"][-1] < 0
+    # the hedge removes the first-order exposure: the naked seller loses ~ Delta x move, the hedged one far less
+    assert out["naked"][-1] < -0.9 * out["delta"] * 2 and abs(out["hedged"][-1]) < 0.1 * abs(out["naked"][-1])
+
+
+def test_greeks_endpoint(client):
+    g = client.get("/api/learn/greeks?ticker=LRN").json()
+    for chk in g["checks"]:                                                     # each Greek predicts the repricing
+        assert chk["actual"] == pytest.approx(chk["predicted"], rel=0.05, abs=2e-3), chk["greek"]
+    assert 0 < g["greeks"]["delta"] < 1 and g["greeks"]["gamma"] > 0 and g["greeks"]["theta"] < 0
+    near = [p for p in g["profiles"] if p["days"] == 7][0]["gamma"]
+    far = g["profiles"][0]["gamma"]
+    assert max(near) > max(far)                                                 # gamma peaks as expiry nears
+    h = g["hedge"]
+    mid = len(h["moves"]) // 2
+    assert h["hedged"][mid] > 0 and h["hedged"][0] < 0 and h["hedged"][-1] < 0

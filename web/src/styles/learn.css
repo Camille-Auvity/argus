@@ -4,16 +4,153 @@
   max-width: 980px;
 }
 
-.lesson-section {
-  margin: 0 0 34px;
+/* the five lessons as a numbered path: done lessons get a check, the current one is filled */
+.learn-stepper {
+  margin: 4px 0 30px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-.lesson-section > h2 {
+.learn-stepper ol {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(128px, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.learn-stepper li {
+  position: relative;
+}
+
+.learn-stepper li + li::before {          /* the path from the previous lesson to this one */
+  content: "";
+  position: absolute;
+  top: 19px;
+  right: calc(50% + 20px);
+  left: calc(-50% + 20px);
+  height: 1px;
+  background: var(--border-strong);
+}
+
+.learn-stepper a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 8px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  text-align: center;
+  text-decoration: none;
+  font-size: 13px;
+  line-height: 1.3;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.learn-stepper a:hover {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+
+.learn-step-num {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.learn-stepper a.on {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.learn-stepper a.on .learn-step-num {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.learn-stepper a.done .learn-step-num {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* lesson head: number, title, the question it answers, what the reader will know */
+.lesson-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 18px;
+  margin: 0 0 26px;
+}
+
+.lesson-head-num {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 20px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.lesson-head h2 {
+  margin: 6px 0 6px;
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.lesson-head-question {
+  max-width: 62ch;
+  margin: 0 0 14px;
+  font-size: 16.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.lesson-goals-lead {
+  margin: 0 0 4px;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.lesson-goals {
+  margin: 0;
+  padding-left: 1.2em;
+  max-width: 74ch;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.lesson-section {
+  margin: 0 0 38px;
+}
+
+.lesson-section > h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   margin: 0 0 12px;
   font-size: 18px;
   font-weight: 650;
   letter-spacing: -0.01em;
   color: var(--text-primary);
+}
+
+.lesson-section-icon {
+  flex: 0 0 auto;
+  color: var(--accent);
 }
 
 .lesson-section > .card,
@@ -37,34 +174,215 @@
   color: var(--text-primary);
 }
 
-/* the real contract, quoted in words */
+/* the real contract: a sentence, then its facts */
 .lesson-contract {
-  margin: 0 0 24px;
-  padding: 14px 18px;
-  border-left: 3px solid var(--accent);
+  margin: 0 0 30px;
+  padding: 16px 18px 14px;
+  border: 1px solid var(--border);
   background: var(--surface-1);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
 }
 
-.lesson-contract-label {
-  font-size: 11.5px;
+.lesson-contract-title {
+  margin: 0 0 12px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  margin-bottom: 6px;
+  color: var(--text-primary);
 }
 
-.lesson-contract p {
+.lesson-contract-title .muted {
+  font-weight: 400;
+}
+
+.lesson-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 10px 20px;
+  margin: 0 0 10px;
+}
+
+.lesson-facts dt {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.lesson-facts dd {
+  margin: 2px 0 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.lesson-facts dd .muted {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.lesson-asof {
   margin: 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+/* the five Greeks: symbol, definition, what it says */
+.lesson-glossary {
+  margin: 4px 0 20px;
+  max-width: 820px;
+  border-top: 1px solid var(--border);
+}
+
+.lesson-glossary > div {
+  display: grid;
+  grid-template-columns: 9em minmax(0, 1fr);
+  gap: 14px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--border);
+  align-items: center;
+}
+
+.lesson-glossary dt {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.lesson-glossary-sym {
+  display: inline-block;
+  min-width: 1.4em;
+  color: var(--accent);
+  font-size: 17px;
+}
+
+.lesson-glossary dd {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+table.data.lesson-checks th[scope="row"] {
+  font-size: 16px;
+  color: var(--accent);
+  text-transform: none;
+}
+
+table.data.lesson-checks td.lesson-checks-what {
+  min-width: 15em;
+  text-align: left;
+  white-space: normal;
+  color: var(--text-secondary);
+}
+
+/* end of lesson: what to remember, and one question */
+.lesson-recap {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+  margin: 6px 0 30px;
+}
+
+.lesson-takeaways,
+.lesson-quiz {
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.lesson-takeaways {
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+
+.lesson-recap h3 {
+  margin: 0 0 10px;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.lesson-takeaways ul {
+  margin: 0;
+  padding-left: 1.15em;
   line-height: 1.6;
   color: var(--text-primary);
 }
 
-.lesson-contract p.lesson-asof {
+.lesson-takeaways li + li {
   margin-top: 6px;
-  font-size: 12.5px;
+}
+
+.lesson-quiz-q {
+  margin: 0 0 12px;
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
+.lesson-quiz-options {
+  display: grid;
+  gap: 8px;
+}
+
+.lesson-quiz-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.lesson-quiz-option:hover {
+  background: var(--surface-2);
+}
+
+.lesson-quiz-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  border-radius: 50%;
+  background: var(--surface-2);
   color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.lesson-quiz-option.right {
+  border-color: var(--good);
+}
+
+.lesson-quiz-option.right .lesson-quiz-mark {
+  background: transparent;
+  color: var(--good-ink);
+}
+
+.lesson-quiz-option.wrong {
+  border-color: var(--critical);
+}
+
+.lesson-quiz-option.wrong .lesson-quiz-mark {
+  background: transparent;
+  color: var(--critical-ink);
+}
+
+.lesson-quiz-explain {
+  margin: 12px 0 0;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.lesson-quiz-explain b {
+  color: var(--text-primary);
 }
 
 /* a calculation as numbered steps: what / formula / value */
@@ -183,7 +501,30 @@ table.data.lesson-inputs td:last-child {
   flex-wrap: wrap;
 }
 
+@media (max-width: 860px) {
+  .lesson-recap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 720px) {
+  .lesson-head {
+    gap: 12px;
+  }
+  .lesson-head-num {
+    width: 36px;
+    height: 36px;
+    font-size: 17px;
+  }
+  .lesson-head h2 {
+    margin-top: 3px;
+    font-size: 20px;
+  }
+  .lesson-glossary > div,
+  .lesson-glossary dd {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
   .lesson-steps li {
     grid-template-columns: 1.6em minmax(0, 1fr) auto;
     gap: 6px 10px;
