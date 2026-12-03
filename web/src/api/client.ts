@@ -702,7 +702,8 @@ export interface MertonResponse {
 
 export interface SwaptionRequest {
   currency: Currency; expiry_months: number; tenor_years: number; frequency: number; kind: "payer" | "receiver"; settlement: "swap" | "cash";
-  strike: number | null; model: "black" | "bachelier"; vol: number; notional: number; market_price: number | null;
+  strike: number | null; model: "black" | "bachelier" | "sabr"; vol: number; notional: number; market_price: number | null;
+  sabr_beta?: number; sabr_rho?: number; sabr_nu?: number;
 }
 
 export interface SwaptionResponse {
@@ -713,6 +714,7 @@ export interface SwaptionResponse {
   profile: { strike: number[]; payer: number[]; receiver: number[] };
   smile: { strike: number; black: number | null; normal: number | null }[];
   provenance?: Provenance | null;
+  sabr?: { alpha: number; atm_black: number; vol_at_strike: number } | null;
 }
 
 export interface ConsistencyRequest { currency: Currency; expiry_months: number; tenor_years: number; vol: number; beta: number }
@@ -721,6 +723,31 @@ export interface ConsistencyResponse {
   rows: { moneyness: number; strike: number; price_bp: number; se_bp: number; vol: number | null; lo: number | null; hi: number | null }[];
   by_beta: { beta: number[]; vol: number[] };
 }
+
+export interface SabrLabRequest { forward: number; expiry: number; atm_vol_normal: number; beta: number; rho: number; nu: number; shift: number; mc_paths: number }
+export interface SabrLabResponse {
+  alpha: number; atm_black: number; strikes: number[]; black: number[]; normal: (number | null)[];
+  effects: Record<"rho" | "nu" | "beta", { value: number; normal: (number | null)[] }[]>;
+  backbone: { moves: number[]; series: { beta: number; atm_normal: (number | null)[] }[] };
+  density: { strike: number[]; pdf: number[]; min: number };
+  mc: { strike: number; mc_normal: number | null; hagan_normal: number | null }[]; absorbed: number;
+  provenance?: Provenance | null;
+}
+export interface SabrEquityResponse {
+  ticker: string; asof: string; expiry: string; T: number; forward: number; spot: number; beta: number;
+  expiries: { expiry: string; days: number }[];
+  params: { alpha: number; beta: number; rho: number; nu: number };
+  fit: { rmse_vol: number; max_error_vol: number; n_points: number };
+  market: { strike: number[]; vol: number[]; model: number[] };
+  curve: { strike: number[]; sabr: number[]; svi: number[]; density: number[] };
+  provenance?: Provenance | null;
+}
+
+export const sabrApi = {
+  lab: (req: SabrLabRequest) => post<SabrLabResponse>("/api/sabr/lab", req),
+  equity: (ticker: string, expiry: string | null, beta: number) =>
+    request<SabrEquityResponse>(`/api/sabr/equity/${encodeURIComponent(ticker)}?beta=${beta}${expiry ? `&expiry=${encodeURIComponent(expiry)}` : ""}`),
+};
 
 export const swaptionApi = {
   price: (req: SwaptionRequest) => post<SwaptionResponse>("/api/swaptions/price", req),

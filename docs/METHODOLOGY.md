@@ -943,6 +943,7 @@ Each position is valued with the appropriate pricer:
 | FX option | Garman-Kohlhagen at the position's smile vol (ATM, RR and BF entered) at the strike; underlying EUR/USD; quantity = EUR notional |
 | Calendars and FRA | published Easter dates, 2026 NYSE and Fed and 2025 TARGET holidays, 252 NYSE sessions in 2024, rolling and month end, dates of a 5-year EUR swap, bond payments, FRA forward and replication, chained consecutive FRAs |
 | Swaptions | Hull example (2.07), parity, cash settlement against Monte Carlo, implied vol round trips, Greeks; Libor market model: bonds and options on forwards repriced, martingale swap rate, agreement with Rebonato |
+| SABR | Black-Scholes (β = 1, ν = 0) and normal model (β = 0, ν = 0) recovered, ATM cubic, parameter effects and backbone, shifted SABR, calibration round trip, density integrating to 1 and negative density detected, Hagan's formula against Monte Carlo within 0.4 vol point, SABR swaption = Bachelier when ν → 0 |
 | CDS | bootstrap of the position's spread curve, then ISDA legs (section 20); quantity = notional, positive for a protection buyer |
 | Unwind and CDS-bond basis | 400 → 300 bp example, RPV01 recomputed by hand, additive attribution, expected offsetting trade = unwind value, z-spread and asset-swap round trips, zero PECS basis at the CDS price, expected package = cheapness |
 
@@ -1670,6 +1671,47 @@ $$
 
 **Limits.** Vols are user inputs, one vol per option (no smile), government curve instead of OIS and swap curves.
 
+### 21.6 SABR smile
+
+*Files: `qplat/models/sabr.py`, `api/routers/sabr.py`*
+
+The forward follows a power-of-$F$ local volatility, multiplied by a stochastic volatility:
+
+$$
+dF_t = \alpha_t F_t^{\beta}\, dW_t, \qquad d\alpha_t = \nu\, \alpha_t\, dZ_t, \qquad d\langle W, Z\rangle_t = \rho\, dt
+$$
+
+**Hagan's formula** (Hagan, Kumar, Lesniewski and Woodward, 2002) for the Black vol of an option of strike $K$ and expiry $T$:
+
+$$
+\sigma_B(K) = \frac{\alpha}{(FK)^{\frac{1-\beta}{2}}\Big[1 + \frac{(1-\beta)^2}{24}\ln^2\frac{F}{K} + \frac{(1-\beta)^4}{1920}\ln^4\frac{F}{K}\Big]}\cdot\frac{z}{x(z)}\cdot\Big[1 + \Big(\frac{(1-\beta)^2\alpha^2}{24(FK)^{1-\beta}} + \frac{\rho\beta\nu\alpha}{4(FK)^{\frac{1-\beta}{2}}} + \frac{2-3\rho^2}{24}\nu^2\Big)T\Big]
+$$
+
+$$
+z = \frac{\nu}{\alpha}(FK)^{\frac{1-\beta}{2}}\ln\frac{F}{K}, \qquad x(z) = \ln\frac{\sqrt{1 - 2\rho z + z^2} + z - \rho}{1 - \rho}
+$$
+
+Near the money, $z/x(z) \to 1 - \rho z/2$. Shifted SABR (negative rates) replaces $F$ and $K$ by $F + s$ and $K + s$.
+
+**Market practice.**
+- $\beta$ is fixed: $\beta$ and $\rho$ both create skew, calibrating them together is ill-posed.
+- $\alpha$ is backed out from the ATM vol: it is the smallest positive root of the cubic obtained with $K = F$ (West, 2005).
+- $\rho$ and $\nu$ are fitted on the wings.
+
+The role of $\beta$ is mostly dynamic (backbone): with $\beta = 0$, the normal vol barely moves when the forward rises; with $\beta = 1$, it is the Black vol that stays fixed.
+
+**Calibration.** Least squares on Black vols, $\beta$ fixed, three starting points. On equities, the page calibrates SABR on one expiry of the stored option chain (out-of-the-money options, $|\ln K/F| \le \max(0.1, 0.5\sqrt T)$) and compares it with the SVI slice of the same expiry.
+
+**Laboratory (rates).** From typed parameters (no free source publishes swaption vols), the page shows:
+- the smile in normal and Black vol, and the effect of each parameter at equal ATM vol;
+- the backbone for $\beta = 0$, $0.5$ and $1$;
+- the density $\partial^2 C/\partial K^2$ (Breeden-Litzenberger);
+- a Monte Carlo of the true dynamics (exact lognormal $\alpha$, $F$ by Euler, absorbed at 0 if $\beta < 1$), which measures the formula's error.
+
+**Limits.** The approximation degrades far from the money and at long expiries, up to producing a negative density in the low wing: a butterfly arbitrage. The page flags it. Arbitrage-free variants (PDE SABR, Andreasen and Huge's ZABR) are not implemented.
+
+**Swaptions.** In the swaption pricer (section 21.5), the "SABR" model takes the ATM normal vol and $(\beta, \rho, \nu)$. Each strike is priced with Black at $\sigma_B(K)$; the Greeks are computed with the vol frozen at the strike.
+
 ---
 
 ## 22. Data and orchestration
@@ -1750,7 +1792,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 299 tests*
+*Folder: `tests/` — 308 tests*
 
 | Reference | Check |
 |---|---|
@@ -1797,6 +1839,8 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 26. References
 
+- Hagan, P., Kumar, D., Lesniewski, A. and Woodward, D. (2002). Managing Smile Risk. *Wilmott Magazine*.
+- West, G. (2005). Calibration of the SABR model in illiquid markets. *Applied Mathematical Finance*.
 - Brace, A., Gatarek, D. and Musiela, M. (1997). The market model of interest rate dynamics. *Mathematical Finance*.
 - Rebonato, R. (2002). *Modern Pricing of Interest-Rate Derivatives*. Princeton.
 - O'Kane, D. and Turnbull, S. (2003). *Valuation of Credit Default Swaps*. Lehman Brothers.

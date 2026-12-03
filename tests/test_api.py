@@ -505,3 +505,19 @@ def test_provenance_panels(client):
     assert typed["provenance"]["inputs"][0]["source"] == "typed"
     book = client.get("/api/portfolio").json()
     assert book.get("provenance") is None or book["provenance"]["methods"]
+
+
+def test_sabr_endpoints(client):
+    lab = client.post("/api/sabr/lab", json={"mc_paths": 10_000}).json()
+    atm = lab["strikes"].index(min(lab["strikes"], key=lambda k: abs(k - 0.03)))
+    assert lab["alpha"] > 0 and lab["normal"][atm] == pytest.approx(0.009, abs=2e-4)   # the ATM normal vol is matched
+    assert lab["provenance"]["checks"] and len(lab["effects"]["rho"]) == 3
+    assert client.post("/api/sabr/lab", json={"forward": -0.004}).status_code == 422
+    assert client.post("/api/sabr/lab", json={"forward": -0.004, "shift": 0.02, "mc_paths": 10_000}).status_code == 200
+    assert client.get("/api/sabr/equity/AAPL").status_code in (404, 422)          # the fixture's chain is too thin
+    # SABR with beta = 0 and no vol of vol is the normal model: the ATM swaption price is Bachelier's
+    bach = client.post("/api/swaptions/price", json={"currency": "USD"}).json()
+    sabr = client.post("/api/swaptions/price", json={"currency": "USD", "model": "sabr", "sabr_beta": 0, "sabr_rho": 0, "sabr_nu": 1e-9}).json()
+    assert sabr["greeks"]["price"] == pytest.approx(bach["greeks"]["price"], rel=1e-6)
+    skew = client.post("/api/swaptions/price", json={"currency": "USD", "model": "sabr", "strike": 0.03}).json()
+    assert skew["sabr"]["vol_at_strike"] > skew["sabr"]["atm_black"] and all(c["ok"] for c in skew["provenance"]["checks"])

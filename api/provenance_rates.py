@@ -183,18 +183,19 @@ def capfloor(req, out: dict) -> dict:
 
 # ----------------------------------------------------------------------------- swaptions
 
-def swaption(req, sw, curve, S: float, A: float, g, other_vol) -> dict:
+def swaption(req, sw, curve, S: float, A: float, g, other_vol, sabr=None, vol_k: float | None = None) -> dict:
     from dataclasses import replace
 
     from qplat.pricers.swaption import cash_annuity, price_swaption
 
-    twin = price_swaption(replace(sw, kind="receiver" if sw.kind == "payer" else "payer"), curve, req.vol, req.model)
+    twin = price_swaption(replace(sw, kind="receiver" if sw.kind == "payer" else "payer"), curve, vol_k if sabr else req.vol, "black" if sabr else req.model)
     level = A if req.settlement == "swap" else float(curve.discount(sw.start)) * float(cash_annuity(S, len(sw.pay), sw.frequency))
     parity_lhs = sw.phi * (g.price - twin)
     parity_rhs = req.notional * level * (S - sw.strike)
     normal = req.model == "bachelier"
     T = sw.expiry
-    sd = req.vol * math.sqrt(T)
+    vol = vol_k if sabr else req.vol
+    sd = vol * math.sqrt(T)
     ccy = req.currency
     if normal:
         d = (S - sw.strike) / sd
@@ -210,8 +211,11 @@ def swaption(req, sw, curve, S: float, A: float, g, other_vol) -> dict:
         inputs=[curve_input(ccy, sw.pay[-1]),
                 inp(raw("Strike"), pct(sw.strike, 3), "model" if req.strike is None else "contract",
                     txt("À la monnaie : le taux swap forward.", "At the money: the forward swap rate.") if req.strike is None else None),
-                inp(txt("Volatilité", "Volatility"), bp(req.vol) if normal else pct(req.vol, 1), "typed",
-                    txt("Saisie : les vols de swaptions ne sont pas diffusées gratuitement.", "Typed: swaption vols are not published for free.")),
+                inp(txt("Volatilité", "Volatility"), bp(req.vol) if normal or sabr else pct(req.vol, 1), "typed",
+                    txt("Saisie : les vols de swaptions ne sont pas diffusées gratuitement." + (" Avec SABR, c'est la vol ATM normale ; α en est déduit." if sabr else ""),
+                        "Typed: swaption vols are not published for free." + (" With SABR, it is the ATM normal vol; α is backed out from it." if sabr else ""))),
+                *([inp(raw("SABR β, ρ, ν"), raw(f"{req.sabr_beta:g} / {req.sabr_rho:g} / {req.sabr_nu:g}"), "typed",
+                       txt("α = {0} ; vol de Black au strike {1}.", "α = {0}; Black vol at the strike {1}.", num(sabr.alpha, 5), pct(vol_k, 2)))] if sabr else []),
                 inp(txt("Échéance et swap", "Expiry and swap"), raw(f"{req.expiry_months} m × {req.tenor_years} a"), "contract",
                     txt("Exercice en {0} an, swap de {1} paiements fixes.", "Exercise in {0} y, swap of {1} fixed payments.", num(T, 3), num(len(sw.pay), 0))),
                 inp(txt("Règlement", "Settlement"), raw(req.settlement), "contract")],
@@ -222,7 +226,7 @@ def swaption(req, sw, curve, S: float, A: float, g, other_vol) -> dict:
                *steps_d,
                step(txt("Option par unité d'annuité", "Option per unit of annuity"), f_opt, bp(unit, 2)),
                step(txt("Prime", "Premium"), "N·A·V_{opt}" if req.settlement == "swap" else "N·P(0,T₀)·c(S)·V_{opt}", money(g.price, ccy, 0))],
-        methods=[method(raw("Bachelier" if normal else "Black-76"), txt("Option sur le taux swap forward, multipliée par l'annuité.", "Option on the forward swap rate, multiplied by the annuity."),
+        methods=[method(raw("SABR + Black-76" if sabr else "Bachelier" if normal else "Black-76"), txt("Option sur le taux swap forward, multipliée par l'annuité.", "Option on the forward swap rate, multiplied by the annuity."),
                         txt("Une vol par option ; jambe fixe en 30/360 (EUR) ou ACT/360 (USD).", "One vol per option; fixed leg in 30/360 (EUR) or ACT/360 (USD)."),
                         txt("Exact sous la mesure de l'annuité pour le règlement en swap ; incompatible avec Black sur les caps (section 21.5).",
                             "Exact under the annuity measure for swap settlement; inconsistent with Black on caps (section 21.5)."),

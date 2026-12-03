@@ -44,6 +44,7 @@ const MertonPage = lazy(() => import("./pages/Credit").then((m) => ({ default: m
 const RatesFx = lazy(() => import("./pages/RatesFx"));
 const CapsPage = lazy(() => import("./pages/RatesFx").then((m) => ({ default: m.CapsPage })));
 const SwaptionPage = lazy(() => import("./pages/Swaptions"));
+const SabrPage = lazy(() => import("./pages/Sabr"));
 const FxPage = lazy(() => import("./pages/RatesFx").then((m) => ({ default: m.FxPage })));
 const Variance = lazy(() => import("./pages/Variance"));
 const ReplicationPage = lazy(() => import("./pages/Variance").then((m) => ({ default: m.ReplicationPage })));
@@ -126,6 +127,7 @@ createRoot(document.getElementById("root")!).render(
                     <Route index element={<Navigate to="caps" replace />} />
                     <Route path="caps" element={<CapsPage />} />
                     <Route path="swaptions" element={<SwaptionPage />} />
+                    <Route path="sabr" element={<SabrPage />} />
                     <Route path="fx" element={<FxPage />} />
                   </Route>
                   <Route path="/credit" element={<Credit />}>

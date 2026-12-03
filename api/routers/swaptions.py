@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from datetime import date
 from functools import lru_cache
@@ -13,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from api import provenance_rates as prov
 from api import services
+from qplat.models.sabr import SabrParams, alpha_from_atm, implied_black_vol, lognormal_vol
 from api.routers.caps_fx import _curve, _curves_version
 from qplat.core.calendars import spot_date
 from qplat.pricers.swaption import (
@@ -31,8 +33,11 @@ class SwaptionRequest(BaseModel):
     kind: Literal["payer", "receiver"] = "payer"
     settlement: Literal["swap", "cash"] = "swap"
     strike: Optional[float] = Field(None, ge=-0.05, le=0.5, description="None : ATM (taux swap forward)")
-    model: Literal["black", "bachelier"] = "bachelier"
-    vol: float = Field(0.009, gt=0, le=3)
+    model: Literal["black", "bachelier", "sabr"] = "bachelier"
+    vol: float = Field(0.009, gt=0, le=3, description="Black or normal vol; with SABR, the ATM normal vol")
+    sabr_beta: float = Field(0.5, ge=0, le=1)
+    sabr_rho: float = Field(-0.3, gt=-0.999, lt=0.999)
+    sabr_nu: float = Field(0.4, ge=0, le=3)
     notional: float = Field(10_000_000, gt=0)
     market_price: Optional[float] = Field(None, gt=0)
 
@@ -56,28 +61,44 @@ def _price(req: SwaptionRequest) -> dict:
                         settlement=req.settlement, notional=req.notional)
     S, A = swap_rate(sw, curve), annuity(sw, curve)
     sw = replace(sw, strike=S if req.strike is None else req.strike)
+    sabr = None
+    if req.model == "sabr":
+        # alpha from the ATM normal vol; each strike is then priced with Black at the SABR vol of that strike
+        if S <= 0:
+            raise HTTPException(422, "le SABR sans shift demande un taux swap positif : utiliser Bachelier")
+        try:
+            atm_black = implied_black_vol(S, S, sw.expiry, req.vol * math.sqrt(sw.expiry) / math.sqrt(2 * math.pi))
+            sabr = SabrParams(alpha_from_atm(atm_black, S, sw.expiry, req.sabr_beta, req.sabr_rho, req.sabr_nu),
+                              req.sabr_beta, req.sabr_rho, req.sabr_nu)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    model = "black" if sabr else req.model
+
+    def vol_at(k: float) -> float:
+        return float(lognormal_vol(S, max(k, 1e-6), sw.expiry, sabr)) if sabr else req.vol
+
     try:
-        g = swaption_greeks(sw, curve, req.vol, req.model)
-        swap = price_swaption(replace(sw, settlement="swap"), curve, req.vol, req.model)
-        cash = price_swaption(replace(sw, settlement="cash"), curve, req.vol, req.model)
-        tsr = cash_price_tsr(sw, curve, req.vol, req.model)
+        g = swaption_greeks(sw, curve, vol_at(sw.strike), model)
+        swap = price_swaption(replace(sw, settlement="swap"), curve, vol_at(sw.strike), model)
+        cash = price_swaption(replace(sw, settlement="cash"), curve, vol_at(sw.strike), model)
+        tsr = cash_price_tsr(sw, curve, vol_at(sw.strike), model)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    other = "bachelier" if req.model == "black" else "black"
+    other = "bachelier" if model == "black" else "black"
     unit = replace(sw, settlement="swap", notional=1.0)
 
     strikes = np.round(np.linspace(S - 0.025, S + 0.025, 41), 6)
-    if req.model == "black":
+    if model == "black":
         strikes = strikes[strikes > 5e-4]
     profile, smile = {"strike": strikes.tolist(), "payer": [], "receiver": []}, []
     atm_normal = _or_none(lambda: implied_vol(replace(unit, strike=S), curve, price_swaption(
-        replace(unit, strike=S), curve, req.vol, req.model), "bachelier"))
+        replace(unit, strike=S), curve, vol_at(S), model), "bachelier"))
     for k in strikes:
         for kind in ("payer", "receiver"):
-            profile[kind].append(price_swaption(replace(sw, strike=float(k), kind=kind), curve, req.vol, req.model))
+            profile[kind].append(price_swaption(replace(sw, strike=float(k), kind=kind), curve, vol_at(float(k)), model))
         # out-of-the-money side: the implied vol is better conditioned
         x = replace(unit, strike=float(k), kind="payer" if k >= S else "receiver")
-        p = price_swaption(x, curve, req.vol, req.model)
+        p = price_swaption(x, curve, vol_at(float(k)), model)
         smile.append({"strike": float(k),
                       "black": _or_none(lambda: implied_vol(x, curve, p, "black")) if S > 0 and k > 0 else None,
                       "normal": _or_none(lambda: implied_vol(x, curve, p, "bachelier"))})
@@ -86,10 +107,11 @@ def _price(req: SwaptionRequest) -> dict:
         "annuity": A, "cash_annuity": float(curve.discount(sw.start)) * float(cash_annuity(S, len(sw.pay), sw.frequency)),
         "greeks": g.__dict__, "price_bp": g.price / req.notional * 1e4, "settlement": {"swap": swap, "cash_market": cash, "cash_tsr": tsr},
         "other_vol": _or_none(lambda: implied_vol(unit, curve, swap / req.notional, other)), "rule_normal": req.vol * S if req.model == "black" else None,
+        "sabr": None if not sabr else {"alpha": sabr.alpha, "atm_black": float(lognormal_vol(S, S, sw.expiry, sabr)), "vol_at_strike": vol_at(sw.strike)},
         "atm_normal": atm_normal,
-        "implied_vol": None if req.market_price is None else _or_none(lambda: implied_vol(sw, curve, req.market_price, req.model)),
+        "implied_vol": None if req.market_price is None or sabr else _or_none(lambda: implied_vol(sw, curve, req.market_price, req.model)),
         "forward_swap_value": req.notional * A * sw.phi * (S - sw.strike), "profile": profile, "smile": smile,
-        "provenance": prov.swaption(req, sw, curve, S, A, g, _or_none(lambda: implied_vol(unit, curve, swap / req.notional, other))),
+        "provenance": prov.swaption(req, sw, curve, S, A, g, _or_none(lambda: implied_vol(unit, curve, swap / req.notional, other)), sabr, vol_at(sw.strike)),
     }
 
 

@@ -26,12 +26,15 @@ export default function SwaptionPage() {
   const debounced = useDebounced(req);
   const { data, error, isFetching } = useQuery({ queryKey: ["swaption", debounced], queryFn: () => swaptionApi.price(debounced), placeholderData: keepPreviousData, retry: false });
   const ccy = req.currency;
-  const normal = req.model === "bachelier";
+  const normal = req.model !== "black";
+  const sabr = req.model === "sabr";
   const g = data?.greeks;
   const vol = (x: number | null | undefined, isNormal: boolean) => (x == null ? "—" : isNormal ? nbp(x) : pct(x, 1));
   const switchModel = (model: SwaptionRequest["model"]) => {
     const f = Math.max(data?.swap_rate ?? 0.03, 0.005);       // comparable vol: normal ~ lognormal x forward
-    set({ model, vol: model === req.model ? req.vol : model === "bachelier" ? Math.max(5e-4, req.vol * f) : Math.min(2, req.vol / f) });
+    const wasNormal = req.model !== "black", isNormal = model !== "black";   // SABR takes the ATM normal vol
+    set({ model, vol: wasNormal === isNormal ? req.vol : isNormal ? Math.max(5e-4, req.vol * f) : Math.min(2, req.vol / f),
+      sabr_beta: req.sabr_beta ?? 0.5, sabr_rho: req.sabr_rho ?? -0.3, sabr_nu: req.sabr_nu ?? 0.4 });
   };
 
   const profileOption = useCallback((p: ChartPalette) => ({
@@ -80,12 +83,19 @@ export default function SwaptionPage() {
             {req.strike !== null && <NumberField label="Strike" value={req.strike} suffix="%" scale={100} min={-0.05} max={0.5} digits={3} step={0.25} onChange={(strike) => set({ strike })} />}
             <Segmented label={tr("Règlement", "Settlement")} value={req.settlement} onChange={(settlement) => set({ settlement })} options={[{ value: "swap", label: "Swap" }, { value: "cash", label: "Cash" }]} />
             <div className="form-sep" />
-            <Segmented label={tr("Modèle", "Model")} value={req.model} onChange={switchModel} options={[{ value: "bachelier", label: "Bachelier" }, { value: "black", label: "Black-76" }]} />
+            <Segmented label={tr("Modèle", "Model")} value={req.model} onChange={switchModel} options={[{ value: "bachelier", label: "Bachelier" }, { value: "black", label: "Black-76" }, { value: "sabr", label: "SABR" }]} />
             {normal
-              ? <NumberField label={tr("Vol normale", "Normal vol")} value={req.vol} suffix="bp" scale={1e4} min={0.0001} max={0.1} digits={1} onChange={(v) => set({ vol: v })} />
+              ? <NumberField label={sabr ? tr("Vol ATM normale", "ATM normal vol") : tr("Vol normale", "Normal vol")} value={req.vol} suffix="bp" scale={1e4} min={0.0001} max={0.1} digits={1} onChange={(v) => set({ vol: v })} />
               : <NumberField label={tr("Vol log-normale", "Lognormal vol")} value={req.vol} suffix="%" scale={100} min={0.01} max={3} digits={1} onChange={(v) => set({ vol: v })} />}
+            {sabr && (
+              <div className="form-row">
+                <NumberField label="β" value={req.sabr_beta ?? 0.5} min={0} max={1} step={0.25} digits={2} onChange={(v) => set({ sabr_beta: v })} />
+                <NumberField label="ρ" value={req.sabr_rho ?? -0.3} min={-0.99} max={0.99} step={0.1} digits={2} onChange={(v) => set({ sabr_rho: v })} />
+                <NumberField label="ν" value={req.sabr_nu ?? 0.4} min={0} max={3} step={0.1} digits={2} onChange={(v) => set({ sabr_nu: v })} />
+              </div>
+            )}
             <NumberField label={tr("Nominal", "Notional")} value={req.notional} suffix={ccy === "EUR" ? "€" : "$"} min={1} digits={0} onChange={(notional) => set({ notional })} />
-            <NumberField label={tr("Prix de marché (optionnel)", "Market price (optional)")} value={req.market_price ?? 0} suffix={ccy === "EUR" ? "€" : "$"} min={0} digits={0} hint={tr("Pour retrouver la vol implicite", "To back out the implied vol")} onChange={(v) => set({ market_price: v > 0 ? v : null })} />
+            {!sabr && <NumberField label={tr("Prix de marché (optionnel)", "Market price (optional)")} value={req.market_price ?? 0} suffix={ccy === "EUR" ? "€" : "$"} min={0} digits={0} hint={tr("Pour retrouver la vol implicite", "To back out the implied vol")} onChange={(v) => set({ market_price: v > 0 ? v : null })} />}
           </div>
         </Card>
       </div>
@@ -106,13 +116,15 @@ export default function SwaptionPage() {
           <Stat label={tr("Prime", "Premium")} value={money(g?.price, ccy)} foot={data ? tr(`${num(data.price_bp, 1)} bp du nominal`, `${num(data.price_bp, 1)} bp of notional`) : undefined} busy={isFetching} />
           <Stat label={tr("Taux swap forward", "Forward swap rate")} value={pct(data?.swap_rate, 3)} foot={data ? `Strike ${pct(data.strike, 3)}` : undefined} busy={isFetching} />
           <Stat label={tr("Exercice", "Exercise")} value={data ? day(data.expiry) : "—"} foot={data ? tr(`Swap à partir du ${day(data.start)}`, `Swap starts ${day(data.start)}`) : undefined} busy={isFetching} />
+          {sabr ? <Stat label={tr("Vol SABR au strike", "SABR vol at the strike")} value={data?.sabr ? pct(data.sabr.vol_at_strike, 2) : "—"}
+            foot={data?.sabr ? tr(`Black ; ATM ${pct(data.sabr.atm_black, 2)}, α = ${num(data.sabr.alpha, 4)}`, `Black; ATM ${pct(data.sabr.atm_black, 2)}, α = ${num(data.sabr.alpha, 4)}`) : undefined} busy={isFetching} /> :
           <Stat label={normal ? tr("Vol Black équivalente", "Equivalent Black vol") : tr("Vol normale équivalente", "Equivalent normal vol")} value={vol(data?.other_vol, !normal)}
             foot={data?.implied_vol != null ? tr(`Vol implicite du prix : ${vol(data.implied_vol, normal)}`, `Vol implied by the price: ${vol(data.implied_vol, normal)}`)
-              : req.market_price && data ? tr("Aucune vol ne redonne ce prix", "No vol reprices this price") : data?.rule_normal != null ? tr(`Règle σ × F : ${nbp(data.rule_normal)}`, `Rule σ × F: ${nbp(data.rule_normal)}`) : tr("À ce strike", "At this strike")} busy={isFetching} />
+              : req.market_price && data ? tr("Aucune vol ne redonne ce prix", "No vol reprices this price") : data?.rule_normal != null ? tr(`Règle σ × F : ${nbp(data.rule_normal)}`, `Rule σ × F: ${nbp(data.rule_normal)}`) : tr("À ce strike", "At this strike")} busy={isFetching} />}
         </div>
         <div className="grid cols-4">
           <Stat label="DV01 (+1 bp)" value={signedMoney(g?.dv01, ccy)} foot={g ? `Gamma 1 bp : ${num(g.gamma_1bp, 1)}` : undefined} busy={isFetching} />
-          <Stat label="Vega" value={signedMoney(g?.vega, ccy)} foot={normal ? tr("Pour 1 bp de vol normale", "Per 1 bp of normal vol") : tr("Pour 1 % de vol Black", "Per 1% of Black vol")} busy={isFetching} />
+          <Stat label="Vega" value={signedMoney(g?.vega, ccy)} foot={req.model === "bachelier" ? tr("Pour 1 bp de vol normale", "Per 1 bp of normal vol") : tr("Pour 1 % de vol Black", "Per 1% of Black vol")} busy={isFetching} />
           <Stat label={tr("Theta 1 jour", "1-day theta")} value={signedMoney(g?.theta, ccy)} foot={tr("Courbe et vol inchangées", "Curve and vol unchanged")} busy={isFetching} />
           <Stat label="Delta" value={num(g?.hedge_ratio, 3)} foot={tr("Nominal de swap forward par unité", "Forward swap notional per unit")} busy={isFetching} />
         </div>

@@ -943,6 +943,7 @@ Chaque position est valorisée avec le pricer adapté :
 | Option de change | Garman-Kohlhagen à la vol du smile de la position (ATM, RR et BF saisis) au strike ; sous-jacent EUR/USD ; quantité = nominal en EUR |
 | Calendriers et FRA | dates de Pâques publiées, fériés NYSE et Fed 2026 et TARGET 2025, 252 séances NYSE en 2024, reports et fin de mois, dates d'un swap EUR 5 ans, paiements d'obligation, forward et réplication du FRA, FRA consécutifs chaînés |
 | Swaptions | exemple de Hull (2,07), parité, règlement cash contre Monte Carlo, vols implicites aller-retour, grecques ; modèle de marché Libor : obligations et options sur forwards repricées, taux swap martingale, accord avec Rebonato |
+| SABR | Black-Scholes (β = 1, ν = 0) et modèle normal (β = 0, ν = 0) retrouvés, cubique ATM, sens des paramètres et backbone, SABR décalé, calibration aller-retour, densité d'intégrale 1 et densité négative détectée, formule de Hagan contre Monte Carlo à 0,4 point de vol, swaption SABR = Bachelier quand ν → 0 |
 | CDS | bootstrap de la courbe de spreads de la position, puis jambes ISDA (section 20) ; quantité = nominal, positive pour un acheteur de protection |
 | Unwind et base CDS-obligation | exemple 400 → 300 bp, RPV01 recalculé à la main, décomposition additive, espérance de la position opposée = valeur d'unwind, z-spread et asset swap aller-retour, base PECS nulle au prix CDS, espérance du montage = décote |
 
@@ -1670,6 +1671,47 @@ $$
 
 **Limites.** Vols saisies, une vol par option (pas de smile), courbe d'État au lieu des courbes OIS et swap.
 
+### 21.6 Smile SABR
+
+*Fichiers : `qplat/models/sabr.py`, `api/routers/sabr.py`*
+
+Le forward suit une volatilité locale en puissance de $F$, multipliée par une volatilité stochastique :
+
+$$
+dF_t = \alpha_t F_t^{\beta}\, dW_t, \qquad d\alpha_t = \nu\, \alpha_t\, dZ_t, \qquad d\langle W, Z\rangle_t = \rho\, dt
+$$
+
+**Formule de Hagan** (Hagan, Kumar, Lesniewski et Woodward, 2002) pour la vol de Black d'une option de strike $K$ et d'échéance $T$ :
+
+$$
+\sigma_B(K) = \frac{\alpha}{(FK)^{\frac{1-\beta}{2}}\Big[1 + \frac{(1-\beta)^2}{24}\ln^2\frac{F}{K} + \frac{(1-\beta)^4}{1920}\ln^4\frac{F}{K}\Big]}\cdot\frac{z}{x(z)}\cdot\Big[1 + \Big(\frac{(1-\beta)^2\alpha^2}{24(FK)^{1-\beta}} + \frac{\rho\beta\nu\alpha}{4(FK)^{\frac{1-\beta}{2}}} + \frac{2-3\rho^2}{24}\nu^2\Big)T\Big]
+$$
+
+$$
+z = \frac{\nu}{\alpha}(FK)^{\frac{1-\beta}{2}}\ln\frac{F}{K}, \qquad x(z) = \ln\frac{\sqrt{1 - 2\rho z + z^2} + z - \rho}{1 - \rho}
+$$
+
+Près de la monnaie, $z/x(z) \to 1 - \rho z/2$. Le SABR décalé (taux négatifs) remplace $F$ et $K$ par $F + s$ et $K + s$.
+
+**Pratique de marché.**
+- On fixe $\beta$ : $\beta$ et $\rho$ créent tous deux du skew, les calibrer ensemble est mal posé.
+- On déduit $\alpha$ de la vol ATM : c'est la plus petite racine positive de la cubique obtenue en posant $K = F$ (West, 2005).
+- On cale $\rho$ et $\nu$ sur les ailes.
+
+Le rôle de $\beta$ est surtout dynamique (*backbone*) : avec $\beta = 0$, la vol normale bouge peu quand le forward monte ; avec $\beta = 1$, c'est la vol de Black qui reste fixe.
+
+**Calibration.** Moindres carrés sur les vols de Black, $\beta$ fixé, trois points de départ. Sur les actions, la page calibre le SABR sur une échéance de la chaîne d'options stockée (options hors de la monnaie, $|\ln K/F| \le \max(0{,}1\,;\,0{,}5\sqrt T)$) et le compare à la tranche SVI de la même échéance.
+
+**Laboratoire (taux).** À partir de paramètres saisis (aucune source gratuite ne publie de vols de swaptions), la page montre :
+- le smile en vol normale et de Black, et l'effet de chaque paramètre à vol ATM égale ;
+- le *backbone* pour $\beta = 0$, $0{,}5$ et $1$ ;
+- la densité $\partial^2 C/\partial K^2$ (Breeden-Litzenberger) ;
+- un Monte Carlo de la vraie dynamique ($\alpha$ log-normal exact, $F$ par Euler, absorbé en 0 si $\beta < 1$), qui mesure l'erreur de la formule.
+
+**Limites.** L'approximation se dégrade loin de la monnaie et aux longues échéances, jusqu'à produire une densité négative dans l'aile basse : un arbitrage papillon. La page le signale. Les variantes sans arbitrage (SABR par équation différentielle, ZABR d'Andreasen et Huge) ne sont pas implémentées.
+
+**Swaptions.** Dans le pricer de swaptions (section 21.5), le modèle « SABR » prend la vol ATM normale et $(\beta, \rho, \nu)$. Chaque strike est valorisé par Black à $\sigma_B(K)$ ; les grecques sont calculées à vol figée au strike.
+
 ---
 
 ## 22. Données et orchestration
@@ -1750,7 +1792,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 299 tests*
+*Dossier : `tests/` — 308 tests*
 
 | Référence | Vérification |
 |---|---|
@@ -1797,6 +1839,8 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 26. Références
 
+- Hagan, P., Kumar, D., Lesniewski, A. et Woodward, D. (2002). Managing Smile Risk. *Wilmott Magazine*.
+- West, G. (2005). Calibration of the SABR model in illiquid markets. *Applied Mathematical Finance*.
 - Brace, A., Gatarek, D. et Musiela, M. (1997). The market model of interest rate dynamics. *Mathematical Finance*.
 - Rebonato, R. (2002). *Modern Pricing of Interest-Rate Derivatives*. Princeton.
 - O'Kane, D. et Turnbull, S. (2003). *Valuation of Credit Default Swaps*. Lehman Brothers.

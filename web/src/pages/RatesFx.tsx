@@ -13,6 +13,7 @@ import { ProvenancePanel } from "../components/ProvenancePanel";
 export const RATES_FX_PAGES = [
   { path: "caps", label: ["Caps & floors", "Caps & floors"] },
   { path: "swaptions", label: ["Swaptions", "Swaptions"] },
+  { path: "sabr", label: ["Smile SABR", "SABR smile"] },
   { path: "fx", label: ["Options de change EUR/USD", "EUR/USD FX options"] },
 ] as const;
 
