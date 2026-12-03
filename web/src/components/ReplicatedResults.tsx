@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { tr } from "../lib/i18n";
+import { TEST_COUNT } from "../lib/tour";
 import { Card } from "./ui";
 
 /** "Working paper": the published results Argus reproduces, as the paper's own table. Every figure here is
@@ -52,8 +53,8 @@ export function ReplicatedResults() {
         </table>
       </div>
       <p className="caption-note">
-        {tr("Chaque valeur est vérifiée par la suite de 388 tests automatisés ; les formules sont dans la ",
-          "Every value is checked by the suite of 364 automated tests; the formulas are in the ")}
+        {tr(`Chaque valeur est vérifiée par la suite de ${TEST_COUNT} tests automatisés ; les formules sont dans la `,
+          `Every value is checked by the suite of ${TEST_COUNT} automated tests; the formulas are in the `)}
         <Link to="/documentation">{tr("documentation méthodologique", "methodology document")}</Link>.
       </p>
     </Card>

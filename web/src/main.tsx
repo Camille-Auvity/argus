@@ -10,6 +10,7 @@ import { ThemeProvider } from "./lib/theme";
 import { LangKeyed, LangProvider } from "./lib/i18n";
 import "./styles/app.css";
 import "./styles/designs.css";
+import "./styles/welcome.css";
 
 const Overview = lazy(() => import("./pages/Overview"));
 const Options = lazy(() => import("./pages/Options"));

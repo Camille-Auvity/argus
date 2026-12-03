@@ -2,6 +2,7 @@ import { Check, LineChart, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { startEngine, STATIC_MODE, subscribeEngine, type EngineState } from "../engine/bridge";
 import { tr } from "../lib/i18n";
+import { AUTHOR, TEST_COUNT, TOUR } from "../lib/tour";
 
 const STEPS: [string, string][] = [
   ["Chargement de Python (WebAssembly)", "Loading Python (WebAssembly)"],
@@ -25,43 +26,79 @@ export function EngineGate({ children }: { children: ReactNode }) {
   if (!STATIC_MODE || state?.status === "ready") return <>{children}</>;
 
   const done = state?.status === "loading" ? state.progress.done : 0;
-  return (
-    <div className="boot">
-      <div className="boot-card card">
-        <div className="brand" style={{ padding: 0, marginBottom: 18 }}>
-          <div className="brand-mark"><LineChart size={17} /></div>
-          <div>
-            <div className="brand-name">ARGUS</div>
-            <div className="brand-sub">{tr("Plateforme quant de pricing et de risque", "Quant pricing and risk platform")}</div>
-          </div>
-        </div>
-        {state?.status === "error" ? (
+  if (state?.status === "error") {
+    return (
+      <div className="boot">
+        <div className="boot-card card">
+          <Brand />
           <div className="error-box" role="alert">
             <TriangleAlert size={14} style={{ verticalAlign: -2, marginRight: 6 }} />
             {tr("Le moteur n'a pas pu démarrer :", "The engine could not start:")} {state.message}
             <div style={{ marginTop: 10 }}><button className="btn" onClick={() => window.location.reload()}>{tr("Réessayer", "Retry")}</button></div>
           </div>
-        ) : (
-          <>
-            <p className="secondary" style={{ marginTop: 0 }}>
-              {tr("Le moteur de calcul (Python, numpy, scipy) démarre directement dans votre navigateur : aucun serveur, tous les prix sont calculés sur votre machine.",
-                "The computing engine (Python, numpy, scipy) starts right in your browser: no server, every price is computed on your machine.")}
-            </p>
-            <div className="boot-bar" aria-hidden><span style={{ width: `${(done / STEPS.length) * 100}%` }} /></div>
-            <ol className="boot-steps">
-              {STEPS.map((s, i) => (
-                <li key={s[1]} className={i < done ? "done" : i === done ? "active" : ""}>
-                  {i < done ? <Check size={14} /> : i === done ? <Loader2 size={14} className="spin" /> : <span className="dot" />}
-                  {tr(s[0], s[1])}
-                </li>
-              ))}
-            </ol>
-            <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>
-              {tr("Première visite : environ 25 Mo à télécharger (10 à 30 s). Les visites suivantes utilisent le cache du navigateur.",
-                "First visit: about 25 MB to download (10 to 30 s). Later visits use the browser cache.")}
-            </p>
-          </>
-        )}
+        </div>
+      </div>
+    );
+  }
+  // While Python boots (10 to 30 s on a first visit), the screen says what Argus is and who built it.
+  return (
+    <div className="boot">
+      <div className="boot-card boot-wide card">
+        <div className="boot-pitch">
+          <Brand />
+          <h1>{tr("Pricing, risque et recherche quantitative, chaque chiffre vérifié contre une référence publiée.",
+            "Pricing, risk and quantitative research, every number checked against a published reference.")}</h1>
+          <p>
+            {tr("Conçu et développé par ", "Designed and built by ")}<strong>{AUTHOR.name}</strong>
+            {tr(", étudiant à l'EDHEC Business School. ", ", student at EDHEC Business School. ")}
+            <a href={AUTHOR.github} target="_blank" rel="noreferrer">GitHub ↗</a>
+            {AUTHOR.linkedin && <>{" · "}<a href={AUTHOR.linkedin} target="_blank" rel="noreferrer">LinkedIn ↗</a></>}
+          </p>
+          <ul className="boot-proofs">
+            <li><b className="num">{TEST_COUNT}</b><span>{tr("tests automatisés contre Hull, Haug, des formules fermées et les tableaux d'articles",
+              "automated tests against Hull, Haug, closed-form formulas and tables from papers")}</span></li>
+            <li><b className="num">{tr("4,9 %", "4.9%")}</b><span>{tr("d'alpha annuel : le Tableau I de Moreira et Muir (2017), reproduit sur les données de Fama et French",
+              "annual alpha: Table I of Moreira and Muir (2017), reproduced on the Fama-French data")}</span></li>
+            <li><b className="num">1 h</b><span>{tr("entre deux rafraîchissements des marchés en semaine ; tous les calculs se font dans ce navigateur",
+              "between two market refreshes on weekdays; every calculation runs in this browser")}</span></li>
+          </ul>
+          <p className="muted" style={{ fontSize: 13, marginBottom: 0 }}>
+            {tr("Sur la page d'accueil, un parcours guidé de quatre pages : ", "On the home page, a guided tour of four pages: ")}
+            {TOUR.map((s) => tr(s.short[0], s.short[1])).join(", ")}.
+          </p>
+        </div>
+        <div className="boot-engine">
+          <h2>{tr("Démarrage du moteur", "Starting the engine")}</h2>
+          <p className="secondary" style={{ marginTop: 0, fontSize: 13 }}>
+            {tr("Python, numpy et scipy démarrent dans votre navigateur : aucun serveur, tous les prix sont calculés sur votre machine.",
+              "Python, numpy and scipy start in your browser: no server, every price is computed on your machine.")}
+          </p>
+          <div className="boot-bar" aria-hidden><span style={{ width: `${(done / STEPS.length) * 100}%` }} /></div>
+          <ol className="boot-steps">
+            {STEPS.map((s, i) => (
+              <li key={s[1]} className={i < done ? "done" : i === done ? "active" : ""}>
+                {i < done ? <Check size={14} /> : i === done ? <Loader2 size={14} className="spin" /> : <span className="dot" />}
+                {tr(s[0], s[1])}
+              </li>
+            ))}
+          </ol>
+          <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>
+            {tr("Première visite : environ 25 Mo à télécharger (10 à 30 s). Les visites suivantes utilisent le cache du navigateur.",
+              "First visit: about 25 MB to download (10 to 30 s). Later visits use the browser cache.")}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Brand() {
+  return (
+    <div className="brand" style={{ padding: 0, marginBottom: 18 }}>
+      <div className="brand-mark"><LineChart size={17} /></div>
+      <div>
+        <div className="brand-name">ARGUS</div>
+        <div className="brand-sub">{tr("Plateforme quant de pricing et de risque", "Quant pricing and risk platform")}</div>
       </div>
     </div>
   );

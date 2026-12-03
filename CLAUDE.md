@@ -43,7 +43,7 @@ Chaque bloc livré suit le même schéma ; les commits récents en sont l'exempl
 4. **Interface** : onglet ou page dans `web/src/pages/`. Textes en paires `tr("français", "English")` (`web/src/lib/i18n.tsx`).
 5. **Anglais côté API** : les routeurs écrivent en français ; ajouter la traduction de chaque nouvelle chaîne dans `api/i18n.py` (`EXACT` ou `TEMPLATES`).
 6. **Documentation** : nouvelle section numérotée dans `docs/METHODOLOGIE.md` **et** sa traduction dans `docs/METHODOLOGY.md`, avec les formules et la référence (cours ou papier).
-7. **README** et page de présentation (`web/src/pages/About.tsx`) à jour, nombre de tests compris.
+7. **README** et page de présentation (`web/src/pages/About.tsx`) à jour, nombre de tests compris (le front le lit dans `TEST_COUNT`, `web/src/lib/tour.ts`).
 
 ## Contraintes à ne pas casser
 

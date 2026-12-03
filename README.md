@@ -1,6 +1,31 @@
-# qplat — Plateforme quant de pricing
+# Argus — pricing, risque et recherche quantitative
 
-Plateforme locale en Python, couvrant les marchés US et européens. Elle price des options vanille et américaines, des obligations, des futures, des options à barrière, des digitales, des asiatiques, des cliquets et des autocalls. Elle affiche prix, grecques, smile de volatilité et courbe de taux dans une application web (FastAPI + React), et y ajoute un sentiment de marché calculé par Claude à partir des news.
+**[Ouvrir la version en ligne](https://camille-auvity.github.io/argus/)** · **[Parcours guidé en quatre pages](https://camille-auvity.github.io/argus/?tour)** · [Méthodologie](docs/METHODOLOGIE.md) · [Methodology (English)](docs/METHODOLOGY.md)
+
+Conçu et développé par **Camille Auvity**, étudiant à l'EDHEC Business School ([GitHub](https://github.com/Camille-Auvity)).
+
+Argus price des dérivés actions, de taux, de change et de crédit, mesure le risque d'un portefeuille et reproduit des résultats de recherche publiés, sur des données de marché réelles (US et Europe) rafraîchies toutes les heures en semaine. Le moteur est en Python (numpy, scipy) ; la version en ligne n'a pas de serveur : tout le moteur tourne dans le navigateur grâce à Pyodide. Chaque modèle est documenté avec ses formules et testé contre une référence publiée : **388 tests**.
+
+## Résultats publiés reproduits
+
+| Résultat | Référence | Valeur obtenue | Méthodologie |
+|---|---|---|---|
+| Portefeuille à volatilité pilotée, facteur marché 1926-2015 | Moreira et Muir (2017), Tableau I | α = 4,9 % par an · β = 0,60 · appraisal ratio 0,33 | §18.3 |
+| VIX recalculé depuis la chaîne d'options SPY | CBOE, livre blanc du VIX | écart médian ≈ 0,4 point avec ^VIX | §12.3 |
+| Strike de variance par réplication du smile Heston | Heston (1993) ; Carr et Madan (1998) | égal à la variance espérée Heston à 10⁻⁴ près | §12.2 |
+| Erreur de couverture delta discrète | Derman et Kamal (1999) | écart-type ≈ √(π/4) · vega · σ / √N, en 1/√N | §19.2 |
+| Moyennes composées €STR et SOFR recalculées depuis les fixings | BCE et Fed de New York, valeurs publiées | écart ≤ 5·10⁻⁸ (arrondi de publication) | §21.10 |
+
+Et parmi les valeurs de référence vérifiées par les tests : l'exemple de Hull pour Black-Scholes (4,76 / 0,81), les 24 barrières de la table de Haug à 10⁻⁴, le put américain de Longstaff et Schwartz (2001) à 4,48, les cinq FRA de la table 22.1 de Henrard date par date. La liste complète est dans la section [Validation](#validation-tests) et au §24 de la méthodologie.
+
+## Ce que couvre la plateforme
+
+- **Pricing** : options vanille et américaines (Black-Scholes, arbre binomial, Monte Carlo, Longstaff-Schwartz), barrières, digitales, asiatiques, cliquets, autocalls Phoenix, avec les grecques partout.
+- **Volatilité** : smile implicite sur les chaînes d'options, surfaces SVI sans arbitrage, volatilité locale de Dupire, Heston calibré, swaps de variance et VIX recalculé.
+- **Taux et change** : courbes zéro-coupon USD et EUR, conventions de marché, FRA, caps, floors et swaptions (Black, Bachelier, SABR, ZABR), CMS, Hull-White (swaptions bermudéennes, obligations callables, OAS), €STR et SOFR, options de change Vanna-Volga.
+- **Crédit** : CDS (pricing, unwind, base avec les obligations) et modèle de Merton.
+- **Portefeuille** : un livre de tous ces produits, VaR et expected shortfall, stress tests en revalorisation complète, P&L explain ; allocation moyenne-variance avec estimateurs robustes.
+- **Recherche et théorie** : portefeuilles volatility-managed sur les facteurs Fama-French depuis 1926, laboratoires de réplication, couverture, calcul stochastique, Girsanov, P et Q.
 
 ## Démarrage
 

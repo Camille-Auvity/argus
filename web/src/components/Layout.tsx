@@ -10,6 +10,7 @@ import { ccySymbol, num, relativeTime } from "../lib/format";
 import { useStatus, useTicker, useTickers } from "../lib/hooks";
 import { DESIGNS, useTheme, type Design } from "../lib/theme";
 import { LANGS, tr, useLang } from "../lib/i18n";
+import { TourBar } from "./Tour";
 
 /** [français, English] pair → text of the current language */
 const pick = (p: readonly [string, string]) => tr(p[0], p[1]);
@@ -61,7 +62,7 @@ export function Layout({ children }: { children: ReactNode }) {
     <div className="shell">
       <Sidebar />
       <TopBar />
-      <main className="main" data-group={routeGroup(pathname)}>{children}</main>
+      <main className="main" data-group={routeGroup(pathname)}><TourBar />{children}</main>
       <DesignMenu />
     </div>
   );

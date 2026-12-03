@@ -12,6 +12,7 @@ import { TransitMap } from "../components/TransitMap";
 import { FaceValue } from "../components/FaceValue";
 import { ReplicatedResults } from "../components/ReplicatedResults";
 import { locale, tr } from "../lib/i18n";
+import { IntroBand } from "../components/Tour";
 
 export default function Overview() {
   const { data: tickers, error, isLoading } = useTickers();
@@ -27,6 +28,7 @@ export default function Overview() {
           <div className="page-sub" style={{ textTransform: "capitalize" }}>{today}</div>
         </div>
       </div>
+      <IntroBand />
       <ErrorBox error={error} />
       {design === "metro" && <TransitMap />}
       {design === "billets" && <FaceValue snapshot={snapshot} />}

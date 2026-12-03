@@ -2,6 +2,8 @@ import { Link } from "react-router-dom";
 import { ReplicatedResults } from "../components/ReplicatedResults";
 import { STATIC_MODE } from "../engine/bridge";
 import { tr } from "../lib/i18n";
+import { TEST_COUNT } from "../lib/tour";
+import { AuthorLine, useStartTour } from "../components/Tour";
 
 /** About Argus: what it is, what it covers, how it runs, why the numbers can be trusted. Facts only. */
 
@@ -64,11 +66,14 @@ const SOURCES: { name: Pair; what: Pair }[] = [
   { name: ["Trésor américain et BCE", "US Treasury and ECB"],
     what: ["courbes de taux USD et EUR, taux 3 mois depuis 1990 (USD) et 2004 (EUR) ; repli sur la FRED pour l'USD",
       "USD and EUR rate curves, 3-month rates since 1990 (USD) and 2004 (EUR); FRED as a fallback for USD"] },
+  { name: ["BCE et Fed de New York", "ECB and New York Fed"],
+    what: ["fixings quotidiens de l'€STR et du SOFR, moyennes composées et index publiés", "daily €STR and SOFR fixings, published compounded averages and indices"] },
   { name: ["Robert Shiller", "Robert Shiller"],
     what: ["S&P mensuel depuis 1871 : prix, dividendes, bénéfices", "monthly S&P since 1871: prices, dividends, earnings"] },
 ];
 
 export default function About() {
+  const startTour = useStartTour();
   return (
     <div className="about">
       <div className="page-head">
@@ -86,6 +91,10 @@ export default function About() {
         <p className="secondary">
           {tr("Argus Panoptes, le géant aux cent yeux de la mythologie grecque, surveillait tout sans jamais dormir : la plateforme garde un œil sur chaque sous-jacent.",
             "Argus Panoptes, the hundred-eyed giant of Greek myth, watched everything and never slept: the platform keeps an eye on every underlying.")}
+        </p>
+        <AuthorLine />
+        <p className="about-tour">
+          <button className="btn" onClick={() => startTour(0)}>{tr("Faire le parcours guidé, en quatre pages", "Take the guided tour, in four pages")}</button>
         </p>
       </section>
 
@@ -109,8 +118,8 @@ export default function About() {
       <section className="about-section">
         <h2>{tr("Pourquoi faire confiance aux chiffres", "Why the numbers can be trusted")}</h2>
         <p className="about-prose">
-          {tr("388 tests automatisés comparent la plateforme à des valeurs publiées : prix de référence, tableaux d'articles, formules fermées. La méthodologie complète, avec toutes les formules, tient en 26 sections.",
-            "388 automated tests compare the platform with published values: reference prices, tables from papers, closed-form formulas. The full methodology, with every formula, runs to 26 sections.")}{" "}
+          {tr(`${TEST_COUNT} tests automatisés comparent la plateforme à des valeurs publiées : prix de référence, tableaux d'articles, formules fermées. La méthodologie complète, avec toutes les formules, tient en 26 sections.`,
+            `${TEST_COUNT} automated tests compare the platform with published values: reference prices, tables from papers, closed-form formulas. The full methodology, with every formula, runs to 26 sections.`)}{" "}
           <Link to="/documentation">{tr("Lire la méthodologie →", "Read the methodology →")}</Link>
         </p>
         <ReplicatedResults />
