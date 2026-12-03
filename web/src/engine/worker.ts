@@ -41,10 +41,14 @@ async function init(base: string, positions: string | null) {
   await micropip.install(PYPI_PACKAGES, { deps: false });
 
   post({ type: "progress", step: "Moteur de pricing et données de marché", done: 3, total });
-  const [code, db, manifest] = await Promise.all([
-    fetch(`${base}engine/argus.zip`).then((r) => r.arrayBuffer()),
-    fetch(`${base}engine/qplat.db`).then((r) => r.arrayBuffer()),
-    fetch(`${base}engine/manifest.json`).then((r) => r.json()),
+  // GitHub Pages lets browsers keep these files 10 minutes, while the page's own scripts change name at each build:
+  // right after a deploy, a new interface could run on the previous Python code (an endpoint "Not Found").
+  // The manifest is always re-read, and its build time versions the two other files.
+  const manifest = await fetch(`${base}engine/manifest.json`, { cache: "no-store" }).then((r) => r.json());
+  const v = encodeURIComponent(String(manifest.built_at ?? Date.now()));
+  const [code, db] = await Promise.all([
+    fetch(`${base}engine/argus.zip?v=${v}`).then((r) => r.arrayBuffer()),
+    fetch(`${base}engine/qplat.db?v=${v}`).then((r) => r.arrayBuffer()),
   ]);
   pyodide.unpackArchive(code, "zip", { extractDir: "/home/pyodide/argus" });
   pyodide.FS.writeFile("/home/pyodide/qplat.db", new Uint8Array(db));
