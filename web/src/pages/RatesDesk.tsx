@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
-import { ratesDeskApi, type Currency, type DateInfo, type FRARequest, type RollRule, type ScheduleRequest } from "../api/client";
+import { ratesDeskApi, type Currency, type DateInfo, type DayCountRequest, type FRARequest, type RollRule, type ScheduleRequest, type StubKind, type Taus } from "../api/client";
 import { EChart } from "../components/EChart";
 import { RatesNav } from "../components/RatesNav";
 import { Card, Check, ErrorBox, InfoBox, NumberField, Segmented, SelectField, Skeleton, Stat } from "../components/ui";
@@ -40,6 +40,14 @@ function Head({ title, sub }: { title: string; sub: string }) {
 
 // ----------------------------------------------------------------------------- FRA
 
+/** The fixing index covers start + its own tenor, rolled on its own: it can end a few days after the FRA period. */
+function depositNote(end: string, deposit: string, months: number): string {
+  const gap = Math.round((at(deposit).getTime() - at(end).getTime()) / 86_400_000);
+  if (gap === 0) return tr(`début + ${months} mois : même date que la fin de période`, `start + ${months} months: same date as the period end`);
+  return tr(`début + ${months} mois : ${Math.abs(gap)} jour${Math.abs(gap) > 1 ? "s" : ""} ${gap > 0 ? "après" : "avant"} la fin de période`,
+    `start + ${months} months: ${Math.abs(gap)} day${Math.abs(gap) > 1 ? "s" : ""} ${gap > 0 ? "after" : "before"} the period end`);
+}
+
 export function FRAPage() {
   const [req, setReq] = useState<FRARequest>({ currency: "EUR", start_months: 3, end_months: 6, strike: null, notional: 10_000_000, side: "payer" });
   const set = (patch: Partial<FRARequest>) => setReq((r) => ({ ...r, ...patch }));
@@ -74,6 +82,7 @@ export function FRAPage() {
     ["Fixing", day(data.fixing), tr("2 jours ouvrés avant le début", "2 business days before the start")],
     [tr("Début et règlement", "Start and settlement"), day(data.start.date), why(data.start)],
     [tr("Fin de période", "Period end"), day(data.end.date), why(data.end)],
+    [tr("Fin du dépôt de l'index", "End of the index deposit"), day(data.deposit_end), depositNote(data.end.date, data.deposit_end, req.end_months - req.start_months)],
   ] : [];
   return (
     <>
@@ -165,13 +174,14 @@ const YEARS = Array.from({ length: 12 }, (_, i) => new Date().getFullYear() - 3 
 export function CalendarsPage() {
   const [year, setYear] = useState(new Date().getFullYear());
   const cal = useQuery({ queryKey: ["calendars", year], queryFn: () => ratesDeskApi.calendars(year), placeholderData: keepPreviousData });
-  const [req, setReq] = useState<ScheduleRequest>({ currency: "EUR", trade: "2025-09-26", years: 5, frequency: 2, roll: "modified_following", end_of_month: false, rate: 0.0325, notional: 10_000_000 });
+  const [req, setReq] = useState<ScheduleRequest>({ currency: "EUR", trade: "2025-09-26", years: 5, extra_months: 0, frequency: 2, roll: "modified_following", stub: "short_start", end_of_month: false, rate: 0.0325, notional: 10_000_000 });
   const set = (patch: Partial<ScheduleRequest>) => setReq((r) => ({ ...r, ...patch }));
   const debounced = useDebounced(req);
   const s = useQuery({ queryKey: ["schedule", debounced], queryFn: () => ratesDeskApi.schedule(debounced), placeholderData: keepPreviousData, retry: false, enabled: !!debounced.trade });
   const d = s.data;
   const ref = d?.interest.thirty360;
-  const bases = [["30/360", "thirty360"], ["ACT/360", "act360"], ["ACT/365F", "act365"], ["ACT/ACT", "actact"]] as const;
+  const bases: [string, Taus][] = [["30/360", "thirty360"], ["30E/360", "thirtye360"], ["30E/360 ISDA", "thirtye360isda"], ["ACT/360", "act360"], ["ACT/365F", "act365"],
+    ["ACT/ACT ISDA", "actact"], ["ACT/ACT ICMA", "icma"], ["BUS/252", "bus252"]];
   return (
     <>
       <Head title={tr("Calendriers & échéanciers", "Calendars & schedules")}
@@ -187,11 +197,15 @@ export function CalendarsPage() {
               </label>
               <div className="form-row">
                 <NumberField label={tr("Durée", "Length")} value={req.years} suffix={tr("ans", "years")} min={1} max={30} digits={0} onChange={(v) => set({ years: Math.round(v) })} />
+                <NumberField label={tr("Plus", "Plus")} value={req.extra_months} suffix={tr("mois", "months")} min={0} max={11} digits={0} onChange={(v) => set({ extra_months: Math.round(v) })} />
+              </div>
+              <div className="form-row">
                 <SelectField label={tr("Fréquence", "Frequency")} value={req.frequency} onChange={(f) => set({ frequency: Number(f) })} options={[
                   { value: 1, label: tr("Annuelle", "Annual") }, { value: 2, label: tr("Semestrielle", "Semi-annual") }, { value: 4, label: tr("Trimestrielle", "Quarterly") }]} />
+                <SelectField label={tr("Période irrégulière", "Stub")} value={req.stub} onChange={(stub: StubKind) => set({ stub })} options={STUBS.map(([value, fr, en]) => ({ value, label: tr(fr, en) }))} />
               </div>
               <SelectField label={tr("Report des jours non ouvrés", "Business-day rolling")} value={req.roll} onChange={(roll: RollRule) => set({ roll })} options={[
-                { value: "modified_following", label: "Modified following" }, { value: "following", label: "Following" },
+                { value: "modified_following", label: "Modified following" }, { value: "modified_following_bimonthly", label: tr("Modified following bimensuel", "Modified following bimonthly") }, { value: "following", label: "Following" },
                 { value: "preceding", label: "Preceding" }, { value: "unadjusted", label: tr("Sans report", "Unadjusted") }]} />
               <Check label={tr("Règle de fin de mois", "End-of-month rule")} checked={req.end_of_month} onChange={(end_of_month) => set({ end_of_month })} />
               <div className="form-row">
@@ -206,28 +220,30 @@ export function CalendarsPage() {
           <p className="explainer" style={{ margin: 0 }}>
             {tr(<>
               Un flux tombe toujours un jour ouvré. <b>Following</b> le reporte au jour ouvré suivant ; <b>modified following</b> aussi, sauf si
-              cela change de mois : on recule alors. La <b>règle de fin de mois</b> garde tous les paiements au dernier jour ouvré quand le départ en est un. La <b>base</b> dit combien d'intérêts courent entre deux dates. L'exemple par
-              défaut est un swap EUR 5 ans négocié un vendredi.
+              cela change de mois : on recule alors. La <b>règle de fin de mois</b> garde tous les paiements au dernier jour ouvré quand le départ en est un. La <b>base</b> dit combien d'intérêts courent entre deux dates. Quand la durée
+              n'est pas un multiple de la période, une <b>période irrégulière</b> (stub) apparaît, d'ordinaire au début : toutes les dates
+              sont calculées sans report à partir de l'échéance, puis reportées. L'exemple par défaut est un swap EUR 5 ans négocié un vendredi.
             </>, <>
               A cash flow always falls on a business day. <b>Following</b> moves it to the next business day; <b>modified following</b> does
               too, unless that changes month: it then moves back. The <b>end-of-month rule</b> keeps every payment on the last business day when the start is one. The <b>day count</b> says how much interest accrues between two
-              dates. The default example is a 5-year EUR swap traded on a Friday.
+              dates. When the length is not a multiple of the period, a <b>stub</b> appears, usually at the start: every date is computed
+              unadjusted from the maturity, then rolled. The default example is a 5-year EUR swap traded on a Friday.
             </>)}
           </p>
           <div className="grid cols-4">
             <Stat label={tr("Date d'effet", "Effective date")} value={d ? shortDay(d.effective) : "—"} foot={d ? tr(`Négocié le ${day(d.trade)}`, `Traded ${day(d.trade)}`) : undefined} busy={s.isFetching} />
             <Stat label={tr("Échéance", "Maturity")} value={d ? shortDay(d.maturity) : "—"} foot={d ? d.maturity.slice(0, 4) : undefined} busy={s.isFetching} />
-            <Stat label={tr("Dates décalées", "Dates moved")} value={d ? `${d.moved} / ${d.rows.length}` : "—"} foot={d ? tr(`Calendrier ${d.calendar}`, `${d.calendar} calendar`) : undefined} busy={s.isFetching} />
+            <Stat label={tr("Dates décalées", "Dates moved")} value={d ? `${d.moved} / ${d.rows.length}` : "—"} foot={d ? (d.stubs ? tr(`Calendrier ${d.calendar}, ${d.stubs} période irrégulière`, `${d.calendar} calendar, ${d.stubs} stub`) : tr(`Calendrier ${d.calendar}`, `${d.calendar} calendar`)) : undefined} busy={s.isFetching} />
             <Stat label={tr("Intérêts 30/360", "30/360 interest")} value={money(ref, req.currency)} foot={tr("Somme, non actualisée", "Sum, undiscounted")} busy={s.isFetching} />
           </div>
           <Card title={tr("Échéances", "Payment dates")} flush>
             {d ? (
               <div className={`table-wrap${s.isFetching ? " busy" : ""}`} style={{ maxHeight: 460, overflowY: "auto" }}>
                 <table className="data">
-                  <thead><tr><th>{tr("Paiement", "Payment")}</th><th>{tr("Report", "Roll")}</th><th>Fixing</th><th>{tr("Jours", "Days")}</th><th>30/360</th><th>ACT/360</th><th>ACT/ACT</th></tr></thead>
+                  <thead><tr><th>{tr("Paiement", "Payment")}</th><th>{tr("Report", "Roll")}</th><th>Fixing</th><th>{tr("Jours", "Days")}</th><th>30/360</th><th>ACT/360</th><th>ACT/ACT ICMA</th></tr></thead>
                   <tbody>{d.rows.map((r) => (
-                    <tr key={r.date}><td className="strong">{day(r.date)}</td><td className="muted">{why(r) || "—"}</td><td>{shortDay(r.fixing)}</td><td>{r.days}</td>
-                      <td>{num(r.tau_thirty360, 5)}</td><td>{num(r.tau_act360, 5)}</td><td>{num(r.tau_actact, 5)}</td></tr>
+                    <tr key={r.date}><td className="strong">{day(r.date)}</td><td className="muted">{why(r) || "—"}</td><td>{shortDay(r.fixing)}</td><td>{r.days}{r.stub !== "none" && <span className="muted"> · {stubLabel(r.stub)}</span>}</td>
+                      <td>{num(r.tau_thirty360, 5)}</td><td>{num(r.tau_act360, 5)}</td><td>{num(r.tau_icma, 5)}</td></tr>
                   ))}</tbody>
                 </table>
               </div>
@@ -241,6 +257,7 @@ export function CalendarsPage() {
               </table></div>
             ) : <div className="card-body"><Skeleton height={120} /></div>}
           </Card>
+          <DayCounts />
           <h2 className="section-title">{tr("Jours fériés", "Holidays")}</h2>
           <div style={{ maxWidth: 160 }}><SelectField label={tr("Année", "Year")} value={year} onChange={(y) => setYear(Number(y))} options={YEARS.map((y) => ({ value: y, label: String(y) }))} /></div>
           <div className="grid cols-2">
@@ -256,6 +273,123 @@ export function CalendarsPage() {
             "Only weekday holidays are listed. Calendars are computed by rule (Easter, \"3rd Monday\"…), with no external source: a future exceptional closure is not included, nor are half-days. They drive FRAs, portfolio caps and bonds, and market opening hours.")}</InfoBox>
         </div>
       </div>
+    </>
+  );
+}
+
+// ----------------------------------------------------------------------------- day counts
+
+const STUBS: [StubKind, string, string][] = [
+  ["short_start", "Courte au début", "Short at start"], ["long_start", "Longue au début", "Long at start"],
+  ["short_end", "Courte à la fin", "Short at end"], ["long_end", "Longue à la fin", "Long at end"],
+];
+const stubLabel = (k: string) => { const x = STUBS.find(([v]) => v === k); return x ? tr(x[1], x[2]).toLowerCase() : k; };
+
+/** Rule of each day count, as in Henrard's guide (ch. 4). */
+const RULES: Record<string, [string, string]> = {
+  "1/1": ["Toujours 1 (ISDA 4.16(a)).", "Always 1 (ISDA 4.16(a))."],
+  "30/360": ["Mois de 30 jours. D1 = 31 → 30 ; D2 = 31 → 30 si D1 = 30. Aussi appelée 30/360 US ou bond basis.", "30-day months. D1 = 31 → 30; D2 = 31 → 30 if D1 = 30. Also called 30/360 US or bond basis."],
+  "30E/360": ["Tout 31 devient 30 (Eurobond basis).", "Every 31 becomes 30 (Eurobond basis)."],
+  "30E/360 ISDA": ["Un dernier jour de mois compte 30 ; une fin de février aussi, sauf à l'échéance.", "A last day of the month counts as 30; an end of February too, except at maturity."],
+  "30E+/360": ["D2 = 31 devient le 1er du mois suivant.", "D2 = 31 becomes the 1st of the next month."],
+  "ACT/360": ["Jours réels sur 360 : marché monétaire, €STR, SOFR.", "Actual days over 360: money market, €STR, SOFR."],
+  "ACT/365F": ["Jours réels sur 365, même en année bissextile : l'axe du temps du moteur.", "Actual days over 365, even in a leap year: the engine's time axis."],
+  "ACT/365L": ["Coupons : 366 si l'année de fin du coupon est bissextile (annuel : si un 29 février tombe dans le coupon).", "Coupons: 366 if the coupon end year is a leap year (annual: if a 29 February falls in the coupon)."],
+  "ACT/365A": ["366 si un 29 février tombe dans la période, sinon 365.", "366 if a 29 February falls in the period, else 365."],
+  "NL/365": ["Jours réels sans les 29 février, sur 365.", "Actual days without 29 Februarys, over 365."],
+  "ACT/ACT": ["ISDA : chaque jour compte 1/365 ou 1/366 selon son année.", "ISDA: each day counts 1/365 or 1/366 depending on its year."],
+  "ACT/ACT ICMA": ["Coupon régulier = 1/fréquence ; une période irrégulière est mesurée contre les périodes standard.", "Regular coupon = 1/frequency; a stub is measured against the standard periods."],
+  "BUS/252": ["Jours ouvrés du calendrier sur 252 (Brésil).", "Business days of the calendar over 252 (Brazil)."],
+};
+
+const numDay = (iso: string) => at(iso).toLocaleDateString(locale(), { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
+const WRAP = { textAlign: "left" as const, whiteSpace: "normal" as const, minWidth: 260 };
+
+/** Market usage, from the guide's tables 6.1, 21.1 and 23.1 and section 4.14. */
+const USES: [string, string, string][] = [
+  ["ACT/360", "Taux overnight €STR, SOFR, SARON et jambes des OIS en EUR, USD et CHF ; jambes Euribor.", "€STR, SOFR and SARON overnight rates and EUR, USD and CHF OIS legs; Euribor legs."],
+  ["ACT/365F", "SONIA et OIS en GBP, JPY, AUD, CAD ; l'axe du temps du moteur.", "SONIA and GBP, JPY, AUD, CAD OIS; the engine's time axis."],
+  ["30/360", "Jambes fixes des swaps Euribor, STIBOR, NIBOR, CIBOR.", "Fixed legs of Euribor, STIBOR, NIBOR, CIBOR swaps."],
+  ["ACT/ACT ISDA", "Jambe fixe des swaps WIBOR (PLN).", "Fixed leg of WIBOR swaps (PLN)."],
+  ["BUS/252", "Marché brésilien.", "Brazilian market."],
+];
+
+const ROLL_EX: Record<string, [string, string]> = {
+  following: ["Following", "Following"], preceding: ["Preceding", "Preceding"], modified_following: ["Modified following", "Modified following"],
+  bimonthly: ["Modified following bimensuel", "Modified following bimonthly"], eom_1: ["Fin de mois", "End of month"],
+  eom_2: ["Fin de mois (le 30 avril est un samedi)", "End of month (30 April is a Saturday)"], eom_3: ["Fin de mois (2012 bissextile : le 28 n'est pas la fin)", "End of month (2012 leap year: the 28th is not the end)"],
+};
+
+function DayCounts() {
+  const [q, setQ] = useState<DayCountRequest>({ start: "2024-02-29", end: "2024-08-31", frequency: 2, stub: "none", calendar: "TARGET", is_maturity: false });
+  const set = (patch: Partial<DayCountRequest>) => setQ((r) => ({ ...r, ...patch }));
+  const debounced = useDebounced(q);
+  const r = useQuery({ queryKey: ["daycount", debounced], queryFn: () => ratesDeskApi.daycount(debounced), placeholderData: keepPreviousData, retry: false, enabled: !!debounced.start && !!debounced.end });
+  const d = r.data;
+  const vals = d?.rows.map((x) => x.value).filter((v): v is number => v !== null) ?? [];
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  const ok = (b: boolean) => <span className={`badge ${b ? "check-ok" : "check-ko"}`}>{b ? "OK" : tr("Écart", "Mismatch")}</span>;
+  return (
+    <>
+      <h2 className="section-title">{tr("Bases de calcul", "Day counts")}</h2>
+      <p className="explainer" style={{ margin: 0 }}>
+        {tr("Les treize bases du guide des conventions de marché de Henrard, appliquées à la même période. Par défaut, du 29 février au 31 août 2024 : une fin de février et un 31, là où les variantes de 30/360 divergent.",
+          "The thirteen day counts of Henrard's market conventions guide, applied to the same period. By default, 29 February to 31 August 2024: an end of February and a 31st, where the 30/360 variants diverge.")}
+      </p>
+      <div className="grid cols-2">
+        <Card title={tr("Période", "Period")}>
+          <div className="form">
+            <div className="form-row">
+              <label className="field"><span className="field-label">{tr("Début", "Start")}</span><span className="input-wrap"><input type="date" value={q.start} onChange={(e) => set({ start: e.target.value })} /></span></label>
+              <label className="field"><span className="field-label">{tr("Fin", "End")}</span><span className="input-wrap"><input type="date" value={q.end} onChange={(e) => set({ end: e.target.value })} /></span></label>
+            </div>
+            <div className="form-row">
+              <SelectField label={tr("Fréquence des coupons", "Coupon frequency")} value={q.frequency} onChange={(f) => set({ frequency: Number(f) })} options={[
+                { value: 1, label: tr("Annuelle", "Annual") }, { value: 2, label: tr("Semestrielle", "Semi-annual") }, { value: 4, label: tr("Trimestrielle", "Quarterly") }, { value: 12, label: tr("Mensuelle", "Monthly") }]} />
+              <SelectField label={tr("Type de période (ICMA)", "Period type (ICMA)")} value={q.stub} onChange={(stub: StubKind | "none") => set({ stub })}
+                options={[{ value: "none" as const, label: tr("Régulière", "Regular") }, ...STUBS.map(([value, fr, en]) => ({ value, label: tr(fr, en) }))]} />
+            </div>
+            <SelectField label={tr("Calendrier (BUS/252)", "Calendar (BUS/252)")} value={q.calendar} onChange={(calendar: string) => set({ calendar })}
+              options={["TARGET", "FED", "NYSE", "EURONEXT"].map((c) => ({ value: c, label: c })).concat([{ value: "WEEKEND", label: tr("Week-ends seuls", "Weekends only") }])} />
+            <Check label={tr("La fin est l'échéance (30E/360 ISDA)", "The end is the maturity (30E/360 ISDA)")} checked={q.is_maturity} onChange={(is_maturity) => set({ is_maturity })} />
+          </div>
+          {d && <div className="muted" style={{ marginTop: 12 }}>
+            {tr(`${d.days} jours calendaires, ${d.business_days} jours ouvrés ; ${d.leap_day ? "un 29 février dans la période" : "pas de 29 février dans la période"}.`,
+              `${d.days} calendar days, ${d.business_days} business days; ${d.leap_day ? "a 29 February in the period" : "no 29 February in the period"}.`)}
+          </div>}
+        </Card>
+        <Card title={tr("Qui utilise quoi", "Who uses what")} flush>
+          <div className="table-wrap"><table className="data"><tbody>
+            {USES.map(([b, fr, en]) => <tr key={b}><td className="strong">{b}</td><td className="muted" style={WRAP}>{tr(fr, en)}</td></tr>)}
+          </tbody></table></div>
+        </Card>
+      </div>
+      <ErrorBox error={r.error} />
+      <Card title={tr("La même période sous chaque base", "The same period under each day count")} flush>
+        {d ? (
+          <div className={`table-wrap${r.isFetching ? " busy" : ""}`}><table className="data">
+            <thead><tr><th>Base</th><th style={WRAP}>{tr("Règle", "Rule")}</th><th>{tr("Fraction d'année", "Year fraction")}</th><th>{tr("En jours sur 360", "In days over 360")}</th></tr></thead>
+            <tbody>{d.rows.map((x) => (
+              <tr key={x.convention}>
+                <td className="strong">{x.convention === "ACT/ACT" ? "ACT/ACT ISDA" : x.convention}</td>
+                <td className="muted" style={WRAP}>{RULES[x.convention] ? tr(...RULES[x.convention]) : ""}</td>
+                <td style={{ fontWeight: x.value === lo || x.value === hi ? 600 : undefined }}>{x.value === null ? "—" : num(x.value, 6)}</td>
+                <td>{x.value === null ? "—" : num(x.value * 360, 2)}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        ) : <div className="card-body"><Skeleton height={300} /></div>}
+      </Card>
+      <Card title={tr("Exemples du guide, recalculés", "The guide's examples, recomputed")} flush>
+          {d ? (
+            <div className="table-wrap"><table className="data">
+              <tbody>
+                {d.examples.map((e) => <tr key={e.id}><td className="strong">ACT/ACT ISDA</td><td>{numDay(e.start)} → {numDay(e.end)}</td><td>{num(e.value, 6)}</td><td>{ok(Math.abs(e.value - e.expected) < 1e-12)}</td></tr>)}
+                {d.rolls.map((x) => <tr key={x.id}><td className="strong" style={{ whiteSpace: "normal" }}>{tr(...ROLL_EX[x.id])}</td><td>{numDay(x.start)} + 1 {tr("mois", "month")}</td><td>{numDay(x.value)}</td><td>{ok(x.value === x.expected)}</td></tr>)}
+              </tbody>
+            </table></div>
+          ) : <div className="card-body"><Skeleton height={200} /></div>}
+      </Card>
     </>
   );
 }

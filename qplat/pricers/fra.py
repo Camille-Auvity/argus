@@ -29,6 +29,7 @@ class FRA:
     start: date
     end: date
     strike: float = 0.0
+    index_months: int | None = None    # tenor of the fixing index (Euribor 3M...): its deposit may end on another day
 
     def __post_init__(self):
         if self.end <= self.start:
@@ -37,6 +38,14 @@ class FRA:
     @property
     def fixing(self) -> date:
         return add_business_days(self.start, -SPOT_LAG[self.currency], PAYMENT_CALENDAR[self.currency])
+
+    @property
+    def deposit_end(self) -> date | None:
+        """End of the deposit underlying the fixing: start + index tenor, rolled on its own. It can differ from the FRA
+        end by a few days (Henrard, ch. 22, table 22.1)."""
+        if self.index_months is None:
+            return None
+        return add_tenor(self.start, self.index_months, PAYMENT_CALENDAR[self.currency])
 
     @property
     def tau(self) -> float:
@@ -50,7 +59,7 @@ class FRA:
         cal = PAYMENT_CALENDAR[currency]
         trade = adjust(trade, cal)
         spot = spot_date(trade, currency)
-        return cls(currency, add_tenor(spot, start_months, cal), add_tenor(spot, end_months, cal), strike)
+        return cls(currency, add_tenor(spot, start_months, cal), add_tenor(spot, end_months, cal), strike, end_months - start_months)
 
     def times(self, valuation: date) -> tuple[float, float]:
         return year_fraction(valuation, self.start), year_fraction(valuation, self.end)

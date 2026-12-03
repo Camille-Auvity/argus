@@ -96,6 +96,58 @@ Les jours fériés sont calculés par règle (algorithme de Pâques, « 3e lundi
 
 **Où c'est utilisé** : FRA, caps et floors du portefeuille (échéancier à rebours, *modified following*), obligations du portefeuille (paiement *following*, coupon plein), heures d'ouverture des marchés. Les pricers par maturité en années, les CDS et le bootstrap gardent un échéancier régulier. Pas de demi-séances ; toutes les bourses européennes suivent le calendrier de Paris.
 
+### 2.5 Conventions de marché complètes
+
+*Fichiers : `qplat/core/conventions.py`, `qplat/core/calendars.py` ; référence : Henrard, *Interest Rate Instruments and Market Conventions Guide*, édition post-Libor, chapitres 4, 5, 20 et 22*
+
+**Bases de calcul.** Les treize bases du guide (définitions ISDA 2006, 4.16, et règle ICMA 251). Les méthodes 30/360 calculent toutes
+
+$$
+\frac{360(Y_2-Y_1) + 30(M_2-M_1) + (D_2-D_1)}{360}
+$$
+
+et ne diffèrent que par l'ajustement des jours :
+
+| Base | Ajustement ou formule |
+|---|---|
+| 1/1 | toujours 1 |
+| 30/360 (US, *bond basis*) | $D_1 = 31 \to 30$ ; $D_2 = 31 \to 30$ si $D_1 \in \{30, 31\}$ ; option fin de mois : fin février à fin février compte 30 à 30 |
+| 30E/360 (*Eurobond basis*) | tout 31 devient 30 |
+| 30E/360 ISDA | dernier jour du mois en $D_1 \to 30$ ; $D_2 = 31$, ou fin février hors échéance, $\to 30$ |
+| 30E+/360 | $D_1 = 31 \to 30$ ; $D_2 = 31 \to$ le 1er du mois suivant |
+| ACT/360, ACT/365F | jours réels sur 360 ou 365 |
+| ACT/365A | jours sur 366 si un 29 février tombe dans $(d_1, d_2]$, sinon 365 |
+| NL/365 | jours moins les 29 février de $(d_1, d_2]$, sur 365 |
+| ACT/365L | coupon : jours sur 366 si l'année de fin du coupon $d_3$ est bissextile ; coupon annuel : si un 29 février tombe dans $(d_1, d_3]$ |
+| ACT/ACT ISDA | chaque jour compte $1/365$ ou $1/366$ selon son année |
+| ACT/ACT ICMA | $\text{Adjustment}/\text{Freq}$, voir ci-dessous |
+| BUS/252 | jours ouvrés de $[d_1, d_2)$ dans un calendrier, sur 252 |
+
+Pour ACT/ACT ICMA, un coupon régulier vaut $1/\text{Freq}$ quelle que soit sa longueur en jours. Une période irrégulière est mesurée contre les périodes standard, avec $m = 12/\text{Freq}$ mois :
+
+- courte au début : jours de la période / jours de $[d_2 - m, d_2]$ ;
+- longue au début : avec $s_1 = d_2 - m$ et $s_2 = d_2 - 2m$, on ajoute 1 à jours$(d_1, s_1)$ / jours$(s_2, s_1)$ ;
+- courte et longue à la fin : symétriques, à partir de $d_1 + m$ et $d_1 + 2m$.
+
+**Report des dates.** On reprend *following*, *preceding* et *modified following* (section 2.4), et on ajoute *modified following bimensuel* : on recule aussi quand le jour ouvré suivant franchit le 15 du mois. La règle de fin de mois est celle de la section 2.4, avec la fin de mois prise au sens des jours ouvrés : en 2012, année bissextile, le 28 février n'est pas une fin de mois.
+
+**Jambes et périodes irrégulières.** L'échéance est la date de départ plus la durée. Les autres dates sont espacées de la période, comptées à rebours depuis l'échéance quand le stub est au début, et vers l'avant depuis le départ quand il est à la fin. Un stub court dure moins d'une période ; un stub long fusionne avec la période voisine. Toutes les dates sont d'abord calculées sans report, puis reportées : un swap qui commence le 5 paie le 5 des mois intermédiaires, même si son échéance est reportée au 7.
+
+**Dates IMM.** Ce sont les troisièmes mercredis de mars, juin, septembre et décembre. Elles bornent les périodes des futures 3 mois sur taux court.
+
+**FRA et dépôt de l'index.** La période d'un FRA $a \times b$ va de spot $+\,a$ mois à spot $+\,b$ mois. Le dépôt sous-jacent au fixing, lui, court du début de la période au début $+\,(b-a)$ mois, reporté pour son propre compte. Les deux fins peuvent différer de plusieurs jours : la table 22.1 du guide en donne cinq cas en EUR, jusqu'à cinq jours d'écart.
+
+**Ce que montre la page** (Courbes et obligations, onglet Calendriers et échéanciers) :
+- l'échéancier, avec une durée en années et en mois, le choix du stub et huit bases, dont ACT/ACT ICMA et BUS/252 ;
+- une période calculée sous les treize bases, avec la règle de chacune ;
+- les exemples du guide recalculés par le moteur ;
+- les marchés qui utilisent chaque base, d'après les tables 6.1, 21.1 et 23.1 du guide.
+
+**Limites.**
+- Le moteur ne valorise toujours qu'en ACT/365F (section 2.1) ; ces bases servent aux montants de coupons et aux échéanciers.
+- Les écarts de composition d'un spread (*compounding*, *flat compounding*) ne sont pas traités.
+- Deux coquilles du guide ne sont pas reprises : l'exemple ACT/ACT du 30/12/2011 au 02/01/2012 vaut $2/365 + 1/366 \approx 0{,}00821$ (le guide imprime « 0.8211… ») ; l'exemple de fin de mois partant du 29 avril 2011 arrive au 31 mai 2011 (le guide imprime 2012).
+
 ---
 
 ## 3. Courbes de taux
@@ -1950,7 +2002,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 345 tests*
+*Dossier : `tests/` — 364 tests*
 
 | Référence | Vérification |
 |---|---|
@@ -1982,6 +2034,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 | CDS | survie d'une courbe par morceaux, jambe de protection en formule fermée, triangle du crédit, bootstrap exact, rejet d'une courbe inversée, CDS au pair de valeur nulle, CS01 ≈ RPV01 × nominal × 1 bp, jump-to-default |
 | Merton | aller-retour de la calibration, dette = sans risque − put (Black-Scholes), monotonie en levier et en vol, courbe de survie, vol implicite d'un spread |
 | Calendriers et FRA | dates de Pâques publiées, fériés NYSE et Fed 2026 et TARGET 2025, 252 séances NYSE en 2024, reports et fin de mois, dates d'un swap EUR 5 ans, paiements d'obligation, forward et réplication du FRA, FRA consécutifs chaînés |
+| Conventions de marché (Henrard) | trois exemples ACT/ACT ISDA, ajustements des quatre méthodes 30/360, ACT/365A, NL/365, ACT/365L, les quatre stubs ACT/ACT ICMA, BUS/252 sur TARGET, six exemples de report (dont bimensuel et fin de mois), jambe de 15 mois payant à 3, 9 et 15 mois, dates intermédiaires non reportées, les cinq FRA de la table 22.1 (fixing, début, fin, fin du dépôt), dates IMM |
 | Swaptions | exemple de Hull (2,07), parité, règlement cash contre Monte Carlo, vols implicites aller-retour, grecques ; modèle de marché Libor : obligations et options sur forwards repricées, taux swap martingale, accord avec Rebonato |
 | SABR | Black-Scholes (β = 1, ν = 0) et modèle normal (β = 0, ν = 0) retrouvés, cubique ATM, sens des paramètres et backbone, SABR décalé, calibration aller-retour, densité d'intégrale 1 et densité négative détectée, formule de Hagan contre Monte Carlo à 0,4 point de vol, swaption SABR = Bachelier quand ν → 0 |
 | CMS et convexité | Réplication de E[S²] = formules fermées (Bachelier, Black), Libor in arrears répliqué = formule de Black, a·S₀ + b = P(0,T_p)/A, ajustement normal fermé, parité caplet − floorlet sur trois smiles, limite à vol nulle, SABR (β = 0, ν → 0) = normal, ajustement croissant en ν, spread option : parité, ρ = 1, Monte Carlo, prix décroissant en ρ |
@@ -2065,6 +2118,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 - Shiller, R. (2000). *Irrational Exuberance*. Princeton University Press (données mensuelles du S&P depuis 1871).
 - Cox, J., Ingersoll, J. & Ross, S. (1985). *A Theory of the Term Structure of Interest Rates*. Econometrica.
 - Hull, J. & White, A. (1990). *Pricing Interest-Rate-Derivative Securities*. Review of Financial Studies.
+- Henrard, M. (2024). *Interest Rate Instruments and Market Conventions Guide*, post-LIBOR edition. muRisQ et OpenGamma.
 - Hull, J. & White, A. (1994). *Numerical Procedures for Implementing Term Structure Models I: Single-Factor Models*. Journal of Derivatives.
 - Jamshidian, F. (1989). *An Exact Bond Option Formula*. Journal of Finance.
 - Brigo, D. & Mercurio, F. (2006). *Interest Rate Models – Theory and Practice*. Springer.

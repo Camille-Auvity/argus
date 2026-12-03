@@ -25,8 +25,8 @@ const AREAS: { title: Pair; text: Pair; links: { to: string; label: Pair }[] }[]
   },
   {
     title: ["Taux, change et crédit", "Rates, FX and credit"],
-    text: ["Courbes zéro-coupon USD et EUR, obligations, futures et FRA, calendriers de jours ouvrés, caps, floors et swaptions (Black-76, Bachelier, smile SABR et ZABR sans arbitrage), swaptions bermudéennes dans le modèle de Hull-White, CMS et spread options CMS (ajustement de convexité par réplication), options de change avec smile Vanna-Volga, CDS (pricing, unwind, base avec les obligations) et modèle de Merton.",
-      "USD and EUR zero-coupon curves, bonds, futures and FRAs, business-day calendars, caps, floors and swaptions (Black-76, Bachelier, SABR smile and arbitrage-free ZABR), Bermudan swaptions in the Hull-White model, CMS and CMS spread options (convexity adjustment by replication), FX options with a Vanna-Volga smile, CDS (pricing, unwind, basis against bonds) and the Merton model."],
+    text: ["Courbes zéro-coupon USD et EUR, obligations, futures et FRA, calendriers de jours ouvrés et conventions de marché (treize bases de calcul, périodes irrégulières), caps, floors et swaptions (Black-76, Bachelier, smile SABR et ZABR sans arbitrage), swaptions bermudéennes dans le modèle de Hull-White, CMS et spread options CMS (ajustement de convexité par réplication), options de change avec smile Vanna-Volga, CDS (pricing, unwind, base avec les obligations) et modèle de Merton.",
+      "USD and EUR zero-coupon curves, bonds, futures and FRAs, business-day calendars and market conventions (thirteen day counts, stubs), caps, floors and swaptions (Black-76, Bachelier, SABR smile and arbitrage-free ZABR), Bermudan swaptions in the Hull-White model, CMS and CMS spread options (convexity adjustment by replication), FX options with a Vanna-Volga smile, CDS (pricing, unwind, basis against bonds) and the Merton model."],
     links: [{ to: "/rates", label: ["Courbes", "Curves"] }, { to: "/rates-fx", label: ["Taux et change", "Rates and FX"] },
       { to: "/credit", label: ["Crédit", "Credit"] }],
   },
@@ -109,7 +109,7 @@ export default function About() {
       <section className="about-section">
         <h2>{tr("Pourquoi faire confiance aux chiffres", "Why the numbers can be trusted")}</h2>
         <p className="about-prose">
-          {tr("345 tests automatisés comparent la plateforme à des valeurs publiées : prix de référence, tableaux d'articles, formules fermées. La méthodologie complète, avec toutes les formules, tient en 26 sections.",
+          {tr("364 tests automatisés comparent la plateforme à des valeurs publiées : prix de référence, tableaux d'articles, formules fermées. La méthodologie complète, avec toutes les formules, tient en 26 sections.",
             "308 automated tests compare the platform with published values: reference prices, tables from papers, closed-form formulas. The full methodology, with every formula, runs to 26 sections.")}{" "}
           <Link to="/documentation">{tr("Lire la méthodologie →", "Read the methodology →")}</Link>
         </p>

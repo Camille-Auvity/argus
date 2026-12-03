@@ -4,6 +4,7 @@
   FED       Federal Reserve Banks (USD payments)    USD
   NYSE      New York Stock Exchange sessions
   EURONEXT  Euronext Paris sessions (same full-day holidays as TARGET)
+  WEEKEND   weekends only (the examples of Henrard's conventions guide, ch. 5)
 
 Rules are the ones in force today, valid from 2000 (Juneteenth: 2021 FED, 2022 NYSE); exceptional NYSE closures are
 listed explicitly. Half-days are not modelled.
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import calendar as _cal
 from datetime import date, timedelta
+from dataclasses import dataclass
 from enum import Enum
 from functools import lru_cache
 
@@ -24,6 +26,7 @@ class Roll(str, Enum):
     FOLLOWING = "following"
     MODIFIED_FOLLOWING = "modified_following"
     PRECEDING = "preceding"
+    MODIFIED_FOLLOWING_BIMONTHLY = "modified_following_bimonthly"
 
 
 def easter(year: int) -> date:
@@ -87,6 +90,8 @@ _NYSE_SPECIAL = {date(2001, 9, 11), date(2001, 9, 12), date(2001, 9, 13), date(2
 @lru_cache(maxsize=1024)
 def holidays(name: str, year: int) -> dict[date, str]:
     """Weekday holidays of the year: date -> holiday key."""
+    if name == "WEEKEND":
+        return {}
     if name in ("TARGET", "EURONEXT"):
         days = _euro(year)
     elif name == "FED":
@@ -109,6 +114,8 @@ def is_business_day(d: date, name: str) -> bool:
 
 
 def adjust(d: date, name: str, roll: Roll = Roll.MODIFIED_FOLLOWING) -> date:
+    """Business-day convention (Henrard ch. 5). Modified following goes back when the next business day is in the next
+    month; the bimonthly variant also when it crosses the 15th."""
     if roll == Roll.UNADJUSTED:
         return d
     step = -DAY if roll == Roll.PRECEDING else DAY
@@ -116,6 +123,8 @@ def adjust(d: date, name: str, roll: Roll = Roll.MODIFIED_FOLLOWING) -> date:
     while not is_business_day(x, name):
         x += step
     if roll == Roll.MODIFIED_FOLLOWING and x.month != d.month:
+        return adjust(d, name, Roll.PRECEDING)
+    if roll == Roll.MODIFIED_FOLLOWING_BIMONTHLY and (x.month != d.month or d.day <= 15 < x.day):
         return adjust(d, name, Roll.PRECEDING)
     return x
 
@@ -163,3 +172,63 @@ def roll_back(start: date, maturity: date, frequency: int) -> list[date]:
 def business_days_between(start: date, end: date, name: str) -> int:
     """Business days in [start, end)."""
     return sum(is_business_day(start + timedelta(days=i), name) for i in range((end - start).days))
+
+
+def imm_date(year: int, month: int) -> date:
+    """Third Wednesday of the month: start and end of the 3M STIR futures periods (Henrard ch. 10)."""
+    return nth_weekday(year, month, 2, 3)
+
+
+def next_imm_dates(d: date, n: int, quarterly: bool = True) -> list[date]:
+    """The n IMM dates strictly after d (March, June, September, December if quarterly, else every month)."""
+    out, y, m = [], d.year, d.month
+    while len(out) < n:
+        x = imm_date(y, m)
+        if x > d and (not quarterly or m % 3 == 0):
+            out.append(x)
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+@dataclass(frozen=True)
+class LegPeriod:
+    start: date              # adjusted
+    end: date                # adjusted
+    start_unadjusted: date
+    end_unadjusted: date
+    stub: str                # "none" for a regular period, else the stub type of this period
+
+
+def leg_schedule(start: date, months: int, period: int, name: str, roll: Roll = Roll.MODIFIED_FOLLOWING,
+                 stub: str = "short_start", end_of_month: bool = False) -> list[LegPeriod]:
+    """Swap leg dates (Henrard ch. 20): the maturity is start + tenor; the other dates are spaced by the period, counted
+    back from the maturity for a stub at the start (forward from the start for a stub at the end). A short stub is
+    shorter than one period, a long one merges it with the next. All dates are computed unadjusted, then adjusted;
+    with the end-of-month rule and a start on the last business day of its month, every date is a month end."""
+    if months <= 0 or period <= 0:
+        raise ValueError("tenor and period must be positive")
+    eom = end_of_month and is_month_end(start, name)
+
+    def shift(k: int) -> date:
+        x = add_months(start, k)
+        return date(x.year, x.month, _cal.monthrange(x.year, x.month)[1]) if eom else x
+
+    if stub in ("short_start", "long_start"):
+        marks = sorted({months - k * period for k in range(months // period + 1)} | {0})
+        marks = [m for m in marks if m >= 0]
+        if stub == "long_start" and len(marks) > 2 and marks[1] % period:
+            marks.pop(1)
+    elif stub in ("short_end", "long_end"):
+        marks = sorted(set(range(0, months, period)) | {months})
+        if stub == "long_end" and len(marks) > 2 and (months - marks[-2]) % period:
+            marks.pop(-2)
+    else:
+        raise ValueError(f"unknown stub: {stub}")
+    raw = [start] + [shift(m) for m in marks[1:]]
+    adj = [adjust(x, name, roll) for x in raw]
+    out = []
+    for i in range(len(raw) - 1):
+        length = marks[i + 1] - marks[i]
+        kind = "none" if length == period else (("short" if length < period else "long") + ("_start" if i == 0 else "_end"))
+        out.append(LegPeriod(adj[i], adj[i + 1], raw[i], raw[i + 1], kind))
+    return out

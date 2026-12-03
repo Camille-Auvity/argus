@@ -403,6 +403,17 @@ def test_fra_and_calendars(client):
     eom = client.post("/api/rates/schedule", json={"end_of_month": True}).json()
     assert (s["rows"][0]["date"], eom["rows"][0]["date"]) == ("2026-03-30", "2026-03-31")
     assert sum(r["tau_thirty360"] for r in s["rows"]) == pytest.approx(5.0)
+    assert s["stubs"] == 0 and all(r["tau_icma"] == 0.5 for r in s["rows"])
+    stub = client.post("/api/rates/schedule", json={"extra_months": 3}).json()
+    assert stub["stubs"] == 1 and stub["rows"][0]["stub"] == "short_start" and len(stub["rows"]) == 11
+    assert client.post("/api/rates/schedule", json={"extra_months": 3, "stub": "long_end"}).json()["rows"][-1]["stub"] == "long_end"
+    dc = client.post("/api/rates/daycount", json={}).json()
+    vals = {r["convention"]: r["value"] for r in dc["rows"]}
+    assert len(vals) == 13 and dc["days"] == 184 and dc["leap_day"] is False
+    assert vals["30E/360 ISDA"] == pytest.approx(0.5) and vals["30E/360"] == pytest.approx(181 / 360)
+    assert all(abs(e["value"] - e["expected"]) < 1e-12 for e in dc["examples"])
+    assert all(r["value"] == r["expected"] for r in dc["rolls"])
+    assert client.post("/api/rates/daycount", json={"start": "2025-01-02", "end": "2025-01-01"}).status_code == 422
 
     p = client.post("/api/portfolio/positions", json={"kind": "fra", "quantity": 1e7, "params": {
         "currency": "EUR", "start_months": 3, "end_months": 6}}).json()

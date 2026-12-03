@@ -815,7 +815,7 @@ export interface DateInfo { date: string; unadjusted: string; reason: string | n
 export interface FRARequest { currency: Currency; start_months: number; end_months: number; strike: number | null; notional: number; side: "payer" | "receiver" }
 
 export interface FRAResponse {
-  calendar: string; trade: DateInfo; spot: string; fixing: string; start: DateInfo; end: DateInfo;
+  calendar: string; trade: DateInfo; spot: string; fixing: string; deposit_end: string; start: DateInfo; end: DateInfo;
   days: number; tau: number; forward: number; strike: number; naive_forward: number; value: number; dv01: number; forward01: number; theta: number;
   replication: { p1: number; p2: number; n1: number; n2: number };
   settlement: { fixing: number[]; paid: number[]; undiscounted: number[] };
@@ -829,18 +829,32 @@ export interface CalendarsResponse {
   calendars: { name: string; scope: string; kind: "payment" | "exchange"; business_days: number; holidays: { date: string; key: string }[] }[];
 }
 
-export type RollRule = "unadjusted" | "following" | "modified_following" | "preceding";
-export interface ScheduleRequest { currency: Currency; trade: string; years: number; frequency: number; roll: RollRule; end_of_month: boolean; rate: number; notional: number }
-type Taus = "act360" | "act365" | "thirty360" | "actact";
+export type RollRule = "unadjusted" | "following" | "modified_following" | "modified_following_bimonthly" | "preceding";
+export type StubKind = "short_start" | "long_start" | "short_end" | "long_end";
+export interface ScheduleRequest {
+  currency: Currency; trade: string; years: number; extra_months: number; frequency: number; roll: RollRule; stub: StubKind;
+  end_of_month: boolean; rate: number; notional: number;
+}
+export type Taus = "act360" | "act365" | "thirty360" | "thirtye360" | "thirtye360isda" | "actact" | "icma" | "bus252";
 export interface ScheduleResponse {
-  calendar: string; trade: string; effective: string; maturity: string; moved: number; interest: Record<Taus, number>;
-  rows: ({ start: string; weekday: number; days: number; fixing: string } & DateInfo & Record<`tau_${Taus}`, number>)[];
+  calendar: string; trade: string; effective: string; maturity: string; moved: number; stubs: number; interest: Record<Taus, number>;
+  rows: ({ start: string; weekday: number; days: number; fixing: string; stub: StubKind | "none" } & DateInfo & Record<`tau_${Taus}`, number>)[];
+}
+export interface DayCountRequest {
+  start: string; end: string; frequency: number; stub: StubKind | "none"; calendar: string; is_maturity: boolean;
+}
+export interface DayCountResponse {
+  days: number; business_days: number; leap_day: boolean;
+  rows: { convention: string; value: number | null }[];
+  examples: { id: string; convention: string; start: string; end: string; expected: number; value: number }[];
+  rolls: { id: string; start: string; expected: string; value: string }[];
 }
 
 export const ratesDeskApi = {
   fra: (req: FRARequest) => post<FRAResponse>("/api/rates/fra", req),
   calendars: (year: number) => request<CalendarsResponse>(`/api/rates/calendars?year=${year}`),
   schedule: (req: ScheduleRequest) => post<ScheduleResponse>("/api/rates/schedule", req),
+  daycount: (req: DayCountRequest) => post<DayCountResponse>("/api/rates/daycount", req),
 };
 
 export interface UnwindRequest {

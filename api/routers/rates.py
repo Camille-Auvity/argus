@@ -18,7 +18,7 @@ from api.schemas import (
 )
 from qplat.core.calendars import (
     PAYMENT_CALENDAR, Roll, add_business_days, add_months, add_tenor, adjust, business_days_between, holidays,
-    spot_date,
+    leg_schedule, spot_date,
 )
 from qplat.core.conventions import DayCount, year_fraction
 from qplat.curves import Interpolation
@@ -148,7 +148,7 @@ def price_fra(req: FRARequest):
     cal, sign = PAYMENT_CALENDAR[req.currency], 1.0 if req.side == "payer" else -1.0
     fra = FRA.from_tenors(today, req.currency, req.start_months, req.end_months)
     fwd = forward_rate(fra, curve, today)
-    fra = FRA(req.currency, fra.start, fra.end, fwd if req.strike is None else req.strike)
+    fra = FRA(req.currency, fra.start, fra.end, fwd if req.strike is None else req.strike, fra.index_months)
     r, n = fra_risk(fra, curve, today), req.notional * sign
     t1, t2 = fra.times(today)
     trade = adjust(today, cal)
@@ -164,7 +164,7 @@ def price_fra(req: FRARequest):
     naive = float((curve.discount(n1) / curve.discount(n2) - 1) / ((n2 - n1) * 365 / 360))
     ladder = [{"shift_bp": d, "value": n * fra_value(fra, curve.shifted(d * 1e-4), today)} for d in range(-200, 201, 20)]
     return {
-        "calendar": cal, "trade": _date_info(today, trade, cal), "spot": spot.isoformat(), "fixing": fra.fixing.isoformat(),
+        "calendar": cal, "trade": _date_info(today, trade, cal), "spot": spot.isoformat(), "fixing": fra.fixing.isoformat(), "deposit_end": fra.deposit_end.isoformat(),
         "start": _date_info(add_months(spot, req.start_months), fra.start, cal),
         "end": _date_info(add_months(spot, req.end_months), fra.end, cal),
         "days": (fra.end - fra.start).days, "tau": fra.tau, "forward": fwd, "strike": fra.strike, "naive_forward": naive,
@@ -197,31 +197,96 @@ class ScheduleRequest(BaseModel):
     currency: Literal["USD", "EUR"] = "EUR"
     trade: date = date(2025, 9, 26)
     years: int = Field(5, ge=1, le=30)
+    extra_months: int = Field(0, ge=0, le=11, description="mois au-delà des années : crée une période irrégulière")
     frequency: Literal[1, 2, 4] = 2
     roll: Roll = Roll.MODIFIED_FOLLOWING
+    stub: Literal["short_start", "long_start", "short_end", "long_end"] = "short_start"
     end_of_month: bool = False
     rate: float = Field(0.0325, ge=-0.05, le=0.5)
     notional: float = Field(10_000_000, gt=0)
 
 
+# day counts shown on the schedule (key, convention); BUS/252 and ICMA need extra inputs and are added per row
+SCHEDULE_BASES = (("act360", DayCount.ACT_360), ("act365", DayCount.ACT_365F), ("thirty360", DayCount.THIRTY_360),
+                  ("thirtye360", DayCount.THIRTY_E_360), ("actact", DayCount.ACT_ACT_ISDA))
+
+
 @router.post("/rates/schedule")
 def schedule(req: ScheduleRequest):
-    """Payment schedule of a fixed leg: dates rolled one by one, accrual under every day count."""
+    """Payment schedule of a fixed leg (Henrard ch. 20): dates computed unadjusted then rolled, stub at the start or the
+    end, accrual under every day count."""
     if not 2000 <= req.trade.year <= 2100:
         raise HTTPException(422, "année possible : 2000 à 2100")
     cal = PAYMENT_CALENDAR[req.currency]
     trade = adjust(req.trade, cal, Roll.FOLLOWING)
     effective, step = spot_date(trade, req.currency), 12 // req.frequency
-    rows, prev = [], effective
-    for i in range(1, req.years * req.frequency + 1):
-        target = add_months(effective, i * step)
-        end = target if req.roll == Roll.UNADJUSTED else add_tenor(effective, i * step, cal, req.roll, req.end_of_month)
-        rows.append({**_date_info(target, end, cal), "start": prev.isoformat(), "weekday": target.weekday(), "days": (end - prev).days,
-                     "fixing": add_business_days(adjust(prev, cal), -2, cal).isoformat(),
-                     **{f"tau_{k}": year_fraction(prev, end, dc) for k, dc in
-                        (("act360", DayCount.ACT_360), ("act365", DayCount.ACT_365F), ("thirty360", DayCount.THIRTY_360),
-                         ("actact", DayCount.ACT_ACT_ISDA))}})
-        prev = end
-    total = {k: sum(r[f"tau_{k}"] for r in rows) * req.rate * req.notional for k in ("act360", "act365", "thirty360", "actact")}
-    return {"calendar": cal, "trade": trade.isoformat(), "effective": effective.isoformat(), "maturity": prev.isoformat(),
-            "rows": rows, "interest": total, "moved": sum(r["reason"] is not None for r in rows)}
+    periods = leg_schedule(effective, 12 * req.years + req.extra_months, step, cal, req.roll, req.stub, req.end_of_month)
+    maturity = periods[-1].end
+    rows = []
+    for p in periods:
+        taus = {k: year_fraction(p.start, p.end, dc) for k, dc in SCHEDULE_BASES}
+        taus["thirtye360isda"] = year_fraction(p.start, p.end, DayCount.THIRTY_E_360_ISDA, maturity=maturity)
+        taus["icma"] = year_fraction(p.start_unadjusted, p.end_unadjusted, DayCount.ACT_ACT_ICMA, frequency=req.frequency, stub=p.stub)
+        taus["bus252"] = year_fraction(p.start, p.end, DayCount.BUS_252, calendar=cal)
+        rows.append({**_date_info(p.end_unadjusted, p.end, cal), "start": p.start.isoformat(), "weekday": p.end_unadjusted.weekday(),
+                     "days": (p.end - p.start).days, "stub": p.stub,
+                     "fixing": add_business_days(p.start, -2, cal).isoformat(),
+                     **{f"tau_{k}": v for k, v in taus.items()}})
+    keys = [k for k in rows[0] if k.startswith("tau_")]
+    total = {k[4:]: sum(r[k] for r in rows) * req.rate * req.notional for k in keys}
+    return {"calendar": cal, "trade": trade.isoformat(), "effective": effective.isoformat(), "maturity": maturity.isoformat(),
+            "rows": rows, "interest": total, "moved": sum(r["reason"] is not None for r in rows),
+            "stubs": sum(r["stub"] != "none" for r in rows)}
+
+
+class DayCountRequest(BaseModel):
+    start: date = date(2024, 2, 29)
+    end: date = date(2024, 8, 31)
+    frequency: Literal[1, 2, 4, 12] = 2
+    stub: Literal["none", "short_start", "long_start", "short_end", "long_end"] = "none"
+    calendar: Literal["TARGET", "FED", "NYSE", "EURONEXT", "WEEKEND"] = "TARGET"
+    is_maturity: bool = Field(False, description="la date de fin est la date d'échéance (30E/360 ISDA)")
+
+
+# the examples of Henrard's guide (ch. 4 and 5), recomputed by the engine; the guide prints 0.8211... for the second
+# ACT/ACT example, a typo for 2/365 + 1/366
+GUIDE_EXAMPLES = [
+    ("actact_1", "ACT/ACT ISDA", "2010-12-30", "2011-01-02", 3 / 365),
+    ("actact_2", "ACT/ACT ISDA", "2011-12-30", "2012-01-02", 2 / 365 + 1 / 366),
+    ("actact_3", "ACT/ACT ISDA", "2010-12-30", "2013-01-02", 2 + 3 / 365),
+]
+GUIDE_ROLLS = [
+    ("following", "2011-08-18", Roll.FOLLOWING, "2011-09-19"),
+    ("preceding", "2011-08-18", Roll.PRECEDING, "2011-09-16"),
+    ("modified_following", "2011-06-30", Roll.MODIFIED_FOLLOWING, "2011-07-29"),
+    ("bimonthly", "2011-09-15", Roll.MODIFIED_FOLLOWING_BIMONTHLY, "2011-10-14"),
+    ("eom_1", "2011-02-28", None, "2011-03-31"),
+    ("eom_2", "2011-04-29", None, "2011-05-31"),
+    ("eom_3", "2012-02-28", None, "2012-03-28"),
+]
+
+
+@router.post("/rates/daycount")
+def daycount(req: DayCountRequest):
+    """One period under every day count of Henrard's guide (ch. 4), and the guide's examples recomputed."""
+    if req.end <= req.start:
+        raise HTTPException(422, "la date de fin doit suivre la date de début")
+    if not (2000 <= req.start.year <= 2100 and 2000 <= req.end.year <= 2100):
+        raise HTTPException(422, "année possible : 2000 à 2100")
+    kw = {"maturity": req.end if req.is_maturity else None, "frequency": req.frequency, "stub": req.stub, "calendar": req.calendar}
+    rows = []
+    for dc in DayCount:
+        try:
+            rows.append({"convention": dc.value, "value": year_fraction(req.start, req.end, dc, **kw)})
+        except ValueError:
+            rows.append({"convention": dc.value, "value": None})
+    leap = any(date(y, 2, 29) > req.start and date(y, 2, 29) <= req.end for y in range(req.start.year, req.end.year + 1)
+               if (y % 4 == 0 and y % 100 != 0) or y % 400 == 0)
+    examples = [{"id": i, "convention": c, "start": a, "end": b, "expected": e,
+                 "value": year_fraction(date.fromisoformat(a), date.fromisoformat(b), DayCount.ACT_ACT_ISDA)} for i, c, a, b, e in GUIDE_EXAMPLES]
+    rolls = []
+    for i, a, roll, e in GUIDE_ROLLS:
+        got = add_tenor(date.fromisoformat(a), 1, "WEEKEND", roll or Roll.MODIFIED_FOLLOWING, end_of_month=roll is None)
+        rolls.append({"id": i, "start": a, "expected": e, "value": got.isoformat()})
+    return {"days": (req.end - req.start).days, "business_days": business_days_between(req.start, req.end, req.calendar),
+            "leap_day": leap, "rows": rows, "examples": examples, "rolls": rolls}

@@ -96,6 +96,58 @@ Holidays are computed by rule (Easter algorithm, "3rd Monday"…), with no exter
 
 **Where it is used**: FRAs, portfolio caps and floors (schedule rolled back, *modified following*), portfolio bonds (*following* payment, full coupon), market opening hours. Pricers quoted in years, CDS and the bootstrap keep a regular schedule. No half-days; every European exchange follows the Paris calendar.
 
+### 2.5 Complete market conventions
+
+*Files: `qplat/core/conventions.py`, `qplat/core/calendars.py`; reference: Henrard, *Interest Rate Instruments and Market Conventions Guide*, post-LIBOR edition, chapters 4, 5, 20 and 22*
+
+**Day counts.** The thirteen day counts of the guide (2006 ISDA Definitions, 4.16, and ICMA Rule 251). The 30/360 methods all compute
+
+$$
+\frac{360(Y_2-Y_1) + 30(M_2-M_1) + (D_2-D_1)}{360}
+$$
+
+and differ only in how the days are adjusted:
+
+| Day count | Adjustment or formula |
+|---|---|
+| 1/1 | always 1 |
+| 30/360 (US, bond basis) | $D_1 = 31 \to 30$; $D_2 = 31 \to 30$ if $D_1 \in \{30, 31\}$; end-of-month option: end of February to end of February counts as 30 to 30 |
+| 30E/360 (Eurobond basis) | every 31 becomes 30 |
+| 30E/360 ISDA | last day of the month in $D_1 \to 30$; $D_2 = 31$, or end of February other than at maturity, $\to 30$ |
+| 30E+/360 | $D_1 = 31 \to 30$; $D_2 = 31 \to$ the 1st of the next month |
+| ACT/360, ACT/365F | actual days over 360 or 365 |
+| ACT/365A | days over 366 if a 29 February falls in $(d_1, d_2]$, else 365 |
+| NL/365 | days minus the 29 Februarys of $(d_1, d_2]$, over 365 |
+| ACT/365L | coupon: days over 366 if the year of the coupon end $d_3$ is a leap year; annual coupon: if a 29 February falls in $(d_1, d_3]$ |
+| ACT/ACT ISDA | each day counts $1/365$ or $1/366$ depending on its year |
+| ACT/ACT ICMA | $\text{Adjustment}/\text{Freq}$, see below |
+| BUS/252 | business days of $[d_1, d_2)$ in a calendar, over 252 |
+
+For ACT/ACT ICMA, a regular coupon is worth $1/\text{Freq}$ whatever its length in days. A stub is measured against the standard periods, with $m = 12/\text{Freq}$ months:
+
+- short at start: days of the period / days of $[d_2 - m, d_2]$;
+- long at start: with $s_1 = d_2 - m$ and $s_2 = d_2 - 2m$, add 1 to days$(d_1, s_1)$ / days$(s_2, s_1)$;
+- short and long at end: symmetric, from $d_1 + m$ and $d_1 + 2m$.
+
+**Business-day rolls.** *Following*, *preceding* and *modified following* are kept (section 2.4), and *modified following bimonthly* is added: it also goes back when the next business day crosses the 15th of the month. The end-of-month rule is the one of section 2.4, with the month end taken in business days: in 2012, a leap year, 28 February is not a month end.
+
+**Legs and stubs.** The maturity is the start date plus the tenor. The other dates are spaced by the period, counted back from the maturity when the stub is at the start, and forward from the start when it is at the end. A short stub lasts less than one period; a long stub merges with the next period. All dates are first computed unadjusted, then rolled: a swap starting on the 5th pays on the 5th of the intermediate months, even if its maturity is rolled to the 7th.
+
+**IMM dates.** These are the third Wednesdays of March, June, September and December. They bound the periods of 3-month short-rate futures.
+
+**FRA and index deposit.** The period of an $a \times b$ FRA runs from spot $+\,a$ months to spot $+\,b$ months. The deposit underlying the fixing runs from the period start to the start $+\,(b-a)$ months, rolled on its own. The two ends can differ by several days: the guide's table 22.1 gives five EUR cases, with gaps of up to five days.
+
+**What the page shows** (Curves and bonds, Calendars and schedules tab):
+- the schedule, with a length in years and months, the choice of stub and eight day counts, including ACT/ACT ICMA and BUS/252;
+- a period computed under the thirteen day counts, with the rule of each;
+- the guide's examples recomputed by the engine;
+- the markets that use each day count, from the guide's tables 6.1, 21.1 and 23.1.
+
+**Limits.**
+- The engine still values in ACT/365F only (section 2.1); these day counts serve coupon amounts and schedules.
+- The ways of compounding a spread (compounding, flat compounding) are not handled.
+- Two typos of the guide are not carried over: the ACT/ACT example from 30/12/2011 to 02/01/2012 is $2/365 + 1/366 \approx 0.00821$ (the guide prints "0.8211…"); the end-of-month example starting 29 April 2011 lands on 31 May 2011 (the guide prints 2012).
+
 ---
 
 ## 3. Rate curves
@@ -1950,7 +2002,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 345 tests*
+*Folder: `tests/` — 364 tests*
 
 | Reference | Check |
 |---|---|
@@ -1982,6 +2034,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 | CDS | survival of a piecewise curve, closed-form protection leg, credit triangle, exact bootstrap, inverted curve rejected, par CDS with zero value, CS01 ≈ RPV01 × notional × 1 bp, jump-to-default |
 | Merton | calibration round trip, debt = risk-free − put (Black-Scholes), monotonicity in leverage and vol, survival curve, implied vol of a spread |
 | Calendars and FRA | published Easter dates, 2026 NYSE and Fed and 2025 TARGET holidays, 252 NYSE sessions in 2024, rolling and month end, dates of a 5-year EUR swap, bond payments, FRA forward and replication, chained consecutive FRAs |
+| Market conventions (Henrard) | three ACT/ACT ISDA examples, adjustments of the four 30/360 methods, ACT/365A, NL/365, ACT/365L, the four ACT/ACT ICMA stubs, BUS/252 on TARGET, six rolling examples (including bimonthly and end of month), 15-month leg paying at 3, 9 and 15 months, unadjusted intermediate dates, the five FRAs of table 22.1 (fixing, start, end, deposit end), IMM dates |
 | Swaptions | Hull example (2.07), parity, cash settlement against Monte Carlo, implied vol round trips, Greeks; Libor market model: bonds and options on forwards repriced, martingale swap rate, agreement with Rebonato |
 | SABR | Black-Scholes (β = 1, ν = 0) and normal model (β = 0, ν = 0) recovered, ATM cubic, parameter effects and backbone, shifted SABR, calibration round trip, density integrating to 1 and negative density detected, Hagan's formula against Monte Carlo within 0.4 vol point, SABR swaption = Bachelier when ν → 0 |
 | CMS and convexity | Replicated E[S²] = closed forms (Bachelier, Black), replicated Libor in arrears = Black formula, a·S₀ + b = P(0,T_p)/A, closed-form normal adjustment, caplet − floorlet parity on three smiles, zero-vol limit, SABR (β = 0, ν → 0) = normal, adjustment increasing in ν, spread option: parity, ρ = 1, Monte Carlo, price decreasing in ρ |
@@ -2065,6 +2118,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 - Shiller, R. (2000). *Irrational Exuberance*. Princeton University Press (monthly S&P data since 1871).
 - Cox, J., Ingersoll, J. & Ross, S. (1985). *A Theory of the Term Structure of Interest Rates*. Econometrica.
 - Hull, J. & White, A. (1990). *Pricing Interest-Rate-Derivative Securities*. Review of Financial Studies.
+- Henrard, M. (2024). *Interest Rate Instruments and Market Conventions Guide*, post-LIBOR edition. muRisQ and OpenGamma.
 - Hull, J. & White, A. (1994). *Numerical Procedures for Implementing Term Structure Models I: Single-Factor Models*. Journal of Derivatives.
 - Jamshidian, F. (1989). *An Exact Bond Option Formula*. Journal of Finance.
 - Brigo, D. & Mercurio, F. (2006). *Interest Rate Models – Theory and Practice*. Springer.
