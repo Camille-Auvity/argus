@@ -548,6 +548,8 @@ table.replicated th { text-align: left; }
 .about-area h3 { margin: 0 0 6px; font-size: 15px; font-weight: 650; color: var(--text-primary); }
 .about-area p { margin: 0 0 8px; line-height: 1.55; color: var(--text-secondary); }
 .about-links { font-size: 13px; }
+.about-limits ul { margin: 0; padding-left: 18px; color: var(--text-secondary); line-height: 1.55; }
+.about-limits li { margin-bottom: 6px; }
 .about-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; }
 .about-stack { margin: 0; display: grid; gap: 12px; }
 .about-stack > div { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 12px; align-items: baseline; }

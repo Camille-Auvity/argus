@@ -72,6 +72,52 @@ const SOURCES: { name: Pair; what: Pair }[] = [
     what: ["S&P mensuel depuis 1871 : prix, dividendes, bénéfices", "monthly S&P since 1871: prices, dividends, earnings"] },
 ];
 
+/** What Argus does not do (methodology §25 and §18.5, §16.4, §22.2): stated so a reader knows where each number stops. */
+const LIMITS: { title: Pair; items: Pair[] }[] = [
+  {
+    title: ["Modèles", "Models"],
+    items: [
+      ["Taux déterministes dans la plupart des pricers. Hull-White, à un facteur, ne sert qu'aux swaptions et aux obligations callables : sans G2++, toutes les maturités bougent ensemble.",
+        "Deterministic rates in most pricers. Hull-White, a one-factor model, only serves swaptions and callable bonds: without G2++, all maturities move together."],
+      ["Une seule courbe (taux d'État) projette et actualise : pas de construction multi-courbe à partir des cotations OIS.",
+        "A single curve (government rates) both projects and discounts: no multi-curve build from OIS quotes."],
+      ["Heston et volatilité locale sont calibrés séparément : pas de modèle à volatilité locale-stochastique (LSV).",
+        "Heston and local volatility are calibrated separately: no local-stochastic volatility (LSV) model."],
+      ["Future obligataire à un seul livrable, sans option cheapest-to-deliver.",
+        "Bond future with a single deliverable, without the cheapest-to-deliver option."],
+    ],
+  },
+  {
+    title: ["Données", "Data"],
+    items: [
+      ["Yahoo ne diffuse pas de chaînes d'options européennes : pas de smile EUR.",
+        "Yahoo publishes no European option chains: no EUR smile."],
+      ["La volatilité par défaut des pricers est la volatilité réalisée sur un an, pas une volatilité implicite : le prix affiché n'est pas un prix de marché tant qu'on ne la remplace pas.",
+        "The pricers' default volatility is the one-year realised volatility, not an implied one: the price shown is not a market price until it is replaced."],
+      ["Sources gratuites, rafraîchies au mieux toutes les heures en ligne : pas de temps réel. Une source en échec laisse les données du passage précédent.",
+        "Free sources, refreshed at best every hour online: no real time. A failing source leaves the data of the previous run."],
+    ],
+  },
+  {
+    title: ["Risque", "Risk"],
+    items: [
+      ["La VaR à 1 jour rejoue environ deux ans d'historique avec une approximation delta-gamma, et ne couvre que le risque actions ; taux et volatilité passent par les stress tests.",
+        "The 1-day VaR replays about two years of history with a delta-gamma approximation and covers equity risk only; rates and volatility go through the stress tests."],
+      ["Les obligations callables se valorisent sur leur page, pas encore dans le portefeuille.",
+        "Callable bonds are valued on their own page, not yet in the portfolio."],
+    ],
+  },
+  {
+    title: ["Recherche", "Research"],
+    items: [
+      ["Moreira et Muir : la constante de mise à l'échelle est estimée sur tout l'échantillon. Estimée sans regarder le futur, l'alpha baisse nettement (Cederburg, O'Doherty, Wang et Yan, 2020) ; la page permet de tester cette version, un plafond de levier et des coûts.",
+        "Moreira and Muir: the scaling constant is estimated on the full sample. Estimated without look-ahead, the alpha drops markedly (Cederburg, O'Doherty, Wang and Yan, 2020); the page lets you test that version, a leverage cap and costs."],
+      ["Le sentiment des news est la note d'un modèle de langage : il n'est pas validé comme signal de trading.",
+        "News sentiment is a language model's score: it is not validated as a trading signal."],
+    ],
+  },
+];
+
 export default function About() {
   const startTour = useStartTour();
   return (
@@ -123,6 +169,23 @@ export default function About() {
           <Link to="/documentation">{tr("Lire la méthodologie →", "Read the methodology →")}</Link>
         </p>
         <ReplicatedResults />
+      </section>
+
+      <section className="about-section">
+        <h2>{tr("Limites connues", "Known limits")}</h2>
+        <p className="about-prose">
+          {tr("Ce qu'Argus ne fait pas, pour savoir jusqu'où va chaque chiffre. Les extensions possibles sont détaillées dans la méthodologie (section 25).",
+            "What Argus does not do, so that the reach of each number is clear. Possible extensions are set out in the methodology (section 25).")}{" "}
+          <Link to="/documentation">{tr("Lire la méthodologie →", "Read the methodology →")}</Link>
+        </p>
+        <div className="about-areas about-limits">
+          {LIMITS.map((g) => (
+            <article key={g.title[1]} className="about-area">
+              <h3>{t(g.title)}</h3>
+              <ul>{g.items.map((it) => <li key={it[1]}>{t(it)}</li>)}</ul>
+            </article>
+          ))}
+        </div>
       </section>
 
       <section className="about-section about-two">
