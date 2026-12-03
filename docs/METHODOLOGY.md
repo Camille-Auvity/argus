@@ -1980,6 +1980,59 @@ The futures rate is therefore above the forward. The gap grows roughly like $\tf
 - The two-business-day observation shift of the ISDA definition is not applied to the fallbacks.
 - The Hull-White vol of the futures is typed.
 
+### 21.11 Callable and puttable bonds in Hull-White
+
+*Files: `qplat/instruments/fixed_income.py` (`CallableBond`), `qplat/pricers/callable_bond.py`, `api/routers/hull_white.py`; references: Hull, *Options, Futures, and Other Derivatives* (Hull-White tree); Jamshidian (1989); Kalotay, Williams and Fabozzi (1993) for the OAS and the effective duration*
+
+A **callable** bond gives the issuer the right to redeem it at a set price $K$ (clean, per 100) on some coupon dates. It is worth the plain bond minus this Bermudan option, very close to a Bermudan receiver swaption. A **puttable** gives the holder the right to sell it back at $K$: it is worth the bond plus the option.
+
+**Tree.** The Hull-White trinomial tree of section 21.9, fitted to today's curve, is reused. The step divides the coupon period ($\Delta t = $ period$/k$): every coupon date falls at the same offset $\delta \in [0, \Delta t)$ after a step $t_m$. $V_m(x)$ is the value at $t_m$ of the flows paid from $t_m$ onwards:
+
+$$
+V_m = \mathbb{E}\!\left[e^{-(r+s)\Delta t}\,V_{m+1}\right] + \sum_{t_c \in [t_m, t_{m+1})} c\,P(t_m, t_c \mid x)\,e^{-s(t_c - t_m)}
+$$
+
+with $P(t,T\mid x)$ the Hull-White zero-coupon bond in closed form and $s$ the OAS (zero for the model price). On an exercise date $t_e$, the issuer pays $K$ and the coupon of the day, then cancels the later flows:
+
+$$
+V_m \leftarrow \min\!\left(V_m,\ (K + c_e)\,P(t_m, t_e \mid x)\,e^{-s(t_e - t_m)}\right) \qquad \text{(puttable: max, the holder's choice)}
+$$
+
+The decision is taken at $t_m$, at most one step before $t_e$, and exactly at $t_e$ when $\delta = 0$ (a whole-year maturity, as on the page).
+
+**Volatility.** $\sigma$ is fitted to the ATM co-terminal swaptions of the exercise dates: exercise at $k$, end at the bond's maturity. Their normal vol is typed, and so is $a$. The market does the same: the model is fitted to the options that most resemble the bond's.
+
+**European check.** With a single exercise date $T$, the option is European on the remaining flows $a_i$, with strike $K$. Each $P(T,t_i\mid x)$ decreases in $x$, so Jamshidian's decomposition applies: find $x^*$ such that $\sum a_i P(T,t_i\mid x^*) = K$, and
+
+$$
+\text{Call} = \sum_i a_i\,\text{ZBC}\!\left(T, t_i, P(T,t_i\mid x^*)\right)
+$$
+
+The callable is then worth the bond minus this call; the puttable is worth the bond plus the matching put. The page compares the tree with this formula on the first date.
+
+**OAS, effective duration and convexity.** The OAS is the constant spread $s$ added to the short rate that matches a market price once the option is valued. For a bond without option and without volatility, it is the z-spread. The effective duration and convexity come from parallel shifts of the curve by $\pm\Delta y$ ($\Delta y = 10$ bp), at a fixed OAS, revaluing the option each time:
+
+$$
+D = \frac{P_- - P_+}{2P\,\Delta y}, \qquad C = \frac{P_+ + P_- - 2P}{P\,\Delta y^2}
+$$
+
+When rates fall, a callable's price is capped by the call price: its convexity turns negative and its duration shortens.
+
+**Yields.** The page gives the yield to each call date (flows up to $t_e$, redemption at $K$) and the yield to maturity, on the model price. The yield to worst is the smallest of them.
+
+**What the page shows.**
+- The prices with and without the option, the option value, the effective duration and convexity, and the OAS when a market price is typed.
+- The price against a parallel curve shift, which shows the negative convexity.
+- The exercise boundary, as a critical short rate.
+- The effect of $\sigma$ on the price.
+- The yields to each date and the yield to worst.
+
+**Limits.**
+- One factor, as in section 21.9.
+- Swaption vols and the market price are typed: callable bonds are not quoted for free.
+- No notice period between the decision and the redemption, and no issuer credit risk beyond the OAS.
+- The exercise price is the same on every date.
+
 ---
 
 ## 22. Data and orchestration
@@ -2061,7 +2114,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 377 tests*
+*Folder: `tests/` — 388 tests*
 
 | Reference | Check |
 |---|---|
@@ -2100,6 +2153,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 | ZABR | γ = 1: order-0 SABR closed form recovered (9 cases β × ρ), ν = 0: exact local vol, ATM α(F+s)^β, effective local vol consistent with x(K), monotone effect of γ on the wings, PDE: positive density, mass 1 and mean F, calibrated ATM price, convergence to Bachelier, negative Hagan density where the PDE stays positive |
 | Unwind and CDS-bond basis | 400 → 300 bp example, RPV01 recomputed by hand, additive attribution, expected offsetting trade = unwind value, z-spread and asset-swap round trips, zero PECS basis at the CDS price, expected package = cheapness |
 | Hull-White | model bonds = today's curve (closed form and tree, to 1e-12 through Arrow-Debreu prices), tree probabilities in [0, 1], zero-coupon bond options and Jamshidian swaption = short-rate Monte Carlo, parities, Ho-Lee limit (a → 0), tree European swaption = Jamshidian, Bermudan ≥ max of the Europeans and stable in the number of steps, calibration round trip, Bermudan premium increasing in a |
+| Callable bonds | tree without option = discounting on the curve, a single call date = bond − Jamshidian call (and puttable = bond + put) on three dates and strikes, call − put parity of bond options, callable < European < straight, unreachable call price → plain bond, price decreasing in σ, no-volatility limit = deterministic optimal redemption, convergence, OAS round trip and equal to the z-spread without option, effective duration = curve duration, callable shorter and negatively convex, yield to worst |
 | €STR, SOFR and OIS | ECB 1M and 3M and New York Fed 30- and 90-day compounded averages recomputed from the real fixings (up to the publication rounding), €STR and SOFR index ratios, compounding over a weekend and a start off a business day, tables 6.1, 21.1, 8.3 and 8.4, OIS: floating leg = Σ (P(s)/P(e) − 1) P(p), zero value at par, closed-form par rate of a single period, seasoned swap on fixings, futures: IMM dates and calendar month, expired contracts = fixings, no convexity without vol, positive, increasing and of the Ho-Lee order, Hull-White expectation against Monte Carlo, fallback rate |
 | API | routes tested on a synthetic test database, including an option chain generated by Heston; English responses |
 
@@ -2112,7 +2166,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 - **Bond future**: no *cheapest-to-deliver* option or convexity adjustment.
 - **European options**: Yahoo does not publish option chains for Europe, so there is no EUR smile.
 - **OIS curve**: a single curve (government yields) projects and discounts; a multi-curve build from OIS quotes would separate the two (section 21.10).
-- **Rates**: deterministic for most pricers. The Hull-White model (section 21.9) is used for now only for European and Bermudan swaptions; it could also value callable bonds or rate structured products, and a two-factor model (G2++) would decorrelate maturities.
+- **Rates**: deterministic for most pricers. The Hull-White model (sections 21.9 and 21.11) values European and Bermudan swaptions and callable bonds; it could also value rate structured products, and a two-factor model (G2++) would decorrelate maturities.
 
 ---
 
@@ -2186,3 +2240,4 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 - Hull, J. & White, A. (1994). *Numerical Procedures for Implementing Term Structure Models I: Single-Factor Models*. Journal of Derivatives.
 - Jamshidian, F. (1989). *An Exact Bond Option Formula*. Journal of Finance.
 - Brigo, D. & Mercurio, F. (2006). *Interest Rate Models – Theory and Practice*. Springer.
+- Kalotay, A., Williams, G. and Fabozzi, F. (1993). *A Model for Valuing Bonds and Embedded Options*. Financial Analysts Journal.

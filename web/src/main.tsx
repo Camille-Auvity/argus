@@ -48,6 +48,7 @@ const SwaptionPage = lazy(() => import("./pages/Swaptions"));
 const SabrPage = lazy(() => import("./pages/Sabr"));
 const CmsPage = lazy(() => import("./pages/Cms"));
 const HullWhitePage = lazy(() => import("./pages/HullWhite"));
+const CallablePage = lazy(() => import("./pages/Callable"));
 const FxPage = lazy(() => import("./pages/RatesFx").then((m) => ({ default: m.FxPage })));
 const Variance = lazy(() => import("./pages/Variance"));
 const ReplicationPage = lazy(() => import("./pages/Variance").then((m) => ({ default: m.ReplicationPage })));
@@ -134,6 +135,7 @@ createRoot(document.getElementById("root")!).render(
                     <Route path="sabr" element={<SabrPage />} />
                     <Route path="cms" element={<CmsPage />} />
                     <Route path="hull-white" element={<HullWhitePage />} />
+                    <Route path="callable" element={<CallablePage />} />
                     <Route path="fx" element={<FxPage />} />
                   </Route>
                   <Route path="/credit" element={<Credit />}>

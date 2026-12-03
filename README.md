@@ -88,7 +88,7 @@ web/                      frontend React + TypeScript (Vite, ECharts, TanStack Q
 docs/                     documentation technique (formules) ; DONNEES_BLOOMBERG.md : données à récupérer sur un terminal
 run.py                    lanceur (build du frontend + serveur)
 scripts/refresh.py        point d'entrée du scheduler (cron)
-tests/                    377 tests (moteur, modèles, risques, données, API)
+tests/                    388 tests (moteur, modèles, risques, données, API)
 ```
 
 1. **Moteur** (`instruments`, `pricers`, `curves`) : numpy/scipy uniquement. Aucune dépendance à l'affichage ni au stockage.
@@ -139,6 +139,7 @@ Chaque page de pricing porte un encart « D'où viennent ces chiffres ? » : ori
 - **Options de taux et de change** : caps et floors (Black-76 ou Bachelier) sur les courbes USD et EUR, avec parité, strike ATM, vol plate implicite, DV01, vega et détail des caplets ; options EUR/USD en Garman-Kohlhagen (deux rhos, deltas spot / forward / ajusté de la prime), smile construit sur ATM, risk reversal et butterfly 25Δ (butterfly de smile à la Clark, interpolation Vanna-Volga, densité risque-neutre).
 - **SABR** : formule de Hagan, α déduit de la vol ATM, effet des paramètres et backbone, densité, Monte Carlo de contrôle ; calibration sur le smile réel des options actions ; swaptions valorisées sur le smile SABR ; ZABR (vol de vol en z^γ) résolu par caractéristiques pour tout γ, et smile sans arbitrage par EDP sur la vol locale effective, comparé à la densité négative de Hagan.
 - **Hull-White** : modèle à un facteur calé exactement sur la courbe (G1++), swaptions européennes en formule fermée (Jamshidian), swaptions bermudéennes par arbre trinomial avec frontière d'exercice, calibration sur la rangée co-terminale et effet du retour à la moyenne.
+- **Obligations callables et puttables** : arbre de Hull-White calé sur la courbe et sur les swaptions co-terminales des dates d'exercice, valeur de l'option, OAS à partir d'un prix de marché, duration et convexité effectives (convexité négative de la callable), frontière d'exercice, rendements à chaque date et rendement au pire.
 - **Swaptions** : Black-76 et Bachelier, règlement en swap ou en cash, vols implicites, et caps contre swaptions dans un modèle de marché Libor.
 - **CMS et convexité** : coupon CMS ajusté par réplication sur le smile des swaptions (normal, Black ou SABR, modèle linéaire du taux swap terminal), caplets et floorlets CMS, Libor in arrears (réplication contre formule de Black), spread options CMS en Bachelier avec profil de corrélation et Monte Carlo de contrôle.
 - **FRA et calendriers** : dates de marché (spot, fixing, *modified following*, fin du dépôt de l'index), forward, règlement et réplication ; jours fériés par devise et par bourse, échéanciers avec périodes irrégulières (stubs), et les treize bases de calcul du guide de conventions de Henrard (30E/360 ISDA, ACT/365L, ACT/ACT ICMA, BUS/252…).
@@ -186,6 +187,7 @@ Elle ouvre la boîte noire de chaque méthode. Les chiffres viennent des mêmes 
 - ZABR : formule fermée SABR retrouvée pour γ = 1, EDP à densité positive, masse et moyenne conservées.
 - Hull-White : courbe du jour reprise par la formule fermée et par l'arbre, Jamshidian et options sur zéro-coupon contre Monte Carlo du taux court, limite de Ho-Lee, bermudéenne ≥ européennes, calibration aller-retour.
 - €STR et SOFR : moyennes composées 1M et 3M de la BCE et 30 et 90 jours de la Fed de New York retrouvées à partir des fixings réels, index sur un an, OIS de valeur nulle au pair, convexité des futures de Hull-White contre Monte Carlo.
+- Obligations callables : une seule date de call = obligation moins le call de Jamshidian, limite sans volatilité = rachat optimal déterministe, OAS = z-spread sans option, duration effective = duration de la courbe.
 - Conventions de marché : exemples du guide de Henrard (ACT/ACT ISDA, reports, fin de mois) et les cinq FRA de sa table 22.1, date par date.
 - CMS : réplication contre formules fermées (Bachelier, Black, Libor in arrears), parité caplet − floorlet sur trois smiles, spread option contre Monte Carlo.
 - Données : aller-retour SQLite, idempotence des news, pipeline de sentiment avec un client Claude simulé.

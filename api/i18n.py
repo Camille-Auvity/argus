@@ -98,6 +98,8 @@ EXACT: dict[str, str] = {
     "pas d'historique VIX / SPY en base — lancez le rafraîchissement des taux": "no VIX / SPY history stored — run the rates refresh",
     "aucune chaîne SPY en base": "no SPY option chain stored", "pas de courbe USD": "no USD curve",
     "le swap est déjà échu": "the swap has already matured",
+    "le premier exercice doit précéder l'échéance": "the first exercise must come before maturity",
+    "prix de marché incompatible avec le modèle": "market price inconsistent with the model",
     "le swap démarre avant le premier fixing en base": "the swap starts before the first stored fixing",
     "Yahoo Finance ne diffuse pas de chaînes d'options pour ce marché": "Yahoo Finance does not publish option chains for this market",
     "aucune chaîne d'options en base": "no option chain stored",

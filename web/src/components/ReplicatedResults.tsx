@@ -52,7 +52,7 @@ export function ReplicatedResults() {
         </table>
       </div>
       <p className="caption-note">
-        {tr("Chaque valeur est vérifiée par la suite de 377 tests automatisés ; les formules sont dans la ",
+        {tr("Chaque valeur est vérifiée par la suite de 388 tests automatisés ; les formules sont dans la ",
           "Every value is checked by the suite of 364 automated tests; the formulas are in the ")}
         <Link to="/documentation">{tr("documentation méthodologique", "methodology document")}</Link>.
       </p>

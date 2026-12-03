@@ -91,6 +91,24 @@ class HullWhite:
         """Caplet (phi = 1) or floorlet on the simple rate of [start, end] paid at end: (1 + tau K) bond put (call)."""
         return (1 + tau * K) * self.zcb_option(start, end, 1 / (1 + tau * K), -phi)
 
+    def bond_option(self, T: float, times, amounts, K: float, phi: int = 1) -> float:
+        """Option expiring at T on the flows `amounts` paid at `times` (> T), strike K paid at T (call phi = 1). Every
+        P(T, t_i | x) decreases in x, so Jamshidian splits it into zero-coupon options struck at P(T, t_i | x*), where
+        sum a_i P(T, t_i | x*) = K."""
+        times, amounts = np.asarray(times, float), np.asarray(amounts, float)
+
+        def f(x):
+            return float(np.dot(amounts, self.discount(T, times, x))) - K
+
+        lo, hi = -0.5, 0.5
+        while f(lo) < 0:
+            lo *= 2
+        while f(hi) > 0:
+            hi *= 2
+        xs = brentq(f, lo, hi, xtol=1e-14)
+        X = self.discount(T, times, xs)
+        return float(np.dot(amounts, self.ratio_option(T, T, times, X, phi)))
+
     def _coupons(self, sw) -> np.ndarray:
         c = sw.strike * np.asarray(sw.accruals, float)
         c[-1] += 1.0

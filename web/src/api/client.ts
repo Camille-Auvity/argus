@@ -803,7 +803,22 @@ export interface HWResponse {
   tree: { steps: number; dt: number; jmax: number; dx: number; curve_error: number };
   provenance?: Provenance | null;
 }
-export const hullWhiteApi = { price: (req: HWRequest) => post<HWResponse>("/api/hull-white/price", req) };
+export interface CallableRequest {
+  currency: "USD" | "EUR"; maturity_years: number; coupon: number; frequency: 1 | 2; kind: "callable" | "puttable"; first_exercise_years: number;
+  schedule: "coupon" | "annual" | "once"; strike: number; calibrate: "sigma" | "none"; vol: number; a: number; sigma: number; market_price: number | null; steps_per_year: number;
+}
+export interface CallableResponse {
+  a: number; sigma: number; rmse_bp: number | null; strip: { expiry: number; tenor: number; market: number; model: number }[]; oas: number | null;
+  price: number; straight: number; straight_tree: number; option: number; dates: number[]; boundary: { time: number; rate: number | null }[];
+  effective: { duration: number; convexity: number }; effective_straight: { duration: number; convexity: number };
+  profile: { shift_bp: number[]; bond: number[]; straight: number[] }; by_sigma: { sigma: number[]; price: number[] };
+  ytm: number; yields: { date: number; yield: number }[]; worst: number; european: { date: number; tree: number; closed: number };
+  tree: { steps: number; dt: number }; provenance?: Provenance | null;
+}
+export const hullWhiteApi = {
+  price: (req: HWRequest) => post<HWResponse>("/api/hull-white/price", req),
+  callable: (req: CallableRequest) => post<CallableResponse>("/api/hull-white/callable", req),
+};
 
 export const swaptionApi = {
   price: (req: SwaptionRequest) => post<SwaptionResponse>("/api/swaptions/price", req),

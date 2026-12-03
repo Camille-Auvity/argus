@@ -591,3 +591,15 @@ def test_rfr_endpoints(client):
     assert all(c["ok"] for c in fut["provenance"]["checks"]) and fut["rows"]["quarterly"][-1]["convexity"] > 0
     conv = client.get("/api/rfr/conventions").json()
     assert len(conv["spreads"]) == 39 and {r["index"] for r in conv["rates"]} == {"ESTR"}
+
+
+def test_callable_bond_endpoint(client):
+    out = client.post("/api/hull-white/callable", json={"currency": "USD", "maturity_years": 8, "first_exercise_years": 2}).json()
+    assert all(c["ok"] for c in out["provenance"]["checks"])
+    assert out["price"] < out["straight"] and out["option"] > 0 and out["effective"]["duration"] < out["effective_straight"]["duration"]
+    put = client.post("/api/hull-white/callable", json={"currency": "USD", "maturity_years": 8, "first_exercise_years": 2, "kind": "puttable"}).json()
+    assert put["price"] > put["straight"]
+    oas = client.post("/api/hull-white/callable", json={"currency": "USD", "maturity_years": 8, "first_exercise_years": 2,
+                                                        "market_price": out["price"] - 1}).json()
+    assert oas["oas"] > 0 and abs(oas["price"] - (out["price"] - 1)) < 1e-6
+    assert client.post("/api/hull-white/callable", json={"maturity_years": 5, "first_exercise_years": 5}).status_code == 422

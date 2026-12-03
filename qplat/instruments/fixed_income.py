@@ -80,3 +80,26 @@ class BondFuture(Instrument):
     def __post_init__(self):
         if not 0 < self.delivery < self.bond.maturity:
             raise ValueError("delivery must be between today and bond maturity")
+
+
+@dataclass(frozen=True, kw_only=True)
+class CallableBond(Instrument):
+    """Fixed-coupon bond with embedded Bermudan options, priced by ``qplat.pricers.callable_bond``.
+
+    ``call_times`` (issuer) and ``put_times`` (holder) must be coupon dates of ``bond``; the strike is a clean price
+    per ``bond.face`` (100 = par). On exercise the coupon of that date is paid and every later flow is cancelled.
+    """
+
+    bond: FixedRateBond
+    call_times: tuple[float, ...] = ()
+    call_prices: tuple[float, ...] = ()
+    put_times: tuple[float, ...] = ()
+    put_prices: tuple[float, ...] = ()
+
+    def __post_init__(self):
+        if len(self.call_times) != len(self.call_prices) or len(self.put_times) != len(self.put_prices):
+            raise ValueError("each exercise date needs a strike")
+        coupons = self.bond.coupon_times()
+        for t in (*self.call_times, *self.put_times):
+            if not np.any(np.abs(coupons - t) < 1e-6):
+                raise ValueError("exercise dates must be coupon dates")

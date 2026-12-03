@@ -1980,6 +1980,59 @@ Le taux du future dépasse donc le forward. L'écart croît à peu près comme $
 - Le décalage d'observation de deux jours ouvrés de la définition ISDA n'est pas appliqué aux fallbacks.
 - La vol de Hull-White des futures est saisie.
 
+### 21.11 Obligations callables et puttables dans Hull-White
+
+*Fichiers : `qplat/instruments/fixed_income.py` (`CallableBond`), `qplat/pricers/callable_bond.py`, `api/routers/hull_white.py` ; références : Hull, *Options, Futures, and Other Derivatives* (arbre de Hull-White) ; Jamshidian (1989) ; Kalotay, Williams et Fabozzi (1993) pour l'OAS et la duration effective*
+
+Une obligation **callable** donne à l'émetteur le droit de la rembourser à un prix fixé $K$ (pied de coupon, pour 100) à certaines dates de coupon. Elle vaut l'obligation classique moins cette option bermudéenne, très proche d'une swaption bermudéenne receveuse. Une **puttable** donne au porteur le droit de la revendre au prix $K$ : elle vaut l'obligation plus l'option.
+
+**Arbre.** On reprend l'arbre trinomial de Hull-White de la section 21.9, calé sur la courbe du jour. Le pas divise la période des coupons ($\Delta t = $ période$/k$) : toutes les dates de coupon tombent au même décalage $\delta \in [0, \Delta t)$ après un pas $t_m$. $V_m(x)$ est la valeur en $t_m$ des flux payés à partir de $t_m$ :
+
+$$
+V_m = \mathbb{E}\!\left[e^{-(r+s)\Delta t}\,V_{m+1}\right] + \sum_{t_c \in [t_m, t_{m+1})} c\,P(t_m, t_c \mid x)\,e^{-s(t_c - t_m)}
+$$
+
+avec $P(t,T\mid x)$ le zéro-coupon de Hull-White en formule fermée et $s$ l'OAS (nul pour le prix du modèle). À une date d'exercice $t_e$, l'émetteur paie $K$ et le coupon du jour, puis annule les flux suivants :
+
+$$
+V_m \leftarrow \min\!\left(V_m,\ (K + c_e)\,P(t_m, t_e \mid x)\,e^{-s(t_e - t_m)}\right) \qquad \text{(puttable : max, au choix du porteur)}
+$$
+
+La décision est prise en $t_m$, au plus un pas avant $t_e$, et exactement en $t_e$ quand $\delta = 0$ (cas d'une échéance entière, comme sur la page).
+
+**Volatilité.** $\sigma$ est calée sur les swaptions ATM co-terminales des dates d'exercice : exercice en $k$, fin à l'échéance de l'obligation. Leur vol normale est saisie, $a$ aussi. Le marché procède de la même façon : on cale le modèle sur les options qui ressemblent le plus à celle de l'obligation.
+
+**Contrôle européen.** Avec une seule date d'exercice $T$, l'option est européenne sur les flux restants $a_i$, de strike $K$. Chaque $P(T,t_i\mid x)$ décroît en $x$, donc la décomposition de Jamshidian s'applique : on cherche $x^*$ tel que $\sum a_i P(T,t_i\mid x^*) = K$, et
+
+$$
+\text{Call} = \sum_i a_i\,\text{ZBC}\!\left(T, t_i, P(T,t_i\mid x^*)\right)
+$$
+
+La callable vaut alors l'obligation moins ce call ; la puttable vaut l'obligation plus le put correspondant. La page compare l'arbre à cette formule sur la première date.
+
+**OAS, duration et convexité effectives.** L'OAS est le spread constant $s$ ajouté au taux court qui fait retrouver un prix de marché, une fois l'option valorisée. Pour une obligation sans option et sans volatilité, c'est le z-spread. La duration et la convexité effectives se calculent en choquant la courbe en parallèle de $\pm\Delta y$ ($\Delta y = 10$ bp), à OAS fixé, et en revalorisant l'option à chaque fois :
+
+$$
+D = \frac{P_- - P_+}{2P\,\Delta y}, \qquad C = \frac{P_+ + P_- - 2P}{P\,\Delta y^2}
+$$
+
+Quand les taux baissent, le prix d'une callable bute sur le prix de call : sa convexité devient négative et sa duration raccourcit.
+
+**Rendements.** La page donne le rendement à chaque date de call (flux jusqu'à $t_e$, remboursement à $K$) et le rendement à l'échéance, sur le prix du modèle. Le rendement au pire (*yield to worst*) est le plus petit d'entre eux.
+
+**Ce que montre la page.**
+- Les prix avec et sans option, la valeur de l'option, la duration et la convexité effectives, et l'OAS si un prix de marché est saisi.
+- Le prix selon un choc parallèle de la courbe, qui fait apparaître la convexité négative.
+- La frontière d'exercice, en taux court critique.
+- L'effet de $\sigma$ sur le prix.
+- Les rendements à chaque date et le rendement au pire.
+
+**Limites.**
+- Un seul facteur, comme en section 21.9.
+- Les vols de swaptions et le prix de marché sont saisis : les obligations callables ne sont pas cotées gratuitement.
+- Pas de délai de préavis entre la décision et le remboursement, ni de risque de crédit de l'émetteur en dehors de l'OAS.
+- Le prix d'exercice est le même à toutes les dates.
+
 ---
 
 ## 22. Données et orchestration
@@ -2061,7 +2114,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 377 tests*
+*Dossier : `tests/` — 388 tests*
 
 | Référence | Vérification |
 |---|---|
@@ -2100,6 +2153,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 | ZABR | γ = 1 : formule fermée SABR d'ordre 0 retrouvée (9 cas β × ρ), ν = 0 : vol locale exacte, ATM α(F+s)^β, vol locale effective cohérente avec x(K), effet monotone de γ sur les ailes, EDP : densité positive, masse 1 et moyenne F, prix ATM calibré, convergence vers Bachelier, densité de Hagan négative là où l'EDP reste positive |
 | Unwind et base CDS-obligation | exemple 400 → 300 bp, RPV01 recalculé à la main, décomposition additive, espérance de la position opposée = valeur d'unwind, z-spread et asset swap aller-retour, base PECS nulle au prix CDS, espérance du montage = décote |
 | Hull-White | obligations du modèle = courbe du jour (formule fermée et arbre, à 1e-12 par les prix d'Arrow-Debreu), probabilités de l'arbre dans [0, 1], options sur zéro-coupon et swaption de Jamshidian = Monte Carlo du taux court, parités, limite de Ho-Lee (a → 0), swaption européenne de l'arbre = Jamshidian, bermudéenne ≥ max des européennes et stable en nombre de pas, calibration aller-retour, prime de la bermudéenne croissante en a |
+| Obligations callables | arbre sans option = actualisation sur la courbe, une seule date de call = obligation − call de Jamshidian (et puttable = obligation + put) sur trois dates et strikes, parité call − put des options sur obligation, callable < européenne < sans option, prix de call inaccessible → obligation classique, prix décroissant en σ, limite sans volatilité = rachat optimal déterministe, convergence, OAS aller-retour et égal au z-spread sans option, duration effective = duration de la courbe, callable plus courte et de convexité négative, rendement au pire |
 | €STR, SOFR et OIS | moyennes composées 1M et 3M de la BCE et 30 et 90 jours de la Fed de New York recalculées à partir des fixings réels (à l'arrondi de publication près), rapports d'index €STR et SOFR, composition sur un week-end et départ hors jour ouvré, tables 6.1, 21.1, 8.3 et 8.4, OIS : jambe variable = Σ (P(s)/P(e) − 1) P(p), valeur nulle au pair, taux pair d'une période en formule fermée, swap en vie sur fixings, futures : dates IMM et mois civil, contrats échus = fixings, convexité nulle sans vol, positive, croissante et de l'ordre de Ho-Lee, espérance de Hull-White contre Monte Carlo, taux de fallback |
 | API | routes testées sur une base de test synthétique, dont une chaîne d'options générée par Heston ; réponses en anglais |
 
@@ -2112,7 +2166,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 - **Future obligataire** : sans option *cheapest-to-deliver* ni ajustement de convexité.
 - **Options européennes** : Yahoo ne diffuse pas de chaînes d'options pour l'Europe, donc pas de smile EUR.
 - **Courbe OIS** : une seule courbe (taux d'État) projette et actualise ; une construction multi-courbe à partir de cotations OIS séparerait les deux (section 21.10).
-- **Taux** : déterministes pour la plupart des pricers. Le modèle de Hull-White (section 21.9) ne sert pour l'instant qu'aux swaptions européennes et bermudéennes ; il pourrait aussi valoriser les obligations callables ou les produits structurés de taux, et un modèle à deux facteurs (G2++) décorrélerait les maturités.
+- **Taux** : déterministes pour la plupart des pricers. Le modèle de Hull-White (sections 21.9 et 21.11) valorise les swaptions européennes et bermudéennes et les obligations callables ; il pourrait aussi valoriser les produits structurés de taux, et un modèle à deux facteurs (G2++) décorrélerait les maturités.
 
 ---
 
@@ -2186,3 +2240,4 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 - Hull, J. & White, A. (1994). *Numerical Procedures for Implementing Term Structure Models I: Single-Factor Models*. Journal of Derivatives.
 - Jamshidian, F. (1989). *An Exact Bond Option Formula*. Journal of Finance.
 - Brigo, D. & Mercurio, F. (2006). *Interest Rate Models – Theory and Practice*. Springer.
+- Kalotay, A., Williams, G. et Fabozzi, F. (1993). *A Model for Valuing Bonds and Embedded Options*. Financial Analysts Journal.
