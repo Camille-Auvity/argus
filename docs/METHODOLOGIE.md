@@ -941,13 +941,7 @@ Chaque position est valorisée avec le pricer adapté :
 | Cap / floor | caplets en Black-76 ou Bachelier sur la courbe de la devise (section 21.1) ; strike ATM figé à l'ajout ; quantité = nominal |
 | Swap de variance | variance réalisée depuis le départ (historique) + strike juste de la durée restante répliqué sur la surface SVI (section 12.5) ; quantité = notionnel vega |
 | Option de change | Garman-Kohlhagen à la vol du smile de la position (ATM, RR et BF saisis) au strike ; sous-jacent EUR/USD ; quantité = nominal en EUR |
-| Calendriers et FRA | dates de Pâques publiées, fériés NYSE et Fed 2026 et TARGET 2025, 252 séances NYSE en 2024, reports et fin de mois, dates d'un swap EUR 5 ans, paiements d'obligation, forward et réplication du FRA, FRA consécutifs chaînés |
-| Swaptions | exemple de Hull (2,07), parité, règlement cash contre Monte Carlo, vols implicites aller-retour, grecques ; modèle de marché Libor : obligations et options sur forwards repricées, taux swap martingale, accord avec Rebonato |
-| SABR | Black-Scholes (β = 1, ν = 0) et modèle normal (β = 0, ν = 0) retrouvés, cubique ATM, sens des paramètres et backbone, SABR décalé, calibration aller-retour, densité d'intégrale 1 et densité négative détectée, formule de Hagan contre Monte Carlo à 0,4 point de vol, swaption SABR = Bachelier quand ν → 0 |
-| CMS et convexité | Réplication de E[S²] = formules fermées (Bachelier, Black), Libor in arrears répliqué = formule de Black, a·S₀ + b = P(0,T_p)/A, ajustement normal fermé, parité caplet − floorlet sur trois smiles, limite à vol nulle, SABR (β = 0, ν → 0) = normal, ajustement croissant en ν, spread option : parité, ρ = 1, Monte Carlo, prix décroissant en ρ |
-| ZABR | γ = 1 : formule fermée SABR d'ordre 0 retrouvée (9 cas β × ρ), ν = 0 : vol locale exacte, ATM α(F+s)^β, vol locale effective cohérente avec x(K), effet monotone de γ sur les ailes, EDP : densité positive, masse 1 et moyenne F, prix ATM calibré, convergence vers Bachelier, densité de Hagan négative là où l'EDP reste positive |
 | CDS | bootstrap de la courbe de spreads de la position, puis jambes ISDA (section 20) ; quantité = nominal, positive pour un acheteur de protection |
-| Unwind et base CDS-obligation | exemple 400 → 300 bp, RPV01 recalculé à la main, décomposition additive, espérance de la position opposée = valeur d'unwind, z-spread et asset swap aller-retour, base PECS nulle au prix CDS, espérance du montage = décote |
 
 **Données de marché** : dernier cours, dividende, courbe de la devise. La volatilité est la vol ATM de la surface SVI à la maturité de la position quand le sous-jacent a des options cotées, sinon la vol réalisée sur un an.
 
@@ -1801,6 +1795,81 @@ Le schéma est entièrement implicite : 100 pas de temps, 1 201 strikes de $F - 
 
 **Limites.** Le développement est d'ordre 0 en $T$. La vol locale effective ne reproduit pas exactement la dynamique stochastique aux longues échéances. La queue droite est coupée au bord de la grille ; la masse qui reste au bord est affichée.
 
+### 21.9 Modèle de Hull-White et swaptions bermudéennes
+
+*Fichiers : `qplat/models/hull_white.py`, `api/routers/hull_white.py`*
+
+Le modèle de Hull-White à un facteur (Hull et White, 1990) est un Vasicek (section 19.7) dont la dérive dépend du temps :
+
+$$
+dr_t = [\theta(t) - a\,r_t]\,dt + \sigma\,dW_t
+$$
+
+On l'écrit sous la forme G1++ de Brigo et Mercurio : $r_t = x_t + \varphi(t)$ avec $dx_t = -a\,x_t\,dt + \sigma\,dW_t$, $x_0 = 0$, et
+
+$$
+\varphi(t) = f(0,t) + \frac{\sigma^2}{2a^2}\left(1 - e^{-at}\right)^2
+$$
+
+Ce choix de $\varphi$ fait reprendre exactement au modèle la courbe du jour, quels que soient $a$ et $\sigma$.
+
+**Zéro-coupons.** Le prix d'un zéro-coupon est exponentiel-affine en $x$ :
+
+$$
+P(t,T \mid x) = \frac{P(0,T)}{P(0,t)}\exp\Big\{\tfrac12\big[V(t,T) - V(0,T) + V(0,t)\big] - B(t,T)\,x\Big\}, \qquad B(t,T) = \frac{1 - e^{-a(T-t)}}{a}
+$$
+
+$$
+V(t,T) = \frac{\sigma^2}{a^2}\left[T - t + \frac{2}{a}e^{-a(T-t)} - \frac{1}{2a}e^{-2a(T-t)} - \frac{3}{2a}\right]
+$$
+
+**Options européennes.** Sous la mesure forward de maturité $T_0$, le rapport $R_i = P(T,T_i)/P(T,T_0)$ est log-normal en $T$, de vol
+
+$$
+\sigma_i = \big[B(T,T_i) - B(T,T_0)\big]\sqrt{\frac{\sigma^2(1 - e^{-2aT})}{2a}}
+$$
+
+Les options sur zéro-coupon et les caplets ont donc une formule de type Black. Une swaption est une option sur une obligation à coupons $c_i$ (le taux fixe, plus le nominal à la fin). Chaque $R_i$ décroît en $x$, donc l'astuce de Jamshidian (1989) s'applique : on cherche le niveau $x^*$ où le swap vaut zéro, et la swaption payeuse est la somme $\sum_i c_i \cdot \text{Put}(R_i, X_i)$ avec $X_i = R_i(x^*)$. La receveuse est la somme des calls.
+
+**Arbre trinomial.** L'arbre de Hull et White (1994) se construit en deux temps. D'abord, un arbre symétrique sur $x$ :
+
+$$
+M = e^{-a\Delta t} - 1, \qquad V = \frac{\sigma^2(1 - e^{-2a\Delta t})}{2a}, \qquad \Delta x = \sqrt{3V}, \qquad j_{max} = \left\lceil \frac{0{,}184}{a\Delta t}\right\rceil
+$$
+
+Au nœud $j$, les probabilités du branchement normal (vers $j+1$, $j$, $j-1$) sont $p_u = \tfrac16 + \tfrac12(j^2M^2 + jM)$, $p_m = \tfrac23 - j^2M^2$ et $p_d = \tfrac16 + \tfrac12(j^2M^2 - jM)$. Aux bords $\pm j_{max}$, le branchement se replie vers l'intérieur (vers $j$, $j \mp 1$, $j \mp 2$), ce qui garde toutes les probabilités positives. Ensuite, on décale chaque pas de $\alpha_m$, choisi par induction avant sur les prix d'Arrow-Debreu $Q_{m,j}$ :
+
+$$
+\alpha_m = \frac{1}{\Delta t}\ln\frac{\sum_j Q_{m,j}\, e^{-j\Delta x\,\Delta t}}{P(0, t_{m+1})}
+$$
+
+L'arbre reprend ainsi la courbe du jour à la précision machine.
+
+**Bermudéenne.** Une swaption bermudéenne donne le droit d'entrer, à l'une des dates $T_k$, dans le swap qui court jusqu'à la même date finale au même strike. On remonte l'arbre ; à chaque date d'exercice, la valeur au nœud vaut
+
+$$
+V_m = \max\big(\text{swap}_k(x_m),\ \mathbb{E}[e^{-r\Delta t}V_{m+1}]\big)
+$$
+
+Le swap est valorisé au nœud par les zéro-coupons fermés ci-dessus. La frontière d'exercice est le niveau de $x$ (converti en taux swap) au-delà duquel exercer vaut mieux qu'attendre.
+
+**Calibration.** On ajuste $\sigma$ (ou $a$ et $\sigma$) aux swaptions européennes co-terminales, par moindres carrés sur les prix relatifs $V_k^{HW}/V_k^{marché} - 1$ (prix de Jamshidian). Les prix de marché viennent d'une vol normale saisie par l'utilisateur.
+
+**Rôle de $a$.** Avec un seul facteur, toutes les maturités sont mues par le même brownien, et $a$ amortit les chocs sur les taux longs. C'est donc $a$ qui règle la corrélation effective entre les swaps des différentes dates d'exercice. À rangée de vols européennes identique, une valeur plus forte de $a$ rend la bermudéenne plus chère. $a$ ne se lit pas sur les européennes seules : c'est un paramètre de risque de modèle. La page le montre en recalant $\sigma$ pour plusieurs valeurs de $a$.
+
+**Ce que montre la page.**
+- La rangée co-terminale : prix de marché, prix du modèle et prix de la bermudéenne.
+- La frontière d'exercice, en taux swap.
+- L'effet du retour à la moyenne $a$.
+- Les vols de caplets ATM implicites du modèle.
+- Les contrôles : l'arbre reprend la courbe, l'arbre est égal à Jamshidian sur chaque européenne, et la bermudéenne vaut au moins la plus chère des européennes.
+
+**Limites.**
+- Un seul facteur : pente et courbure ne bougent pas indépendamment.
+- Le modèle est gaussien : les taux peuvent devenir négatifs, et le smile n'est pas reproduit.
+- Les dates d'exercice sont ramenées au pas de l'arbre le plus proche (un demi-pas au plus).
+- Les vols de swaptions sont des hypothèses saisies, car elles ne sont pas diffusées gratuitement.
+
 ---
 
 ## 22. Données et orchestration
@@ -1881,7 +1950,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 338 tests*
+*Dossier : `tests/` — 345 tests*
 
 | Référence | Vérification |
 |---|---|
@@ -1912,6 +1981,13 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 | Options de change | Garman-Kohlhagen = Black-Scholes avec dividende étranger, parité, grecques par différences finies, aller-retour delta ↔ strike, straddle delta-neutre, Vanna-Volga reprice les piliers, smile plat, strangle de marché repricé, densité positive |
 | CDS | survie d'une courbe par morceaux, jambe de protection en formule fermée, triangle du crédit, bootstrap exact, rejet d'une courbe inversée, CDS au pair de valeur nulle, CS01 ≈ RPV01 × nominal × 1 bp, jump-to-default |
 | Merton | aller-retour de la calibration, dette = sans risque − put (Black-Scholes), monotonie en levier et en vol, courbe de survie, vol implicite d'un spread |
+| Calendriers et FRA | dates de Pâques publiées, fériés NYSE et Fed 2026 et TARGET 2025, 252 séances NYSE en 2024, reports et fin de mois, dates d'un swap EUR 5 ans, paiements d'obligation, forward et réplication du FRA, FRA consécutifs chaînés |
+| Swaptions | exemple de Hull (2,07), parité, règlement cash contre Monte Carlo, vols implicites aller-retour, grecques ; modèle de marché Libor : obligations et options sur forwards repricées, taux swap martingale, accord avec Rebonato |
+| SABR | Black-Scholes (β = 1, ν = 0) et modèle normal (β = 0, ν = 0) retrouvés, cubique ATM, sens des paramètres et backbone, SABR décalé, calibration aller-retour, densité d'intégrale 1 et densité négative détectée, formule de Hagan contre Monte Carlo à 0,4 point de vol, swaption SABR = Bachelier quand ν → 0 |
+| CMS et convexité | Réplication de E[S²] = formules fermées (Bachelier, Black), Libor in arrears répliqué = formule de Black, a·S₀ + b = P(0,T_p)/A, ajustement normal fermé, parité caplet − floorlet sur trois smiles, limite à vol nulle, SABR (β = 0, ν → 0) = normal, ajustement croissant en ν, spread option : parité, ρ = 1, Monte Carlo, prix décroissant en ρ |
+| ZABR | γ = 1 : formule fermée SABR d'ordre 0 retrouvée (9 cas β × ρ), ν = 0 : vol locale exacte, ATM α(F+s)^β, vol locale effective cohérente avec x(K), effet monotone de γ sur les ailes, EDP : densité positive, masse 1 et moyenne F, prix ATM calibré, convergence vers Bachelier, densité de Hagan négative là où l'EDP reste positive |
+| Unwind et base CDS-obligation | exemple 400 → 300 bp, RPV01 recalculé à la main, décomposition additive, espérance de la position opposée = valeur d'unwind, z-spread et asset swap aller-retour, base PECS nulle au prix CDS, espérance du montage = décote |
+| Hull-White | obligations du modèle = courbe du jour (formule fermée et arbre, à 1e-12 par les prix d'Arrow-Debreu), probabilités de l'arbre dans [0, 1], options sur zéro-coupon et swaption de Jamshidian = Monte Carlo du taux court, parités, limite de Ho-Lee (a → 0), swaption européenne de l'arbre = Jamshidian, bermudéenne ≥ max des européennes et stable en nombre de pas, calibration aller-retour, prime de la bermudéenne croissante en a |
 | API | routes testées sur une base de test synthétique, dont une chaîne d'options générée par Heston ; réponses en anglais |
 
 ---
@@ -1922,7 +1998,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 - **Calendrier** : calendriers par règle, sans demi-séances ; échéanciers datés pour les FRA, les caps et les obligations du portefeuille seulement (section 2.4).
 - **Future obligataire** : sans option *cheapest-to-deliver* ni ajustement de convexité.
 - **Options européennes** : Yahoo ne diffuse pas de chaînes d'options pour l'Europe, donc pas de smile EUR.
-- **Taux** : déterministes pour le pricing. Le modèle de Vasicek (section 19.7) est estimé et calibré, mais n'est pas encore branché sur les pricers ; Hull-White, qui colle exactement à la courbe, permettrait de pricer des produits sensibles aux taux.
+- **Taux** : déterministes pour la plupart des pricers. Le modèle de Hull-White (section 21.9) ne sert pour l'instant qu'aux swaptions européennes et bermudéennes ; il pourrait aussi valoriser les obligations callables ou les produits structurés de taux, et un modèle à deux facteurs (G2++) décorrélerait les maturités.
 
 ---
 
@@ -1989,3 +2065,6 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 - Shiller, R. (2000). *Irrational Exuberance*. Princeton University Press (données mensuelles du S&P depuis 1871).
 - Cox, J., Ingersoll, J. & Ross, S. (1985). *A Theory of the Term Structure of Interest Rates*. Econometrica.
 - Hull, J. & White, A. (1990). *Pricing Interest-Rate-Derivative Securities*. Review of Financial Studies.
+- Hull, J. & White, A. (1994). *Numerical Procedures for Implementing Term Structure Models I: Single-Factor Models*. Journal of Derivatives.
+- Jamshidian, F. (1989). *An Exact Bond Option Formula*. Journal of Finance.
+- Brigo, D. & Mercurio, F. (2006). *Interest Rate Models – Theory and Practice*. Springer.

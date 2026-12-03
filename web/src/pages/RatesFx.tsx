@@ -15,6 +15,7 @@ export const RATES_FX_PAGES = [
   { path: "swaptions", label: ["Swaptions", "Swaptions"] },
   { path: "sabr", label: ["Smile SABR", "SABR smile"] },
   { path: "cms", label: ["CMS et convexité", "CMS and convexity"] },
+  { path: "hull-white", label: ["Hull-White et bermudéennes", "Hull-White and Bermudans"] },
   { path: "fx", label: ["Options de change EUR/USD", "EUR/USD FX options"] },
 ] as const;
 
@@ -25,8 +26,8 @@ export default function RatesFx() {
         <div>
           <h1 className="page-title">{tr("Options de taux et de change", "Rate and FX options")}</h1>
           <div className="page-sub">
-            {tr("Caps, floors et swaptions sur les courbes USD et EUR (Black-76, Bachelier ou SABR), CMS et ajustements de convexité, options EUR/USD (Garman-Kohlhagen) avec un smile construit à partir des cotations ATM, risk reversal et butterfly.",
-              "Caps, floors and swaptions on the USD and EUR curves (Black-76, Bachelier or SABR), CMS and convexity adjustments, EUR/USD options (Garman-Kohlhagen) with a smile built from ATM, risk reversal and butterfly quotes.")}
+            {tr("Caps, floors et swaptions sur les courbes USD et EUR (Black-76, Bachelier ou SABR), CMS et ajustements de convexité, modèle de Hull-White et swaptions bermudéennes, options EUR/USD (Garman-Kohlhagen) avec un smile construit à partir des cotations ATM, risk reversal et butterfly.",
+              "Caps, floors and swaptions on the USD and EUR curves (Black-76, Bachelier or SABR), CMS and convexity adjustments, Hull-White model and Bermudan swaptions, EUR/USD options (Garman-Kohlhagen) with a smile built from ATM, risk reversal and butterfly quotes.")}
           </div>
         </div>
       </div>

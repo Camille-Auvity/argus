@@ -941,13 +941,7 @@ Each position is valued with the appropriate pricer:
 | Cap / floor | caplets in Black-76 or Bachelier on the currency's curve (section 21.1); ATM strike frozen when added; quantity = notional |
 | Variance swap | realised variance since inception (history) + fair strike of the remaining life replicated on the SVI surface (section 12.5); quantity = vega notional |
 | FX option | Garman-Kohlhagen at the position's smile vol (ATM, RR and BF entered) at the strike; underlying EUR/USD; quantity = EUR notional |
-| Calendars and FRA | published Easter dates, 2026 NYSE and Fed and 2025 TARGET holidays, 252 NYSE sessions in 2024, rolling and month end, dates of a 5-year EUR swap, bond payments, FRA forward and replication, chained consecutive FRAs |
-| Swaptions | Hull example (2.07), parity, cash settlement against Monte Carlo, implied vol round trips, Greeks; Libor market model: bonds and options on forwards repriced, martingale swap rate, agreement with Rebonato |
-| SABR | Black-Scholes (β = 1, ν = 0) and normal model (β = 0, ν = 0) recovered, ATM cubic, parameter effects and backbone, shifted SABR, calibration round trip, density integrating to 1 and negative density detected, Hagan's formula against Monte Carlo within 0.4 vol point, SABR swaption = Bachelier when ν → 0 |
-| CMS and convexity | Replicated E[S²] = closed forms (Bachelier, Black), replicated Libor in arrears = Black formula, a·S₀ + b = P(0,T_p)/A, closed-form normal adjustment, caplet − floorlet parity on three smiles, zero-vol limit, SABR (β = 0, ν → 0) = normal, adjustment increasing in ν, spread option: parity, ρ = 1, Monte Carlo, price decreasing in ρ |
-| ZABR | γ = 1: order-0 SABR closed form recovered (9 cases β × ρ), ν = 0: exact local vol, ATM α(F+s)^β, effective local vol consistent with x(K), monotone effect of γ on the wings, PDE: positive density, mass 1 and mean F, calibrated ATM price, convergence to Bachelier, negative Hagan density where the PDE stays positive |
 | CDS | bootstrap of the position's spread curve, then ISDA legs (section 20); quantity = notional, positive for a protection buyer |
-| Unwind and CDS-bond basis | 400 → 300 bp example, RPV01 recomputed by hand, additive attribution, expected offsetting trade = unwind value, z-spread and asset-swap round trips, zero PECS basis at the CDS price, expected package = cheapness |
 
 **Market data**: last price, dividend, the currency's curve. The volatility is the SVI surface's ATM vol at the position's maturity when the underlying has listed options, otherwise the one-year realised vol.
 
@@ -1801,6 +1795,81 @@ The scheme is fully implicit: 100 time steps, 1,201 strikes from $F - 12$ to $F 
 
 **Limits.** The expansion is order 0 in $T$. The effective local vol does not exactly reproduce the stochastic dynamics at long expiries. The right tail is cut at the edge of the grid; the mass left at that edge is displayed.
 
+### 21.9 Hull-White model and Bermudan swaptions
+
+*Files: `qplat/models/hull_white.py`, `api/routers/hull_white.py`*
+
+The one-factor Hull-White model (Hull and White, 1990) is a Vasicek model (section 19.7) with a time-dependent drift:
+
+$$
+dr_t = [\theta(t) - a\,r_t]\,dt + \sigma\,dW_t
+$$
+
+It is written in Brigo and Mercurio's G1++ form: $r_t = x_t + \varphi(t)$ with $dx_t = -a\,x_t\,dt + \sigma\,dW_t$, $x_0 = 0$, and
+
+$$
+\varphi(t) = f(0,t) + \frac{\sigma^2}{2a^2}\left(1 - e^{-at}\right)^2
+$$
+
+This choice of $\varphi$ makes the model reprice today's curve exactly, whatever $a$ and $\sigma$.
+
+**Zero-coupon bonds.** A zero-coupon bond price is exponential-affine in $x$:
+
+$$
+P(t,T \mid x) = \frac{P(0,T)}{P(0,t)}\exp\Big\{\tfrac12\big[V(t,T) - V(0,T) + V(0,t)\big] - B(t,T)\,x\Big\}, \qquad B(t,T) = \frac{1 - e^{-a(T-t)}}{a}
+$$
+
+$$
+V(t,T) = \frac{\sigma^2}{a^2}\left[T - t + \frac{2}{a}e^{-a(T-t)} - \frac{1}{2a}e^{-2a(T-t)} - \frac{3}{2a}\right]
+$$
+
+**European options.** Under the $T_0$-forward measure, the ratio $R_i = P(T,T_i)/P(T,T_0)$ is lognormal at $T$, with vol
+
+$$
+\sigma_i = \big[B(T,T_i) - B(T,T_0)\big]\sqrt{\frac{\sigma^2(1 - e^{-2aT})}{2a}}
+$$
+
+Zero-coupon bond options and caplets therefore have a Black-type formula. A swaption is an option on a bond with coupons $c_i$ (the fixed rate, plus the notional at the end). Each $R_i$ decreases in $x$, so Jamshidian's trick (1989) applies: find the level $x^*$ where the swap is worth zero, and the payer swaption is the sum $\sum_i c_i \cdot \text{Put}(R_i, X_i)$ with $X_i = R_i(x^*)$. The receiver is the sum of the calls.
+
+**Trinomial tree.** The Hull and White (1994) tree is built in two stages. First, a symmetric tree on $x$:
+
+$$
+M = e^{-a\Delta t} - 1, \qquad V = \frac{\sigma^2(1 - e^{-2a\Delta t})}{2a}, \qquad \Delta x = \sqrt{3V}, \qquad j_{max} = \left\lceil \frac{0.184}{a\Delta t}\right\rceil
+$$
+
+At node $j$, the normal branching probabilities (to $j+1$, $j$, $j-1$) are $p_u = \tfrac16 + \tfrac12(j^2M^2 + jM)$, $p_m = \tfrac23 - j^2M^2$ and $p_d = \tfrac16 + \tfrac12(j^2M^2 - jM)$. At the edges $\pm j_{max}$, the branching folds inward (to $j$, $j \mp 1$, $j \mp 2$), which keeps every probability positive. Then each step is shifted by $\alpha_m$, chosen by forward induction on the Arrow-Debreu prices $Q_{m,j}$:
+
+$$
+\alpha_m = \frac{1}{\Delta t}\ln\frac{\sum_j Q_{m,j}\, e^{-j\Delta x\,\Delta t}}{P(0, t_{m+1})}
+$$
+
+The tree thus reprices today's curve to machine precision.
+
+**Bermudan.** A Bermudan swaption gives the right to enter, at one of the dates $T_k$, the swap running to the same final date at the same strike. The tree is rolled back; at each exercise date, the node value is
+
+$$
+V_m = \max\big(\text{swap}_k(x_m),\ \mathbb{E}[e^{-r\Delta t}V_{m+1}]\big)
+$$
+
+The swap is valued at the node with the closed-form bonds above. The exercise boundary is the level of $x$ (converted to a swap rate) beyond which exercising beats waiting.
+
+**Calibration.** $\sigma$ (or $a$ and $\sigma$) is fitted to the co-terminal European swaptions, by least squares on the relative prices $V_k^{HW}/V_k^{market} - 1$ (Jamshidian prices). Market prices come from a normal vol typed by the user.
+
+**Role of $a$.** With a single factor, all maturities are driven by the same Brownian motion, and $a$ damps shocks on long rates. So $a$ sets the effective correlation between the swaps of the different exercise dates. At an identical European vol strip, a larger $a$ makes the Bermudan dearer. $a$ cannot be read on the Europeans alone: it is a model-risk parameter. The page shows this by refitting $\sigma$ for several values of $a$.
+
+**What the page shows.**
+- The co-terminal strip: market prices, model prices and the Bermudan price.
+- The exercise boundary, as a swap rate.
+- The effect of mean reversion $a$.
+- The model-implied ATM caplet vols.
+- The checks: the tree reprices the curve, the tree equals Jamshidian on each European, and the Bermudan is worth at least the dearest European.
+
+**Limits.**
+- A single factor: slope and curvature do not move independently.
+- The model is Gaussian: rates can go negative, and the smile is not reproduced.
+- Exercise dates are moved to the nearest tree step (at most half a step).
+- Swaption vols are typed assumptions, since they are not published for free.
+
 ---
 
 ## 22. Data and orchestration
@@ -1881,7 +1950,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 338 tests*
+*Folder: `tests/` — 345 tests*
 
 | Reference | Check |
 |---|---|
@@ -1912,6 +1981,13 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 | FX options | Garman-Kohlhagen = Black-Scholes with a foreign dividend, parity, Greeks by finite differences, delta ↔ strike round trip, delta-neutral straddle, Vanna-Volga reprices the pillars, flat smile, market strangle repriced, positive density |
 | CDS | survival of a piecewise curve, closed-form protection leg, credit triangle, exact bootstrap, inverted curve rejected, par CDS with zero value, CS01 ≈ RPV01 × notional × 1 bp, jump-to-default |
 | Merton | calibration round trip, debt = risk-free − put (Black-Scholes), monotonicity in leverage and vol, survival curve, implied vol of a spread |
+| Calendars and FRA | published Easter dates, 2026 NYSE and Fed and 2025 TARGET holidays, 252 NYSE sessions in 2024, rolling and month end, dates of a 5-year EUR swap, bond payments, FRA forward and replication, chained consecutive FRAs |
+| Swaptions | Hull example (2.07), parity, cash settlement against Monte Carlo, implied vol round trips, Greeks; Libor market model: bonds and options on forwards repriced, martingale swap rate, agreement with Rebonato |
+| SABR | Black-Scholes (β = 1, ν = 0) and normal model (β = 0, ν = 0) recovered, ATM cubic, parameter effects and backbone, shifted SABR, calibration round trip, density integrating to 1 and negative density detected, Hagan's formula against Monte Carlo within 0.4 vol point, SABR swaption = Bachelier when ν → 0 |
+| CMS and convexity | Replicated E[S²] = closed forms (Bachelier, Black), replicated Libor in arrears = Black formula, a·S₀ + b = P(0,T_p)/A, closed-form normal adjustment, caplet − floorlet parity on three smiles, zero-vol limit, SABR (β = 0, ν → 0) = normal, adjustment increasing in ν, spread option: parity, ρ = 1, Monte Carlo, price decreasing in ρ |
+| ZABR | γ = 1: order-0 SABR closed form recovered (9 cases β × ρ), ν = 0: exact local vol, ATM α(F+s)^β, effective local vol consistent with x(K), monotone effect of γ on the wings, PDE: positive density, mass 1 and mean F, calibrated ATM price, convergence to Bachelier, negative Hagan density where the PDE stays positive |
+| Unwind and CDS-bond basis | 400 → 300 bp example, RPV01 recomputed by hand, additive attribution, expected offsetting trade = unwind value, z-spread and asset-swap round trips, zero PECS basis at the CDS price, expected package = cheapness |
+| Hull-White | model bonds = today's curve (closed form and tree, to 1e-12 through Arrow-Debreu prices), tree probabilities in [0, 1], zero-coupon bond options and Jamshidian swaption = short-rate Monte Carlo, parities, Ho-Lee limit (a → 0), tree European swaption = Jamshidian, Bermudan ≥ max of the Europeans and stable in the number of steps, calibration round trip, Bermudan premium increasing in a |
 | API | routes tested on a synthetic test database, including an option chain generated by Heston; English responses |
 
 ---
@@ -1922,7 +1998,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 - **Calendar**: rule-based calendars, no half-days; dated schedules only for FRAs, portfolio caps and bonds (section 2.4).
 - **Bond future**: no *cheapest-to-deliver* option or convexity adjustment.
 - **European options**: Yahoo does not publish option chains for Europe, so there is no EUR smile.
-- **Rates**: deterministic for pricing. The Vasicek model (section 19.7) is estimated and calibrated but not yet wired into the pricers; Hull-White, which fits the curve exactly, would allow pricing rate-sensitive products.
+- **Rates**: deterministic for most pricers. The Hull-White model (section 21.9) is used for now only for European and Bermudan swaptions; it could also value callable bonds or rate structured products, and a two-factor model (G2++) would decorrelate maturities.
 
 ---
 
@@ -1989,3 +2065,6 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 - Shiller, R. (2000). *Irrational Exuberance*. Princeton University Press (monthly S&P data since 1871).
 - Cox, J., Ingersoll, J. & Ross, S. (1985). *A Theory of the Term Structure of Interest Rates*. Econometrica.
 - Hull, J. & White, A. (1990). *Pricing Interest-Rate-Derivative Securities*. Review of Financial Studies.
+- Hull, J. & White, A. (1994). *Numerical Procedures for Implementing Term Structure Models I: Single-Factor Models*. Journal of Derivatives.
+- Jamshidian, F. (1989). *An Exact Bond Option Formula*. Journal of Finance.
+- Brigo, D. & Mercurio, F. (2006). *Interest Rate Models – Theory and Practice*. Springer.

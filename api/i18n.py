@@ -92,6 +92,7 @@ EXACT: dict[str, str] = {
     "le SABR sans shift demande un taux swap positif : utiliser Bachelier": "SABR without a shift needs a positive swap rate: use Bachelier",
     "Black et SABR sans shift demandent des taux positifs : utiliser le modèle normal": "Black and unshifted SABR need positive rates: use the normal model",
     "le taux court doit avoir un ténor plus court que le taux long": "the short rate must have a shorter tenor than the long rate",
+    "le premier exercice doit précéder la fin du swap": "the first exercise must come before the end of the swap",
     "un spread positif par maturité": "one positive spread per maturity", "un spread par maturité": "one spread per maturity",
     "pas d'historique VIX / SPY en base — lancez le rafraîchissement des taux": "no VIX / SPY history stored — run the rates refresh",
     "aucune chaîne SPY en base": "no SPY option chain stored", "pas de courbe USD": "no USD curve",

@@ -547,3 +547,12 @@ def test_zabr_endpoint(client):
     assert np.interp(0.03, out["strikes"], out["expansion"]) == pytest.approx(0.009, abs=1e-5)
     assert len(out["gammas"]) == 4 and 0 < out["absorbed"] < 1
     assert client.post("/api/sabr/zabr", json={"forward": -0.005}).status_code == 422
+
+
+def test_hull_white_endpoint(client):
+    out = client.post("/api/hull-white/price", json={"currency": "USD", "final_years": 6}).json()
+    assert all(c["ok"] for c in out["provenance"]["checks"])
+    assert out["bermudan"] > out["max_european"] > 0 and out["rmse_bp"] < 2
+    assert all(abs(s["model_vol"] - 0.009) < 5e-4 for s in out["strip"])          # the calibration reprices the strip
+    assert out["by_a"]["bermudan"][-1] - out["by_a"]["max_european"][-1] > out["by_a"]["bermudan"][0] - out["by_a"]["max_european"][0]
+    assert client.post("/api/hull-white/price", json={"final_years": 3, "first_exercise_years": 3}).status_code == 422

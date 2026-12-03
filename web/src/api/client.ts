@@ -790,6 +790,21 @@ export const cmsApi = {
   spread: (req: CmsSpreadRequest) => post<CmsSpreadResponse>("/api/cms/spread", req),
 };
 
+export interface HWRequest {
+  currency: "USD" | "EUR"; final_years: number; first_exercise_years: number; kind: "payer" | "receiver"; strike: number | null;
+  notional: number; calibrate: "sigma" | "both" | "none"; a: number; sigma: number; vol: number; steps_per_year: number;
+}
+export interface HWResponse {
+  a: number; sigma: number; rmse_bp: number | null; strike: number; bermudan: number; max_european: number; best_expiry: number; switch_premium: number;
+  strip: { expiry: number; tenor: number; forward: number; market_vol: number; market: number; model: number; model_vol: number | null; tree: number }[];
+  boundary: { expiry: number[]; rate: (number | null)[] };
+  caps: { expiry: number[]; normal_vol: number[] };
+  by_a: { a: number[]; bermudan: number[]; max_european: number[] };
+  tree: { steps: number; dt: number; jmax: number; dx: number; curve_error: number };
+  provenance?: Provenance | null;
+}
+export const hullWhiteApi = { price: (req: HWRequest) => post<HWResponse>("/api/hull-white/price", req) };
+
 export const swaptionApi = {
   price: (req: SwaptionRequest) => post<SwaptionResponse>("/api/swaptions/price", req),
   consistency: (req: ConsistencyRequest) => post<ConsistencyResponse>("/api/swaptions/consistency", req),
