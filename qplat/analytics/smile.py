@@ -14,6 +14,13 @@ from qplat.pricers.black_scholes import implied_volatility_vec
 EXPIRY_CLOSE_TZ = ZoneInfo("America/New_York")  # listed US options expire at the 16:00 NY close
 
 
+def expiry_year_fraction(asof, expiry) -> float:
+    """ACT/365F year fraction from the snapshot time to the 16:00 New York close of the expiry date."""
+    a = pd.to_datetime(asof, utc=True)
+    d = pd.to_datetime(expiry)
+    return (datetime(d.year, d.month, d.day, 16, tzinfo=EXPIRY_CLOSE_TZ) - a).total_seconds() / (365 * 86400)
+
+
 def compute_smile(chain: pd.DataFrame, dividend_yield: float, curve: RateCurve,
                   moneyness_range: tuple[float, float] = (0.7, 1.3), min_days: float = 2.0) -> pd.DataFrame:
     """OTM options, mid bid/ask (last trade if no two-sided quote), IV by Brent on Black-Scholes.
@@ -24,10 +31,8 @@ def compute_smile(chain: pd.DataFrame, dividend_yield: float, curve: RateCurve,
         return pd.DataFrame(columns=["expiry", "T", "option_type", "strike", "moneyness", "mid", "iv", "vendor_iv"])
     df = chain.copy()
     spot = float(df["spot"].dropna().iloc[0])
-    asof = pd.to_datetime(df["asof"].iloc[0], utc=True)
-    expiry_close = pd.to_datetime(df["expiry"]).map(
-        lambda d: datetime(d.year, d.month, d.day, 16, tzinfo=EXPIRY_CLOSE_TZ))
-    df["T"] = [(e - asof).total_seconds() / (365 * 86400) for e in expiry_close]
+    asof = df["asof"].iloc[0]
+    df["T"] = [expiry_year_fraction(asof, e) for e in df["expiry"]]
     two_sided = (df["bid"] > 0) & (df["ask"] > 0)
     df["mid"] = np.where(two_sided, (df["bid"] + df["ask"]) / 2, df["last"])
     df["moneyness"] = df["strike"] / spot

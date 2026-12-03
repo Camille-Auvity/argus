@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  Activity, ArrowLeftRight, Info, AudioWaveform, GraduationCap, Microscope, PieChart, BarChart3, BookOpen, Shapes, ShieldAlert, Briefcase, Clock, FlaskConical, Landmark, Layers, LayoutDashboard, LineChart, Moon, Newspaper, RefreshCw, Sigma, Sun,
+  Activity, ArrowLeftRight, School, Info, AudioWaveform, GraduationCap, Microscope, PieChart, BarChart3, BookOpen, Shapes, ShieldAlert, Briefcase, Clock, FlaskConical, Landmark, Layers, LayoutDashboard, LineChart, Moon, Newspaper, RefreshCw, Sigma, Sun,
 } from "lucide-react";
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
@@ -39,6 +39,7 @@ const NAV = [
   { to: "/research", label: ["Volatility-managed (Moreira-Muir)", "Volatility-managed (Moreira-Muir)"], icon: Microscope },
   { to: "/theory", label: ["Théorie appliquée", "Applied theory"], icon: GraduationCap },
   { section: ["Référence", "Reference"], group: "reference" },
+  { to: "/learn", label: ["Cours : les options pas à pas", "Course: options step by step"], icon: School },
   { to: "/about", label: ["Présentation", "About"], icon: Info },
   { to: "/documentation", label: ["Documentation", "Documentation"], icon: BookOpen },
 ] as const;

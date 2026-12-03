@@ -133,6 +133,7 @@ export function IntroBand() {
         <AuthorLine />
         <p className="intro-links">
           <Link to="/about">{tr("Ce que couvre Argus", "What Argus covers")}</Link>
+          {" · "}<Link to="/learn">{tr("Débuter : le cours sur les options", "New to options? The course")}</Link>
           {" · "}<Link to="/documentation">{tr("Méthodologie", "Methodology")}</Link>
           {" · "}<a href={REPO} target="_blank" rel="noreferrer">{tr("Code source ↗", "Source code ↗")}</a>
         </p>

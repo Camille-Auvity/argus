@@ -1411,3 +1411,46 @@ export const rfrApi = {
   futures: (req: RfrFuturesRequest) => post<RfrFuturesResponse>("/api/rfr/futures", req),
   conventions: () => request<RfrConventionsResponse>("/api/rfr/conventions"),
 };
+
+// ----------------------------------------------------------------------------- course page (/learn)
+
+export interface LearnContract {
+  ticker: string; name: string; asof: string; spot: number; strike: number; expiry: string; days: number; T: number;
+  r: number; q: number; vol_realized: number;
+  call: { bid: number; ask: number; mid: number; vendor_iv: number | null };
+  put: { bid: number; ask: number; mid: number } | null;
+}
+export interface LearnPayoff {
+  contract: LearnContract; spots: number[]; call_payoff: number[]; call_profit: number[]; call_breakeven: number;
+  put_payoff?: number[]; put_profit?: number[]; put_breakeven?: number;
+  scenarios: { move: number; spot: number; call_payoff: number; call_profit: number }[];
+}
+export interface OnePeriodRequest { S0: number; u: number; d: number; R: number; K: number; option_type: "call" | "put"; p: number }
+export interface LearnOnePeriod {
+  S0: number; Su: number; Sd: number; Vu: number; Vd: number; R: number; K: number; delta: number; bond: number;
+  price: number; pi: number; check_up: number; check_down: number; p: number; naive: number;
+  naive_curve: { p: number; value: number }[];
+}
+export interface BSBreakdown {
+  spot: number; strike: number; t: number; r: number; q: number; vol: number; phi: number; log_moneyness: number;
+  drift_term: number; vol_sqrt_t: number; d1: number; d2: number; n_d1: number; n_d2: number; disc_q: number;
+  disc_r: number; forward: number; share_leg: number; cash_leg: number; price: number; delta: number;
+}
+export interface LearnBlackScholes {
+  contract: LearnContract; vol: number; vol_source: string; breakdown: BSBreakdown; put: number;
+  tree: { steps: number; price: number }[];
+}
+export interface LearnImplied {
+  contract: LearnContract; market_price: number; model_price: number; vol_realized: number; implied: number;
+  steps: { lo: number; hi: number; mid: number; price_mid: number; target: number }[];
+  price_vs_vol: { vol: number; price: number }[];
+  smile: { strike: number; moneyness: number; iv: number; option_type: string }[];
+}
+export const learnApi = {
+  payoff: (ticker = "SPY") => request<LearnPayoff>(`/api/learn/payoff?ticker=${encodeURIComponent(ticker)}`),
+  onePeriod: (r: OnePeriodRequest) =>
+    request<LearnOnePeriod>(`/api/learn/one-period?S0=${r.S0}&u=${r.u}&d=${r.d}&R=${r.R}&K=${r.K}&option_type=${r.option_type}&p=${r.p}`),
+  blackScholes: (vol?: number, ticker = "SPY") =>
+    request<LearnBlackScholes>(`/api/learn/black-scholes?ticker=${encodeURIComponent(ticker)}${vol ? `&vol=${vol}` : ""}`),
+  implied: (ticker = "SPY") => request<LearnImplied>(`/api/learn/implied?ticker=${encodeURIComponent(ticker)}`),
+};

@@ -7,6 +7,7 @@ is exact for a European payoff under deterministic rates.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 import numpy as np
 from scipy.optimize import brentq
@@ -125,3 +126,89 @@ def implied_volatility_vec(prices, spot, strikes, t, r, q, option_types, lo: flo
     out = 0.5 * (a + b)
     # the bracket can't reach hi: treat as no solution, like the scalar solver
     return np.where(valid & (out < hi - 1e-6), out, np.nan)
+
+
+# ----------------------------------------------------------------------------- step-by-step (course page)
+
+@dataclass(frozen=True)
+class BSBreakdown:
+    """Every intermediate quantity of the Black-Scholes-Merton formula (Hull, Options, Futures and Other
+    Derivatives, ch. 15), so that a price can be followed by hand:
+
+        d1 = [ln(S/K) + (r - q + sigma^2/2) T] / (sigma sqrt T),   d2 = d1 - sigma sqrt T
+        V  = phi [S e^{-qT} N(phi d1) - K e^{-rT} N(phi d2)]
+
+    `share_leg` = S e^{-qT} N(phi d1) and `cash_leg` = K e^{-rT} N(phi d2): the call is long the first and short
+    the second (the put the reverse). N(d2) is the risk-neutral probability that a call ends in the money."""
+    spot: float
+    strike: float
+    t: float
+    r: float
+    q: float
+    vol: float
+    phi: int
+    log_moneyness: float      # ln(S/K)
+    drift_term: float         # (r - q + sigma^2/2) T
+    vol_sqrt_t: float         # sigma sqrt T
+    d1: float
+    d2: float
+    n_d1: float               # N(phi d1)
+    n_d2: float               # N(phi d2)
+    disc_q: float             # e^{-qT}
+    disc_r: float             # e^{-rT}
+    forward: float            # S e^{(r-q)T}
+    share_leg: float
+    cash_leg: float
+    price: float
+    delta: float              # phi e^{-qT} N(phi d1)
+
+
+def bs_breakdown(spot: float, strike: float, t: float, r: float, q: float, vol: float,
+                 option_type: OptionType | str = OptionType.CALL) -> BSBreakdown:
+    """Black-Scholes-Merton price with all its intermediate steps (see BSBreakdown)."""
+    if spot <= 0 or strike <= 0 or t <= 0 or vol <= 0:
+        raise ValueError("spot, strike, maturity and volatility must be positive")
+    phi = OptionType(option_type).phi
+    vst = vol * math.sqrt(t)
+    lm = math.log(spot / strike)
+    drift = (r - q + 0.5 * vol * vol) * t
+    d1 = (lm + drift) / vst
+    d2 = d1 - vst
+    n1, n2 = float(norm.cdf(phi * d1)), float(norm.cdf(phi * d2))
+    dq, dr = math.exp(-q * t), math.exp(-r * t)
+    share, cash = spot * dq * n1, strike * dr * n2
+    return BSBreakdown(spot, strike, t, r, q, vol, phi, lm, drift, vst, d1, d2, n1, n2, dq, dr,
+                       spot * math.exp((r - q) * t), share, cash, phi * (share - cash), phi * dq * n1)
+
+
+@dataclass(frozen=True)
+class BisectionStep:
+    lo: float
+    hi: float
+    mid: float
+    price_mid: float          # Black-Scholes price at the mid volatility
+    target: float
+
+
+def implied_vol_bisection(price: float, spot: float, strike: float, t: float, r: float, q: float = 0.0,
+                          option_type: OptionType | str = OptionType.CALL, lo: float = 0.01, hi: float = 1.0,
+                          tol: float = 1e-4, max_iter: int = 60) -> list[BisectionStep]:
+    """Implied volatility by bisection, keeping every step: the price increases with the volatility (vega > 0),
+    so a market price inside [V(lo), V(hi)] is reached by halving the bracket until it is narrower than `tol`.
+    Same root as `implied_volatility` (Brent), slower but readable step by step."""
+    phi = OptionType(option_type).phi
+    f = lambda v: float(bs_price(spot, strike, t, r, q, v, phi))  # noqa: E731
+    if not f(lo) <= price <= f(hi):
+        raise ValueError("the price is outside the bracket of volatilities")
+    steps = []
+    for _ in range(max_iter):
+        mid = 0.5 * (lo + hi)
+        pm = f(mid)
+        steps.append(BisectionStep(lo, hi, mid, pm, price))
+        if pm > price:
+            hi = mid
+        else:
+            lo = mid
+        if hi - lo < tol:
+            break
+    return steps

@@ -93,6 +93,17 @@ def build_tree(S0: float, u: float, d: float, R: float, K: float, option_type: s
     return ReplicationTree(S0, u, d, R, K, option_type, steps, american, pi, nodes)
 
 
+def expected_value_under(tree: ReplicationTree, p: float) -> float:
+    """Discounted expected payoff under a *real-world* up probability p: [sum_j C(N,j) p^j (1-p)^(N-j) payoff_j] / R^N.
+
+    It differs from the replication price unless p = pi: the expected gain is not the price, because the option
+    can be built from shares and cash, whatever the probabilities (lecture 2, no-arbitrage pricing)."""
+    if not 0.0 <= p <= 1.0:
+        raise ValueError("p must lie in [0, 1]")
+    N = tree.steps
+    return sum(math.comb(N, n.ups) * p**n.ups * (1 - p) ** (N - n.ups) * n.payoff for n in tree.nodes[-1]) / tree.R**N
+
+
 @dataclass
 class HedgeStep:
     step: int

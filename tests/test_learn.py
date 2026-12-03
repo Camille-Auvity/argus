@@ -1,0 +1,136 @@
+"""Course page: Black-Scholes step by step, implied volatility by bisection, the 'naive' expected value, and the
+endpoints that follow one real contract.
+
+References: Hull, Options, Futures and Other Derivatives, example 15.6 (S = 42, K = 40, r = 10 %, sigma = 20 %,
+T = 0.5: d1 = 0.7693, d2 = 0.6278, call 4.76, put 0.81); EDHEC Continuous-Time Finance, lecture 2 (one-period tree)."""
+
+from datetime import datetime, timedelta, timezone
+
+import numpy as np
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from api import services
+from api.main import app
+from qplat.data.db import Database, utc_now
+from qplat.pricers.black_scholes import bs_breakdown, bs_price, implied_vol_bisection, implied_volatility
+from qplat.theory.replication import build_tree, expected_value_under
+
+
+# ----------------------------------------------------------------------------- engine
+
+def test_breakdown_reproduces_hull_example_15_6():
+    c = bs_breakdown(42, 40, 0.5, 0.10, 0.0, 0.20, "call")
+    assert c.d1 == pytest.approx(0.7693, abs=1e-4) and c.d2 == pytest.approx(0.6278, abs=1e-4)
+    assert c.n_d1 == pytest.approx(0.7791, abs=1e-4) and c.n_d2 == pytest.approx(0.7349, abs=1e-4)
+    assert c.price == pytest.approx(4.76, abs=5e-3)
+    p = bs_breakdown(42, 40, 0.5, 0.10, 0.0, 0.20, "put")
+    assert p.price == pytest.approx(0.81, abs=5e-3)
+    # the pieces add up: d1 = (ln S/K + drift) / sigma sqrt T, price = share leg - cash leg, put-call parity
+    assert c.d1 == pytest.approx((c.log_moneyness + c.drift_term) / c.vol_sqrt_t)
+    assert c.price == pytest.approx(c.share_leg - c.cash_leg)
+    assert c.price - p.price == pytest.approx(42 - 40 * np.exp(-0.05), rel=1e-12)
+
+
+def test_breakdown_matches_the_pricer_with_dividends():
+    b = bs_breakdown(738.5, 739, 0.233, 0.043, 0.0077, 0.15, "call")
+    assert b.price == pytest.approx(float(bs_price(738.5, 739, 0.233, 0.043, 0.0077, 0.15, 1)), rel=1e-12)
+    assert b.forward == pytest.approx(738.5 * np.exp((0.043 - 0.0077) * 0.233))
+    assert 0 < b.delta < 1 and b.n_d2 < b.n_d1                     # N(d2) < N(d1) since d2 = d1 - sigma sqrt T
+    with pytest.raises(ValueError):
+        bs_breakdown(100, 100, 0.0, 0.03, 0.0, 0.2)
+
+
+def test_bisection_finds_brents_root_and_halves_the_bracket():
+    steps = implied_vol_bisection(4.7594, 42, 40, 0.5, 0.10)
+    assert steps[-1].mid == pytest.approx(implied_volatility(4.7594, 42, 40, 0.5, 0.10), abs=1e-4)
+    assert steps[-1].mid == pytest.approx(0.20, abs=1e-4)
+    widths = [s.hi - s.lo for s in steps]
+    assert all(b == pytest.approx(a / 2) for a, b in zip(widths, widths[1:]))
+    assert len(steps) == 14                                          # 0.99 / 2^14 < 1e-4
+    with pytest.raises(ValueError):
+        implied_vol_bisection(30.0, 42, 40, 0.5, 0.10)              # above the price at 100 % vol
+
+
+def test_expected_value_is_the_price_only_under_pi():
+    """The course's one-period call (S = 100, u = 1.2, d = 0.8, R = 1.05, K = 100): Delta = 0.5, B = -38.095,
+    price 11.905; the discounted expected payoff equals it only for p = pi = 0.625."""
+    t = build_tree(100, 1.2, 0.8, 1.05, 100, "call", 1)
+    root = t.node(0, 0)
+    assert root.delta == pytest.approx(0.5) and root.bond == pytest.approx(-38.095, abs=1e-3)
+    assert t.price == pytest.approx(11.905, abs=1e-3) and t.pi == pytest.approx(0.625)
+    assert expected_value_under(t, t.pi) == pytest.approx(t.price, rel=1e-12)
+    assert expected_value_under(t, 0.5) == pytest.approx(20 * 0.5 / 1.05)
+    values = [expected_value_under(t, p) for p in np.linspace(0, 1, 11)]
+    assert all(b > a for a, b in zip(values, values[1:]))           # a call is worth more to someone who expects a rise
+    two = build_tree(100, 1.2, 0.8, 1.05, 110, "put", 2)
+    assert expected_value_under(two, two.pi) == pytest.approx(two.direct_value(), rel=1e-12)
+    with pytest.raises(ValueError):
+        expected_value_under(t, 1.5)
+
+
+# ----------------------------------------------------------------------------- endpoints
+
+@pytest.fixture(scope="module")
+def client(tmp_path_factory):
+    db = Database(tmp_path_factory.mktemp("learn") / "learn.db")
+    dates = pd.bdate_range("2025-06-02", periods=300)
+    closes = 100 * np.exp(np.cumsum(np.random.default_rng(1).normal(0, 0.012, len(dates))))
+    spot = float(closes[-1])
+    db.upsert_spots([{"ticker": "LRN", "date": d.strftime("%Y-%m-%d"), "close": float(c)} for d, c in zip(dates, closes)])
+    db.upsert_ticker(ticker="LRN", name="Lesson Corp", sector="Technology", dividend_yield=0.01, currency="USD")
+    db.upsert_rates([{"asof": "2026-10-08", "tenor_years": t, "rate": r, "source": "FRED"}
+                     for t, r in [(0.25, 0.042), (1, 0.044), (2, 0.047), (10, 0.052), (30, 0.056)]])
+    now = datetime.now(timezone.utc)
+    rows = []
+    for days in (10, 95, 200):                                       # the lesson takes the expiry nearest 91 days
+        expiry = (now + timedelta(days=days)).strftime("%Y-%m-%d")
+        for k in np.arange(0.8, 1.21, 0.05) * round(spot):
+            for ot, phi in (("call", 1), ("put", -1)):
+                v = float(bs_price(spot, k, days / 365, 0.043, 0.01, 0.22, phi))
+                rows.append({"asof": utc_now(), "ticker": "LRN", "expiry": expiry, "strike": float(k), "option_type": ot,
+                             "bid": max(v - 0.05, 0.01), "ask": v + 0.05, "last": v, "volume": 1.0, "open_interest": 1.0,
+                             "vendor_iv": 0.22, "spot": spot})
+    db.upsert_options(rows)
+    services.get_db.cache_clear()
+    original = services.get_db
+    services.get_db = lambda: db
+    try:
+        yield TestClient(app)
+    finally:
+        services.get_db = original
+
+
+def test_contract_is_the_atm_call_about_three_months_out(client):
+    c = client.get("/api/learn/contract?ticker=LRN").json()
+    assert 80 <= c["days"] <= 100
+    assert abs(c["strike"] - c["spot"]) <= 0.05 * c["spot"]
+    assert c["call"]["bid"] < c["call"]["mid"] < c["call"]["ask"] and c["put"] is not None
+    assert c["vol_realized"] > 0 and c["q"] == pytest.approx(0.01)
+    assert client.get("/api/learn/contract?ticker=NONE").status_code == 404
+
+
+def test_lesson_endpoints(client):
+    p = client.get("/api/learn/payoff?ticker=LRN").json()
+    c = p["contract"]
+    assert p["call_breakeven"] == pytest.approx(c["strike"] + c["call"]["mid"])
+    assert min(p["call_profit"]) == pytest.approx(-c["call"]["mid"])          # the most a buyer loses is the premium
+    assert p["put_breakeven"] == pytest.approx(c["strike"] - c["put"]["mid"])
+
+    o = client.get("/api/learn/one-period?K=100&option_type=call&p=0.5").json()
+    assert o["price"] == pytest.approx(11.905, abs=1e-3) and o["naive"] == pytest.approx(20 * 0.5 / 1.05)
+    assert o["check_up"] == pytest.approx(o["Vu"]) and o["check_down"] == pytest.approx(o["Vd"])
+    assert client.get("/api/learn/one-period?u=1.01&R=1.05").status_code == 422
+
+    b = client.get("/api/learn/black-scholes?ticker=LRN").json()
+    assert b["vol"] == pytest.approx(c["vol_realized"])
+    assert abs(b["tree"][-1]["price"] - b["breakdown"]["price"]) < 0.02          # CRR -> Black-Scholes
+    assert client.get("/api/learn/black-scholes?ticker=LRN&vol=0.3").json()["vol"] == 0.3
+
+    i = client.get("/api/learn/implied?ticker=LRN").json()
+    k = i["contract"]
+    assert float(bs_price(k["spot"], k["strike"], k["T"], k["r"], k["q"], i["implied"], 1)) == pytest.approx(i["market_price"], rel=1e-8)
+    assert i["steps"][-1]["mid"] == pytest.approx(i["implied"], abs=1e-4)
+    assert i["implied"] == pytest.approx(0.22, abs=0.01)                          # the chain was built at 22 %
+    assert len(i["smile"]) > 0 and all(r["strike"] > 0 for r in i["smile"])

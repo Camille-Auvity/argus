@@ -11,6 +11,7 @@ import { LangKeyed, LangProvider } from "./lib/i18n";
 import "./styles/app.css";
 import "./styles/designs.css";
 import "./styles/welcome.css";
+import "./styles/learn.css";
 
 const Overview = lazy(() => import("./pages/Overview"));
 const Options = lazy(() => import("./pages/Options"));
@@ -61,6 +62,11 @@ const OptimisationPage = allocationPage("OptimisationPage");
 const LassoPage = allocationPage("LassoPage");
 const BacktestPage = allocationPage("BacktestPage");
 const Research = lazy(() => import("./pages/Research"));
+const Learn = lazy(() => import("./pages/Learn"));
+const OptionLesson = lazy(() => import("./pages/Learn").then((m) => ({ default: m.OptionLesson })));
+const TreeLesson = lazy(() => import("./pages/Learn").then((m) => ({ default: m.TreeLesson })));
+const BlackScholesLesson = lazy(() => import("./pages/Learn").then((m) => ({ default: m.BlackScholesLesson })));
+const ImpliedVolLesson = lazy(() => import("./pages/Learn").then((m) => ({ default: m.ImpliedVolLesson })));
 const Theory = lazy(() => import("./pages/Theory"));
 const ReplicationLab = lazy(() => import("./pages/Theory").then((m) => ({ default: m.ReplicationLab })));
 const HedgingLab = lazy(() => import("./pages/Theory").then((m) => ({ default: m.HedgingLab })));
@@ -156,6 +162,13 @@ createRoot(document.getElementById("root")!).render(
                     <Route path="optimisation" element={<OptimisationPage />} />
                     <Route path="lasso" element={<LassoPage />} />
                     <Route path="backtest" element={<BacktestPage />} />
+                  </Route>
+                  <Route path="/learn" element={<Learn />}>
+                    <Route index element={<Navigate to="option" replace />} />
+                    <Route path="option" element={<OptionLesson />} />
+                    <Route path="arbre" element={<TreeLesson />} />
+                    <Route path="black-scholes" element={<BlackScholesLesson />} />
+                    <Route path="volatilite-implicite" element={<ImpliedVolLesson />} />
                   </Route>
                   <Route path="/theory" element={<Theory />}>
                     <Route index element={<Navigate to="replication" replace />} />

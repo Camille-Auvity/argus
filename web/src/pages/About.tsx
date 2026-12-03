@@ -140,7 +140,8 @@ export default function About() {
         </p>
         <AuthorLine />
         <p className="about-tour">
-          <button className="btn" onClick={() => startTour(0)}>{tr("Faire le parcours guidé, en quatre pages", "Take the guided tour, in four pages")}</button>
+          <button className="btn" onClick={() => startTour(0)}>{tr("Faire le parcours guidé, en quatre pages", "Take the guided tour, in four pages")}</button>{" "}
+          <Link className="btn ghost" to="/learn">{tr("Débuter : le cours sur les options", "New to options? The course")}</Link>
         </p>
       </section>
 

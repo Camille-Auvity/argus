@@ -119,6 +119,13 @@ EXACT: dict[str, str] = {
     "aucune news notée pour ce titre": "no scored news for this ticker",
     "paramètres hors bornes : 0 ≤ ρ ≤ 0,999, −0,99 ≤ corrélation ≤ 0,99, 20 ≤ n ≤ 2000":
         "parameters out of range: 0 ≤ ρ ≤ 0.999, −0.99 ≤ correlation ≤ 0.99, 20 ≤ n ≤ 2000",
+    # ---- course page (api/routers/learn.py)
+    "aucune échéance d'au moins 30 jours dans la chaîne d'options": "no expiry of at least 30 days in the option chain",
+    "aucun call coté des deux côtés à cette échéance": "no call with a two-sided quote at this expiry",
+    "aucune chaîne d'options en base pour ce sous-jacent": "no option chain stored for this underlying",
+    "pas d'arbitrage seulement si d < R < u": "no arbitrage only if d < R < u",
+    "le prix de marché sort des bornes de volatilité (1 % à 100 %)": "the market price lies outside the volatility bounds (1% to 100%)",
+    "réalisée": "realised", "choisie": "chosen",
 }
 
 _FREQ = {"annuel": "annual", "semestriel": "semi-annual", "trimestriel": "quarterly", "mensuel": "monthly"}

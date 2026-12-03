@@ -374,6 +374,33 @@ $$
 \max\!\big(\varphi(S e^{-qT} - K e^{-rT}),\, 0\big) < V < \begin{cases} S e^{-qT} & \text{call} \\ K e^{-rT} & \text{put} \end{cases}
 $$
 
+
+### 5.5 The Course page: the calculation shown step by step
+
+*Files: `qplat/pricers/black_scholes.py` (`bs_breakdown`, `implied_vol_bisection`), `qplat/theory/replication.py` (`expected_value_under`), `api/routers/learn.py`*
+
+The Course page follows a single real contract from one lesson to the next. In the latest stored SPY option chain, it takes the expiry closest to 91 days (at least 30), then the call with a two-sided quote whose strike is closest to the spot. Its market price is the bid/ask mid. $T$ runs in ACT/365F to the 4 pm New York close, $r$ is the zero rate of the USD curve at $T$, $q$ the dividend yield and $\sigma$ the one-year realised volatility (section 22.2).
+
+**The formula, broken down.** Every intermediate step is returned:
+
+$$
+d_1 = \frac{\ln(S/K) + (r - q + \sigma^2/2)\,T}{\sigma\sqrt{T}}, \qquad d_2 = d_1 - \sigma\sqrt{T}, \qquad C = \underbrace{S e^{-qT} N(d_1)}_{\text{share leg}} - \underbrace{K e^{-rT} N(d_2)}_{\text{cash leg}}
+$$
+
+The share leg is the hedge, $\Delta = e^{-qT} N(d_1)$ share per call; $N(d_2)$ is the risk-neutral probability that the call ends in the money.
+
+**Naive value.** To show that the price does not depend on the real probability $p$ of a rise, the discounted expectation under $p$ is computed as well:
+
+$$
+V_p = \frac{1}{R^N} \sum_{j=0}^{N} \binom{N}{j} p^j (1-p)^{N-j}\, \text{payoff}_j
+$$
+
+It equals the replication price only for $p = \pi = (R - d)/(u - d)$.
+
+**Implied volatility by bisection.** A call's price increases with $\sigma$ (positive vega). The root is therefore bracketed in $[1\%,\,100\%]$; the price is evaluated at the middle and the half containing the quoted price is kept, until the bracket is narrower than $10^{-4}$: 14 iterations, since $0.99 / 2^{14} < 10^{-4}$. The root is that of Brent's method (section 5.4), to within $10^{-4}$.
+
+References: Hull, *Options, Futures and Other Derivatives*, chapters 13 and 15; Cox, Ross and Rubinstein (1979); EDHEC Continuous-Time Finance course, lecture 2.
+
 ---
 
 ## 6. Cox-Ross-Rubinstein binomial tree
@@ -2114,11 +2141,12 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 388 tests*
+*Folder: `tests/` — 394 tests*
 
 | Reference | Check |
 |---|---|
 | Hull, example 15.6 | call 4.7594 and put 0.8086 (S = 42, K = 40, r = 10%, σ = 20%, T = 0.5) |
+| Course page | Hull example 15.6 broken down (d₁ = 0.7693, d₂ = 0.6278, N(d₁) = 0.7791, N(d₂) = 0.7349), share and cash legs, put-call parity; bisection = Brent to 10⁻⁴ in 14 iterations; expectation under p equal to the price only at p = π (course call: Δ = 0.5, B = −38.095, price 11.905); at-the-money contract about 3 months out, implied vol round trip |
 | Arbitrage relations | put-call parity; in/out parity of barriers; par bond equal to 100 |
 | Greeks | closed forms compared with finite differences |
 | Convergence | tree and Monte Carlo towards Black-Scholes, including with a non-flat curve |

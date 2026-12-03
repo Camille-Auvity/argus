@@ -374,6 +374,33 @@ $$
 \max\!\big(\varphi(S e^{-qT} - K e^{-rT}),\, 0\big) < V < \begin{cases} S e^{-qT} & \text{call} \\ K e^{-rT} & \text{put} \end{cases}
 $$
 
+
+### 5.5 La page Cours : le calcul montré pas à pas
+
+*Fichiers : `qplat/pricers/black_scholes.py` (`bs_breakdown`, `implied_vol_bisection`), `qplat/theory/replication.py` (`expected_value_under`), `api/routers/learn.py`*
+
+La page Cours suit un seul contrat réel d'une leçon à l'autre. Dans la dernière chaîne d'options stockée du SPY, on prend l'échéance la plus proche de 91 jours (au moins 30), puis le call coté des deux côtés dont le strike est le plus proche du cours. Son prix de marché est le milieu bid/ask. $T$ est compté en ACT/365F jusqu'à la clôture de 16 h à New York, $r$ est le taux zéro de la courbe USD à $T$, $q$ le rendement du dividende et $\sigma$ la volatilité réalisée sur un an (section 22.2).
+
+**Formule décomposée.** Chaque étape intermédiaire est renvoyée :
+
+$$
+d_1 = \frac{\ln(S/K) + (r - q + \sigma^2/2)\,T}{\sigma\sqrt{T}}, \qquad d_2 = d_1 - \sigma\sqrt{T}, \qquad C = \underbrace{S e^{-qT} N(d_1)}_{\text{jambe action}} - \underbrace{K e^{-rT} N(d_2)}_{\text{jambe cash}}
+$$
+
+La jambe action est la couverture, $\Delta = e^{-qT} N(d_1)$ action par call ; $N(d_2)$ est la probabilité risque-neutre que le call finisse dans la monnaie.
+
+**Valeur naïve.** Pour montrer que le prix ne dépend pas de la probabilité réelle $p$ de hausse, on calcule aussi l'espérance actualisée sous $p$ :
+
+$$
+V_p = \frac{1}{R^N} \sum_{j=0}^{N} \binom{N}{j} p^j (1-p)^{N-j}\, \text{payoff}_j
+$$
+
+Elle n'est égale au prix de réplication que pour $p = \pi = (R - d)/(u - d)$.
+
+**Volatilité implicite par dichotomie.** Le prix d'un call croît avec $\sigma$ (vega positif). On encadre donc la racine dans $[1\,\%\,;\,100\,\%]$, on évalue le prix au milieu et on garde la moitié qui contient le prix coté, jusqu'à une largeur inférieure à $10^{-4}$ : 14 itérations, puisque $0{,}99 / 2^{14} < 10^{-4}$. La racine est celle de la méthode de Brent (section 5.4), à $10^{-4}$ près.
+
+Références : Hull, *Options, Futures and Other Derivatives*, chapitres 13 et 15 ; Cox, Ross et Rubinstein (1979) ; cours Continuous-Time Finance de l'EDHEC, séance 2.
+
 ---
 
 ## 6. Arbre binomial de Cox-Ross-Rubinstein
@@ -2114,11 +2141,12 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 388 tests*
+*Dossier : `tests/` — 394 tests*
 
 | Référence | Vérification |
 |---|---|
 | Hull, exemple 15.6 | call 4,7594 et put 0,8086 (S = 42, K = 40, r = 10 %, σ = 20 %, T = 0,5) |
+| Page Cours | exemple 15.6 de Hull décomposé (d₁ = 0,7693, d₂ = 0,6278, N(d₁) = 0,7791, N(d₂) = 0,7349), jambes action et cash, parité call-put ; dichotomie = Brent à 10⁻⁴ en 14 itérations ; espérance sous p égale au prix seulement en p = π (call du cours : Δ = 0,5, B = −38,095, prix 11,905) ; contrat à la monnaie à environ 3 mois, vol implicite aller-retour |
 | Relations d'arbitrage | parité call-put ; parité in/out des barrières ; obligation au pair égale à 100 |
 | Grecques | formules fermées comparées aux différences finies |
 | Convergence | arbre et Monte Carlo vers Black-Scholes, y compris avec une courbe non plate |
