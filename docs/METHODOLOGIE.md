@@ -1922,6 +1922,64 @@ Le swap est valorisé au nœud par les zéro-coupons fermés ci-dessus. La front
 - Les dates d'exercice sont ramenées au pas de l'arbre le plus proche (un demi-pas au plus).
 - Les vols de swaptions sont des hypothèses saisies, car elles ne sont pas diffusées gratuitement.
 
+### 21.10 Taux au jour le jour après le LIBOR : €STR, SOFR, OIS, futures et fallbacks
+
+*Fichiers : `qplat/core/indices.py`, `qplat/pricers/rfr.py`, `qplat/data/market.py`, `api/routers/rfr.py` ; références : Henrard (2024), chapitres 6, 8, 10 et 21 ; méthodologies de la BCE et de la Fed de New York ; Hull et White (1990) et Brigo et Mercurio (2006) pour la convexité*
+
+Le LIBOR était un taux à terme déclaré par des banques, connu en début de période. Ses remplaçants, l'€STR (BCE) et le SOFR (Fed de New York), sont des taux au jour le jour issus de transactions réelles. Un taux variable n'est donc plus connu qu'en **fin** de période.
+
+**Données.** Les fixings quotidiens viennent du Data Portal de la BCE (série EST, depuis octobre 2019) et de l'API de la Fed de New York (depuis avril 2018), avec les valeurs officielles qui servent de contrôle : moyennes composées 1 semaine à 12 mois et index (BCE), moyennes 30, 90 et 180 jours et index SOFR (Fed). Le rafraîchissement retélécharge les quinze derniers jours. Une source en panne ne bloque pas l'autre.
+
+**Composition en fin de période.** Le fixing $r_d$ publié pour le jour ouvré $d$ court jusqu'au jour ouvré suivant : celui du vendredi compte trois jours. Sur $[S, E)$, avec $\delta_d = n_d/360$ :
+
+$$
+1 + \delta\,r = \prod_d (1 + \delta_d\,r_d), \qquad r^{\text{arith}} = \frac{1}{\delta}\sum_d \delta_d\,r_d
+$$
+
+Un départ qui tombe hors jour ouvré prend le fixing précédent. Les deux banques centrales ne datent pas le départ de la même façon :
+- la **Fed de New York** recule de 30, 90 ou 180 jours calendaires depuis la date de publication ;
+- la **BCE** recule du même nombre de mois, puis applique la règle *modified preceding* sur TARGET : on recule au jour ouvré précédent, sauf si l'on change de mois, auquel cas on avance (dimanche 23 août 2026 → vendredi 21 août, mais dimanche 1ᵉʳ novembre → lundi 2 novembre). Cette règle a été trouvée en testant les trois conventions sur toutes les valeurs publiées.
+
+L'index cumulé vérifie $I(t_2)/I(t_1) = \prod (1 + \delta_d\,r_d)$ sur $[t_1, t_2)$.
+
+**Projection.** Sur une courbe déterministe, la composition des forwards quotidiens donne exactement $P(S)/P(E)$, quelle que soit la base. Une période en cours mélange trois facteurs :
+
+$$
+1 + \delta\,r = \underbrace{\prod_{d < k}(1 + \delta_d\,r_d)}_{\text{fixings publiés}} \cdot \underbrace{(1 + r_{\text{dernier}}\,\delta_{k,t})}_{\text{pont jusqu'à aujourd'hui}} \cdot \underbrace{\frac{P(t, \max(S,t))}{P(t, E)}}_{\text{courbe}}
+$$
+
+Le pont existe parce que le taux du jour n'est publié que le lendemain (€STR, SOFR) : le dernier fixing est prolongé jusqu'à la date de valorisation.
+
+**OIS (table 21.1).** Pour l'€STR et le SOFR : départ à J+2 ouvrés, périodes annuelles comptées depuis l'échéance (une seule si moins d'un an), base ACT/360 et paiement deux jours ouvrés après la fin de période. Valeur pour le payeur du fixe :
+
+$$
+V = N\left[\sum_i \delta_i\,r_i\,P(t,p_i) - K \sum_i \delta_i^{\text{fixe}}\,P(t,p_i)\right], \qquad K_{\text{pair}} = \frac{\sum_i \delta_i\,r_i\,P(t,p_i)}{A}
+$$
+
+Sans décalage de paiement, la jambe variable se télescoperait en $P(t,S) - P(t,E)$. Le DV01 est la variation de valeur pour une baisse parallèle de 1 bp de la courbe.
+
+**Futures (chapitre 10).** Le contrat 3M compose le taux d'une date IMM (troisième mercredi de mars, juin, septembre, décembre) à la suivante. Le contrat 1M fait la moyenne arithmétique du mois civil, chaque jour calendaire prenant le taux du dernier jour ouvré. Le prix coté vaut $100(1 - r)$. Margé chaque jour, le future vaut l'espérance du taux sous la probabilité risque-neutre, et non sous la probabilité forward. Sous Hull-White (section 21.9), avec $V(s,t)$ la variance de $\int_s^t x_u\,du$ :
+
+$$
+\mathbb{E}^{\mathbb{Q}}\!\left[e^{\int_a^b r_u\,du}\right] = \frac{P(0,a)}{P(0,b)}\exp\!\left\{\tfrac12\left[V(0,b) - V(0,a) + B(a,b)^2\,\mathrm{Var}\,x_a + V(a,b)\right]\right\}
+$$
+
+Le taux du future dépasse donc le forward. L'écart croît à peu près comme $\tfrac12\sigma^2 T_s T_e$ (limite de Ho-Lee, $a \to 0$) et disparaît sur la partie déjà fixée d'un contrat en cours.
+
+**Fallbacks ISDA (tables 8.3 et 8.4).** Un contrat qui référençait le LIBOR paie désormais le taux au jour le jour composé sur la période, plus un spread fixe égal à la médiane sur cinq ans de l'écart historique entre les deux taux. Ce spread a été fixé le 5 mars 2021 pour le LIBOR, par exemple 26,161 bp pour l'USD 3M et 27,66 bp pour le GBP 6M. La page applique ces spreads aux fixings du jour.
+
+**Ce que montre la page.**
+- Les fixings, avec les moyennes publiées et recalculées sur deux ans, et les dix dernières publications.
+- L'OIS au pair ou déjà en vie, période par période, et la courbe OIS au pair.
+- Les futures 3M et 1M avec leur convexité, comparée à l'ordre de grandeur de Ho-Lee.
+- Les tables de conventions et de spreads de fallback, et les taux de fallback du jour.
+
+**Limites.**
+- Une seule courbe, construite sur les taux d'État (Treasuries, courbe AAA de la BCE), sert à projeter et à actualiser : faute de cotations OIS gratuites, le taux pair est théorique.
+- Le calendrier USGS du SOFR est approché par celui de la Fed.
+- Le décalage d'observation de deux jours ouvrés de la définition ISDA n'est pas appliqué aux fallbacks.
+- La vol de Hull-White des futures est saisie.
+
 ---
 
 ## 22. Données et orchestration
@@ -1939,6 +1997,7 @@ Le swap est valorisé au nœud par les zéro-coupons fermés ci-dessus. La front
 | Taux USD | Trésor américain (CSV quotidien), repli FRED puis yfinance | chaque passage |
 | Taux 3 mois depuis 1990 (USD) et 2004 (EUR), modèle de Vasicek | Trésor américain, BCE | une fois par semaine |
 | Taux EUR | API de données de la BCE | chaque passage |
+| Fixings €STR et SOFR, moyennes composées et index publiés (section 21.10) | BCE Data Portal (EST), API de la Fed de New York | chaque passage (quinze derniers jours) |
 | Taux de change EUR/USD (conversion du portefeuille en euros) | yfinance (EURUSD=X) | chaque passage |
 | VIX (vol implicite 30 jours du S&P 500, swaps de variance) | yfinance (^VIX) | chaque passage |
 | Indice composite S&P mensuel depuis 1871 : prix, dividendes, bénéfices (régression prédictive) | données de Robert Shiller (shillerdata.com, repli sur la copie de Yale) | une fois par semaine |
@@ -2002,7 +2061,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 364 tests*
+*Dossier : `tests/` — 377 tests*
 
 | Référence | Vérification |
 |---|---|
@@ -2041,6 +2100,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 | ZABR | γ = 1 : formule fermée SABR d'ordre 0 retrouvée (9 cas β × ρ), ν = 0 : vol locale exacte, ATM α(F+s)^β, vol locale effective cohérente avec x(K), effet monotone de γ sur les ailes, EDP : densité positive, masse 1 et moyenne F, prix ATM calibré, convergence vers Bachelier, densité de Hagan négative là où l'EDP reste positive |
 | Unwind et base CDS-obligation | exemple 400 → 300 bp, RPV01 recalculé à la main, décomposition additive, espérance de la position opposée = valeur d'unwind, z-spread et asset swap aller-retour, base PECS nulle au prix CDS, espérance du montage = décote |
 | Hull-White | obligations du modèle = courbe du jour (formule fermée et arbre, à 1e-12 par les prix d'Arrow-Debreu), probabilités de l'arbre dans [0, 1], options sur zéro-coupon et swaption de Jamshidian = Monte Carlo du taux court, parités, limite de Ho-Lee (a → 0), swaption européenne de l'arbre = Jamshidian, bermudéenne ≥ max des européennes et stable en nombre de pas, calibration aller-retour, prime de la bermudéenne croissante en a |
+| €STR, SOFR et OIS | moyennes composées 1M et 3M de la BCE et 30 et 90 jours de la Fed de New York recalculées à partir des fixings réels (à l'arrondi de publication près), rapports d'index €STR et SOFR, composition sur un week-end et départ hors jour ouvré, tables 6.1, 21.1, 8.3 et 8.4, OIS : jambe variable = Σ (P(s)/P(e) − 1) P(p), valeur nulle au pair, taux pair d'une période en formule fermée, swap en vie sur fixings, futures : dates IMM et mois civil, contrats échus = fixings, convexité nulle sans vol, positive, croissante et de l'ordre de Ho-Lee, espérance de Hull-White contre Monte Carlo, taux de fallback |
 | API | routes testées sur une base de test synthétique, dont une chaîne d'options générée par Heston ; réponses en anglais |
 
 ---
@@ -2051,6 +2111,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 - **Calendrier** : calendriers par règle, sans demi-séances ; échéanciers datés pour les FRA, les caps et les obligations du portefeuille seulement (section 2.4).
 - **Future obligataire** : sans option *cheapest-to-deliver* ni ajustement de convexité.
 - **Options européennes** : Yahoo ne diffuse pas de chaînes d'options pour l'Europe, donc pas de smile EUR.
+- **Courbe OIS** : une seule courbe (taux d'État) projette et actualise ; une construction multi-courbe à partir de cotations OIS séparerait les deux (section 21.10).
 - **Taux** : déterministes pour la plupart des pricers. Le modèle de Hull-White (section 21.9) ne sert pour l'instant qu'aux swaptions européennes et bermudéennes ; il pourrait aussi valoriser les obligations callables ou les produits structurés de taux, et un modèle à deux facteurs (G2++) décorrélerait les maturités.
 
 ---
@@ -2119,6 +2180,9 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 - Cox, J., Ingersoll, J. & Ross, S. (1985). *A Theory of the Term Structure of Interest Rates*. Econometrica.
 - Hull, J. & White, A. (1990). *Pricing Interest-Rate-Derivative Securities*. Review of Financial Studies.
 - Henrard, M. (2024). *Interest Rate Instruments and Market Conventions Guide*, post-LIBOR edition. muRisQ et OpenGamma.
+- Banque centrale européenne. *Compounded €STR average rates and index* (méthodologie de calcul publiée avec les séries EST).
+- Federal Reserve Bank of New York. *SOFR Averages and Index* (méthodologie de calcul).
+- ISDA (2020). *IBOR Fallbacks Supplement* (Supplement 70 aux 2006 ISDA Definitions).
 - Hull, J. & White, A. (1994). *Numerical Procedures for Implementing Term Structure Models I: Single-Factor Models*. Journal of Derivatives.
 - Jamshidian, F. (1989). *An Exact Bond Option Formula*. Journal of Finance.
 - Brigo, D. & Mercurio, F. (2006). *Interest Rate Models – Theory and Practice*. Springer.

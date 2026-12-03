@@ -19,6 +19,9 @@ const ROWS: { result: Pair; source: Pair; value: Pair; section: string; to: stri
   { result: ["Erreur de couverture delta discrète", "Discrete delta-hedging error"],
     source: ["Derman et Kamal (1999)", "Derman and Kamal (1999)"],
     value: ["écart-type ≈ √(π/4) · vega · σ / √N, en 1/√N", "standard deviation ≈ √(π/4) · vega · σ / √N, in 1/√N"], section: "§19.2", to: "/theory/couverture" },
+  { result: ["Moyennes composées €STR et SOFR recalculées depuis les fixings", "€STR and SOFR compounded averages recomputed from the fixings"],
+    source: ["BCE et Fed de New York, valeurs publiées", "ECB and New York Fed, published values"],
+    value: ["écart ≤ 5·10⁻⁸ (arrondi de publication) · index sur un an à 10⁻⁸ près", "gap ≤ 5·10⁻⁸ (publication rounding) · one-year index within 10⁻⁸"], section: "§21.10", to: "/rates/rfr" },
 ];
 
 const t = (p: Pair) => tr(p[0], p[1]);
@@ -49,7 +52,7 @@ export function ReplicatedResults() {
         </table>
       </div>
       <p className="caption-note">
-        {tr("Chaque valeur est vérifiée par la suite de 364 tests automatisés ; les formules sont dans la ",
+        {tr("Chaque valeur est vérifiée par la suite de 377 tests automatisés ; les formules sont dans la ",
           "Every value is checked by the suite of 364 automated tests; the formulas are in the ")}
         <Link to="/documentation">{tr("documentation méthodologique", "methodology document")}</Link>.
       </p>

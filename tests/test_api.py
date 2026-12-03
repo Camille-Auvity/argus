@@ -1,6 +1,8 @@
 """API tests against a temporary database seeded with synthetic data (no network)."""
 
+import json
 import math
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -56,6 +58,11 @@ def client(tmp_path_factory):
                     for i, d in enumerate(dates[-81:-1])])
     db.upsert_sentiment([{"news_id": f"h{i}", "model": "m", "score": float(v), "label": "neutral", "rationale": "r",
                           "scored_at": utc_now()} for i, v in enumerate(score)])
+    # real €STR fixings and ECB averages (extract of tests/data/rfr_published.json); no SOFR, to test the 409
+    rfr = json.loads((Path(__file__).parent / "data" / "rfr_published.json").read_text())
+    db.upsert_overnight([{"index_name": "ESTR", "date": k, "rate": v} for k, v in rfr["fixings"]["ESTR"].items()])
+    db.upsert_overnight_published([{"index_name": "ESTR", "date": t, "kind": k, "value": v}
+                                   for t, row in rfr["published"]["ESTR"].items() for k, v in row.items()])
     services.get_db.cache_clear()
     original = services.get_db
     services.get_db = lambda: db
@@ -567,3 +574,20 @@ def test_hull_white_endpoint(client):
     assert all(abs(s["model_vol"] - 0.009) < 5e-4 for s in out["strip"])          # the calibration reprices the strip
     assert out["by_a"]["bermudan"][-1] - out["by_a"]["max_european"][-1] > out["by_a"]["bermudan"][0] - out["by_a"]["max_european"][0]
     assert client.post("/api/hull-white/price", json={"final_years": 3, "first_exercise_years": 3}).status_code == 422
+
+
+def test_rfr_endpoints(client):
+    fx = client.get("/api/rfr/fixings?index=ESTR").json()
+    assert all(c["ok"] for c in fx["provenance"]["checks"]) and fx["averages"]["3M"]["dates"]
+    assert max(fx["worst"].values()) < 1e-7                                      # ECB averages to 5 decimals of a percent
+    assert client.get("/api/rfr/fixings?index=SOFR").status_code == 409
+    spot = client.post("/api/rfr/ois", json={"index": "ESTR", "months": 36}).json()
+    assert abs(spot["value"]) < 1e-4 and spot["dv01"] < 0 and len(spot["periods"]) == 3
+    assert all(c["ok"] for c in spot["provenance"]["checks"])
+    seasoned = client.post("/api/rfr/ois", json={"index": "ESTR", "months": 12, "start": "2026-06-03", "fixed_rate": 0.02}).json()
+    assert seasoned["seasoned"] and 0 < seasoned["periods"][0]["known"] < 1
+    assert client.post("/api/rfr/ois", json={"months": 12, "start": "2020-01-02"}).status_code == 422
+    fut = client.post("/api/rfr/futures", json={"index": "ESTR", "sigma": 0.01}).json()
+    assert all(c["ok"] for c in fut["provenance"]["checks"]) and fut["rows"]["quarterly"][-1]["convexity"] > 0
+    conv = client.get("/api/rfr/conventions").json()
+    assert len(conv["spreads"]) == 39 and {r["index"] for r in conv["rates"]} == {"ESTR"}

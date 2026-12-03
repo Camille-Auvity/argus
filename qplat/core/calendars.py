@@ -26,6 +26,7 @@ class Roll(str, Enum):
     FOLLOWING = "following"
     MODIFIED_FOLLOWING = "modified_following"
     PRECEDING = "preceding"
+    MODIFIED_PRECEDING = "modified_preceding"
     MODIFIED_FOLLOWING_BIMONTHLY = "modified_following_bimonthly"
 
 
@@ -115,15 +116,18 @@ def is_business_day(d: date, name: str) -> bool:
 
 def adjust(d: date, name: str, roll: Roll = Roll.MODIFIED_FOLLOWING) -> date:
     """Business-day convention (Henrard ch. 5). Modified following goes back when the next business day is in the next
-    month; the bimonthly variant also when it crosses the 15th."""
+    month; the bimonthly variant also when it crosses the 15th. Modified preceding goes forward when the previous business
+    day is in the previous month (start dates of the ECB compounded €STR averages)."""
     if roll == Roll.UNADJUSTED:
         return d
-    step = -DAY if roll == Roll.PRECEDING else DAY
+    step = -DAY if roll in (Roll.PRECEDING, Roll.MODIFIED_PRECEDING) else DAY
     x = d
     while not is_business_day(x, name):
         x += step
     if roll == Roll.MODIFIED_FOLLOWING and x.month != d.month:
         return adjust(d, name, Roll.PRECEDING)
+    if roll == Roll.MODIFIED_PRECEDING and x.month != d.month:
+        return adjust(d, name, Roll.FOLLOWING)
     if roll == Roll.MODIFIED_FOLLOWING_BIMONTHLY and (x.month != d.month or d.day <= 15 < x.day):
         return adjust(d, name, Roll.PRECEDING)
     return x

@@ -1922,6 +1922,64 @@ The swap is valued at the node with the closed-form bonds above. The exercise bo
 - Exercise dates are moved to the nearest tree step (at most half a step).
 - Swaption vols are typed assumptions, since they are not published for free.
 
+### 21.10 Overnight rates after LIBOR: €STR, SOFR, OIS, futures and fallbacks
+
+*Files: `qplat/core/indices.py`, `qplat/pricers/rfr.py`, `qplat/data/market.py`, `api/routers/rfr.py`; references: Henrard (2024), chapters 6, 8, 10 and 21; ECB and New York Fed methodologies; Hull and White (1990) and Brigo and Mercurio (2006) for the convexity*
+
+LIBOR was a term rate submitted by banks and known at the start of the period. Its replacements, €STR (ECB) and SOFR (New York Fed), are overnight rates computed from actual transactions. A floating rate is therefore only known at the **end** of its period.
+
+**Data.** Daily fixings come from the ECB Data Portal (EST series, since October 2019) and from the New York Fed API (since April 2018), together with the official values used as checks: compounded averages from 1 week to 12 months and the index (ECB), 30-, 90- and 180-day averages and the SOFR Index (Fed). The refresh downloads the last fifteen days again. One source failing does not block the other.
+
+**Compounding in arrears.** The fixing $r_d$ published for business day $d$ runs to the next business day: Friday's counts for three days. Over $[S, E)$, with $\delta_d = n_d/360$:
+
+$$
+1 + \delta\,r = \prod_d (1 + \delta_d\,r_d), \qquad r^{\text{arith}} = \frac{1}{\delta}\sum_d \delta_d\,r_d
+$$
+
+A start that falls on a non-business day takes the preceding fixing. The two central banks do not date the start the same way:
+- the **New York Fed** goes back 30, 90 or 180 calendar days from the publication date;
+- the **ECB** goes back the same number of months, then applies *modified preceding* on TARGET: move back to the previous business day, unless that changes the month, in which case move forward (Sunday 23 August 2026 → Friday 21 August, but Sunday 1 November → Monday 2 November). This rule was found by testing the three conventions against every published value.
+
+The cumulative index satisfies $I(t_2)/I(t_1) = \prod (1 + \delta_d\,r_d)$ over $[t_1, t_2)$.
+
+**Projection.** On a deterministic curve, compounding the daily forwards gives exactly $P(S)/P(E)$, whatever the day count. A period already accruing mixes three factors:
+
+$$
+1 + \delta\,r = \underbrace{\prod_{d < k}(1 + \delta_d\,r_d)}_{\text{published fixings}} \cdot \underbrace{(1 + r_{\text{last}}\,\delta_{k,t})}_{\text{bridge to today}} \cdot \underbrace{\frac{P(t, \max(S,t))}{P(t, E)}}_{\text{curve}}
+$$
+
+The bridge exists because today's rate is only published tomorrow (€STR, SOFR): the last fixing is carried to the valuation date.
+
+**OIS (table 21.1).** For €STR and SOFR: spot lag of 2 business days, annual periods counted back from the maturity (a single one under a year), ACT/360 and payment two business days after the period end. Value for the fixed payer:
+
+$$
+V = N\left[\sum_i \delta_i\,r_i\,P(t,p_i) - K \sum_i \delta_i^{\text{fixed}}\,P(t,p_i)\right], \qquad K_{\text{par}} = \frac{\sum_i \delta_i\,r_i\,P(t,p_i)}{A}
+$$
+
+Without the payment lag, the floating leg would telescope to $P(t,S) - P(t,E)$. The DV01 is the value change for a parallel 1 bp fall of the curve.
+
+**Futures (chapter 10).** The 3M contract compounds the rate from an IMM date (third Wednesday of March, June, September, December) to the next. The 1M contract averages the calendar month arithmetically, each calendar day taking the rate of the last business day. The quoted price is $100(1 - r)$. Margined daily, the future is worth the expected rate under the risk-neutral measure, not under the forward measure. Under Hull-White (section 21.9), with $V(s,t)$ the variance of $\int_s^t x_u\,du$:
+
+$$
+\mathbb{E}^{\mathbb{Q}}\!\left[e^{\int_a^b r_u\,du}\right] = \frac{P(0,a)}{P(0,b)}\exp\!\left\{\tfrac12\left[V(0,b) - V(0,a) + B(a,b)^2\,\mathrm{Var}\,x_a + V(a,b)\right]\right\}
+$$
+
+The futures rate is therefore above the forward. The gap grows roughly like $\tfrac12\sigma^2 T_s T_e$ (Ho-Lee limit, $a \to 0$) and vanishes on the part of a contract already fixed.
+
+**ISDA fallbacks (tables 8.3 and 8.4).** A contract that referenced LIBOR now pays the overnight rate compounded over the period, plus a fixed spread equal to the five-year median of the historical gap between the two rates. The spread was fixed on 5 March 2021 for LIBOR, for example 26.161 bp for USD 3M and 27.66 bp for GBP 6M. The page applies these spreads to today's fixings.
+
+**What the page shows.**
+- The fixings, with the published and recomputed averages over two years, and the last ten publications.
+- The OIS at par or already seasoned, period by period, and the par OIS curve.
+- The 3M and 1M futures with their convexity, compared with the Ho-Lee order of magnitude.
+- The conventions and fallback spread tables, and today's fallback rates.
+
+**Limits.**
+- A single curve, built from government yields (Treasuries, ECB AAA curve), is used to project and to discount: as OIS quotes are not free, the par rate is theoretical.
+- The USGS calendar of SOFR is approximated by the Fed calendar.
+- The two-business-day observation shift of the ISDA definition is not applied to the fallbacks.
+- The Hull-White vol of the futures is typed.
+
 ---
 
 ## 22. Data and orchestration
@@ -1939,6 +1997,7 @@ The swap is valued at the node with the closed-form bonds above. The exercise bo
 | USD rates | US Treasury (daily CSV), FRED then yfinance fallback | every run |
 | 3-month rates since 1990 (USD) and 2004 (EUR), Vasicek model | US Treasury, ECB | once a week |
 | EUR rates | ECB data API | every run |
+| €STR and SOFR fixings, published compounded averages and indices (section 21.10) | ECB Data Portal (EST), New York Fed API | every run (last fifteen days) |
 | EUR/USD exchange rate (conversion of the portfolio into euros) | yfinance (EURUSD=X) | every run |
 | VIX (30-day implied vol of the S&P 500, variance swaps) | yfinance (^VIX) | every run |
 | Monthly S&P composite index since 1871: price, dividends, earnings (predictive regression) | Robert Shiller's data (shillerdata.com, falling back on the Yale copy) | once a week |
@@ -2002,7 +2061,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 364 tests*
+*Folder: `tests/` — 377 tests*
 
 | Reference | Check |
 |---|---|
@@ -2041,6 +2100,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 | ZABR | γ = 1: order-0 SABR closed form recovered (9 cases β × ρ), ν = 0: exact local vol, ATM α(F+s)^β, effective local vol consistent with x(K), monotone effect of γ on the wings, PDE: positive density, mass 1 and mean F, calibrated ATM price, convergence to Bachelier, negative Hagan density where the PDE stays positive |
 | Unwind and CDS-bond basis | 400 → 300 bp example, RPV01 recomputed by hand, additive attribution, expected offsetting trade = unwind value, z-spread and asset-swap round trips, zero PECS basis at the CDS price, expected package = cheapness |
 | Hull-White | model bonds = today's curve (closed form and tree, to 1e-12 through Arrow-Debreu prices), tree probabilities in [0, 1], zero-coupon bond options and Jamshidian swaption = short-rate Monte Carlo, parities, Ho-Lee limit (a → 0), tree European swaption = Jamshidian, Bermudan ≥ max of the Europeans and stable in the number of steps, calibration round trip, Bermudan premium increasing in a |
+| €STR, SOFR and OIS | ECB 1M and 3M and New York Fed 30- and 90-day compounded averages recomputed from the real fixings (up to the publication rounding), €STR and SOFR index ratios, compounding over a weekend and a start off a business day, tables 6.1, 21.1, 8.3 and 8.4, OIS: floating leg = Σ (P(s)/P(e) − 1) P(p), zero value at par, closed-form par rate of a single period, seasoned swap on fixings, futures: IMM dates and calendar month, expired contracts = fixings, no convexity without vol, positive, increasing and of the Ho-Lee order, Hull-White expectation against Monte Carlo, fallback rate |
 | API | routes tested on a synthetic test database, including an option chain generated by Heston; English responses |
 
 ---
@@ -2051,6 +2111,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 - **Calendar**: rule-based calendars, no half-days; dated schedules only for FRAs, portfolio caps and bonds (section 2.4).
 - **Bond future**: no *cheapest-to-deliver* option or convexity adjustment.
 - **European options**: Yahoo does not publish option chains for Europe, so there is no EUR smile.
+- **OIS curve**: a single curve (government yields) projects and discounts; a multi-curve build from OIS quotes would separate the two (section 21.10).
 - **Rates**: deterministic for most pricers. The Hull-White model (section 21.9) is used for now only for European and Bermudan swaptions; it could also value callable bonds or rate structured products, and a two-factor model (G2++) would decorrelate maturities.
 
 ---
@@ -2119,6 +2180,9 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 - Cox, J., Ingersoll, J. & Ross, S. (1985). *A Theory of the Term Structure of Interest Rates*. Econometrica.
 - Hull, J. & White, A. (1990). *Pricing Interest-Rate-Derivative Securities*. Review of Financial Studies.
 - Henrard, M. (2024). *Interest Rate Instruments and Market Conventions Guide*, post-LIBOR edition. muRisQ and OpenGamma.
+- European Central Bank. *Compounded €STR average rates and index* (calculation methodology published with the EST series).
+- Federal Reserve Bank of New York. *SOFR Averages and Index* (calculation methodology).
+- ISDA (2020). *IBOR Fallbacks Supplement* (Supplement 70 to the 2006 ISDA Definitions).
 - Hull, J. & White, A. (1994). *Numerical Procedures for Implementing Term Structure Models I: Single-Factor Models*. Journal of Derivatives.
 - Jamshidian, F. (1989). *An Exact Bond Option Formula*. Journal of Finance.
 - Brigo, D. & Mercurio, F. (2006). *Interest Rate Models – Theory and Practice*. Springer.

@@ -398,6 +398,83 @@ def fetch_short_rates(db: Database, force: bool = False) -> str:
     return ", ".join(report)
 
 
+# --- overnight rates: €STR (ECB) and SOFR (New York Fed) ------------------------------
+
+ECB_ESTR_URL = "https://data-api.ecb.europa.eu/service/data/EST/{key}?startPeriod={start}&format=csvdata"
+ESTR_SERIES = {"RATE": "B.EU000A2X2A25.WT", "INDEX": "B.EU000A2QQF08.CI", "1W": "B.EU000A2QQF16.CR",
+               "1M": "B.EU000A2QQF24.CR", "3M": "B.EU000A2QQF32.CR", "6M": "B.EU000A2QQF40.CR", "12M": "B.EU000A2QQF57.CR"}
+NYFED_URL = "https://markets.newyorkfed.org/api/rates/secured/{kind}/search.json?startDate={start}&endDate={end}"
+ESTR_FIRST, SOFR_FIRST = "2019-10-01", "2018-04-02"
+
+
+def _overnight_start(db: Database, index_name: str, first: str) -> str:
+    """Refetch the last 15 days (revisions) or the whole history on the first run."""
+    stored = db.overnight(index_name)
+    if stored.empty:
+        return first
+    return (pd.Timestamp(stored.index[-1]) - pd.Timedelta(days=15)).strftime("%Y-%m-%d")
+
+
+def fetch_estr(db: Database) -> str:
+    """€STR fixings and the ECB's compounded index and averages (dated by publication)."""
+    import time
+
+    start = _overnight_start(db, "ESTR", ESTR_FIRST)
+    out, failed = [], []
+    for kind, key in ESTR_SERIES.items():
+        df = None
+        for attempt in range(3):              # the ECB API answers 503 to bursts of requests
+            try:
+                df = pd.read_csv(io.BytesIO(_http_get(ECB_ESTR_URL.format(key=key, start=start), timeout=90)),
+                                 usecols=["TIME_PERIOD", "OBS_VALUE"]).dropna()
+                break
+            except Exception as exc:
+                log.warning("ECB €STR %s attempt %d failed (%s)", kind, attempt + 1, exc)
+                time.sleep(3 * (attempt + 1))
+        if df is None:
+            if kind == "RATE":
+                raise RuntimeError("€STR fixings unavailable")
+            failed.append(kind)
+            continue
+        if kind == "RATE":
+            out.append(db.upsert_overnight([{"index_name": "ESTR", "date": r.TIME_PERIOD, "rate": r.OBS_VALUE / 100.0}
+                                            for r in df.itertuples(index=False)]))
+        else:
+            scale = 1.0 if kind == "INDEX" else 0.01
+            db.upsert_overnight_published([{"index_name": "ESTR", "date": r.TIME_PERIOD, "kind": kind, "value": r.OBS_VALUE * scale}
+                                           for r in df.itertuples(index=False)])
+    return f"{out[0]} fixings" + (f" ({', '.join(failed)} missing)" if failed else "")
+
+
+def fetch_sofr(db: Database) -> str:
+    """SOFR fixings and the New York Fed's SOFR averages and index."""
+    import json
+
+    start, end = _overnight_start(db, "SOFR", SOFR_FIRST), datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    rates = json.loads(_http_get(NYFED_URL.format(kind="sofr", start=start, end=end), timeout=90))["refRates"]
+    n = db.upsert_overnight([{"index_name": "SOFR", "date": r["effectiveDate"], "rate": r["percentRate"] / 100.0} for r in rates])
+    avg = json.loads(_http_get(NYFED_URL.format(kind="sofrai", start=start, end=end), timeout=90))["refRates"]
+    rows = []
+    for r in avg:
+        for kind, key, scale in (("INDEX", "index", 1.0), ("30D", "average30day", 0.01), ("90D", "average90day", 0.01), ("180D", "average180day", 0.01)):
+            if r.get(key) is not None:
+                rows.append({"index_name": "SOFR", "date": r["effectiveDate"], "kind": kind, "value": r[key] * scale})
+    db.upsert_overnight_published(rows)
+    return f"{n} fixings"
+
+
+def fetch_overnight(db: Database) -> str:
+    """Both overnight benchmarks; one failing does not stop the other."""
+    report = []
+    for name, fn in (("ESTR", fetch_estr), ("SOFR", fetch_sofr)):
+        try:
+            report.append(f"{name} {fn(db)}")
+        except Exception as exc:
+            log.warning("%s fixings failed (%s)", name, exc)
+            report.append(f"{name} failed")
+    return ", ".join(report)
+
+
 # --- Shiller long-run S&P composite (predictive-regression lab) ---------------------
 
 SHILLER_PAGE = "https://shillerdata.com/"

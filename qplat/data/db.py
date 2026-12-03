@@ -108,6 +108,19 @@ CREATE TABLE IF NOT EXISTS short_rates (
     rate REAL NOT NULL,           -- fraction
     PRIMARY KEY (series, date)
 );
+CREATE TABLE IF NOT EXISTS overnight_fixings (
+    index_name TEXT NOT NULL,     -- ESTR (ECB) or SOFR (New York Fed)
+    date TEXT NOT NULL,           -- YYYY-MM-DD: the business day the rate applies to (published the next one)
+    rate REAL NOT NULL,           -- fraction, simple ACT/360
+    PRIMARY KEY (index_name, date)
+);
+CREATE TABLE IF NOT EXISTS overnight_published (
+    index_name TEXT NOT NULL,     -- ESTR or SOFR
+    date TEXT NOT NULL,           -- publication date of the compounded value
+    kind TEXT NOT NULL,           -- INDEX, or the compounded average: 1W, 1M, 3M, 6M, 12M (ECB), 30D, 90D, 180D (NY Fed)
+    value REAL NOT NULL,          -- index level, or average in fraction
+    PRIMARY KEY (index_name, date, kind)
+);
 CREATE TABLE IF NOT EXISTS shiller_monthly (
     month TEXT PRIMARY KEY,       -- YYYY-MM (Shiller: monthly average of daily S&P composite closes)
     price REAL NOT NULL,          -- S&P composite index
@@ -253,6 +266,24 @@ class Database:
     def short_rates(self, series: str) -> pd.Series:
         df = self.query("SELECT date, rate FROM short_rates WHERE series=? ORDER BY date", (series,))
         return df.set_index("date")["rate"] if not df.empty else pd.Series(dtype=float)
+
+    # --- overnight rates (post-LIBOR block) -----------------------------------------------
+
+    def upsert_overnight(self, rows: Iterable[dict]) -> int:
+        return self._upsert("overnight_fixings", rows)
+
+    def upsert_overnight_published(self, rows: Iterable[dict]) -> int:
+        return self._upsert("overnight_published", rows)
+
+    def overnight(self, index_name: str) -> pd.Series:
+        """Daily fixings, indexed by date (YYYY-MM-DD), as fractions."""
+        df = self.query("SELECT date, rate FROM overnight_fixings WHERE index_name=? ORDER BY date", (index_name,))
+        return df.set_index("date")["rate"] if not df.empty else pd.Series(dtype=float)
+
+    def overnight_published(self, index_name: str) -> pd.DataFrame:
+        """Published compounded values: one column per kind, indexed by date."""
+        df = self.query("SELECT date, kind, value FROM overnight_published WHERE index_name=? ORDER BY date", (index_name,))
+        return df.pivot(index="date", columns="kind", values="value") if not df.empty else pd.DataFrame()
 
     # --- Shiller long-run S&P data (predictive-regression lab) ---------------------------
 

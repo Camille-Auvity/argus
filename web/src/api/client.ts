@@ -1363,3 +1363,36 @@ export const stambaughApi = {
   sentiment: (target: string, halflife: number) =>
     request<SentimentPredictiveResponse>(`/api/theory/stambaugh/sentiment?target=${encodeURIComponent(target)}&halflife=${halflife}`),
 };
+
+export type RfrIndex = "ESTR" | "SOFR";
+export interface RfrInfo { name: string; currency: string; day_count: string; calendar: string; publication_lag: number; secured: boolean; spot_lag: number; pay_lag: number }
+export interface RfrFixingsResponse {
+  info: RfrInfo; dates: string[]; rates: number[]; last: { date: string; rate: number }; count: number;
+  averages: Record<string, { dates: string[]; published: number[]; recomputed: number[] }>;
+  recent: ({ date: string } & Record<string, { start: string; published: number; recomputed: number } | string>)[];
+  worst: Record<string, number>;
+  index_ratio: { start: string; end: string; published: number; recomputed: number; index_start: number; index_end: number } | null;
+  provenance?: Provenance | null;
+}
+export interface OISRequest { index: RfrIndex; months: number; fixed_rate: number | null; notional: number; start: string | null }
+export interface OISResponse {
+  start: string; end: string; fixed_rate: number; par_rate: number; value: number; fixed_leg: number; float_leg: number; annuity: number; dv01: number;
+  periods: { start: string; end: string; pay: string; accrual: number; float_rate: number; known: number; discount: number; fixed_cf: number; float_cf: number }[];
+  par_curve: { tenor: number[]; par: number[]; zero: number[] }; seasoned: boolean; info: RfrInfo; last_fixing: string | null;
+  provenance?: Provenance | null;
+}
+export interface RfrFuturesRequest { index: RfrIndex; a: number; sigma: number; quarterly: number; monthly: number }
+export interface RfrFutureRow { label: string; start: string; end: string; t_start: number; t_end: number; forward: number; futures: number; convexity: number; price: number; known: number }
+export interface RfrFuturesResponse { rows: { quarterly: RfrFutureRow[]; monthly: RfrFutureRow[] }; a: number; sigma: number; last_fixing: string | null; ho_lee: number; provenance?: Provenance | null }
+export interface RfrConventionsResponse {
+  indices: (RfrInfo & { ois: boolean })[];
+  ois: { currency: string; index: string; spot_lag: number; period_months: number; day_count: string; pay_lag: number }[];
+  spreads: { currency: string; ibor: string; tenor: string; overnight: string; spread_bp: number; from: string; fixed: string }[];
+  rates: { currency: string; tenor: string; index: string; start: string; end: string; compounded: number; spread_bp: number; fallback: number }[];
+}
+export const rfrApi = {
+  fixings: (index: RfrIndex) => request<RfrFixingsResponse>(`/api/rfr/fixings?index=${index}`),
+  ois: (req: OISRequest) => post<OISResponse>("/api/rfr/ois", req),
+  futures: (req: RfrFuturesRequest) => post<RfrFuturesResponse>("/api/rfr/futures", req),
+  conventions: () => request<RfrConventionsResponse>("/api/rfr/conventions"),
+};

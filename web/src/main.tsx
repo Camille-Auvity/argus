@@ -35,6 +35,7 @@ const DigitalPage = exoticPage("DigitalPage");
 const AsianPage = exoticPage("AsianPage");
 const CliquetPage = exoticPage("CliquetPage");
 const FRAPage = lazy(() => import("./pages/RatesDesk").then((m) => ({ default: m.FRAPage })));
+const RfrPage = lazy(() => import("./pages/Rfr"));
 const CalendarsPage = lazy(() => import("./pages/RatesDesk").then((m) => ({ default: m.CalendarsPage })));
 const Credit = lazy(() => import("./pages/Credit"));
 const CDSPage = lazy(() => import("./pages/Credit").then((m) => ({ default: m.CDSPage })));
@@ -125,6 +126,7 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="/rates" element={<Rates />} />
                   <Route path="/rates/fra" element={<FRAPage />} />
                   <Route path="/rates/calendriers" element={<CalendarsPage />} />
+                  <Route path="/rates/rfr" element={<RfrPage />} />
                   <Route path="/rates-fx" element={<RatesFx />}>
                     <Route index element={<Navigate to="caps" replace />} />
                     <Route path="caps" element={<CapsPage />} />
