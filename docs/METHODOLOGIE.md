@@ -377,7 +377,7 @@ $$
 
 ### 5.5 La page Cours : le calcul montré pas à pas
 
-*Fichiers : `qplat/pricers/black_scholes.py` (`bs_breakdown`, `implied_vol_bisection`), `qplat/theory/replication.py` (`expected_value_under`), `qplat/theory/hedging.py` (`one_step_hedged_pnl`), `api/routers/learn.py`*
+*Fichiers : `qplat/pricers/black_scholes.py` (`bs_breakdown`, `implied_vol_bisection`), `qplat/theory/replication.py` (`expected_value_under`), `qplat/theory/hedging.py` (`one_step_hedged_pnl`), `qplat/pricers/rates.py` (`yield_shift_profile`), `api/routers/learn.py`*
 
 La page Cours suit un seul contrat réel d'une leçon à l'autre. Dans la dernière chaîne d'options stockée du SPY, on prend l'échéance la plus proche de 91 jours (au moins 30), puis le call coté des deux côtés dont le strike est le plus proche du cours. Son prix de marché est le milieu bid/ask. $T$ est compté en ACT/365F jusqu'à la clôture de 16 h à New York, $r$ est le taux zéro de la courbe USD à $T$, $q$ le rendement du dividende et $\sigma$ la volatilité réalisée sur un an (section 22.2).
 
@@ -406,6 +406,14 @@ $$
 $$
 
 Le vendeur gagne le theta tant que $|m| < \sigma\sqrt{dt}$ et perd au-delà (Hull, chapitre 19 ; Derman et Kamal, 1999). Le non-couvert gagne $V_0 e^{r\,dt} - V(S(1+m), T - dt)$.
+
+**Taux et duration (leçon 6).** La leçon suit la dernière courbe des rendements au pair du Trésor américain (section 3). Les deux premiers barreaux du bootstrap sont refaits à la main : le bon à 6 mois en taux simple, $P(0;0{,}5) = 1/(1 + r_{6M} \times 0{,}5)$, puis l'obligation à 1 an au pair, dont les deux coupons ne laissent qu'une inconnue :
+
+$$
+P(0;1) = \frac{1 - \tfrac{c}{2}\,P(0;0{,}5)}{1 + \tfrac{c}{2}}
+$$
+
+Le résultat coïncide avec le facteur d'actualisation de la courbe du moteur. Une obligation au pair de 2, 10 ou 30 ans (coupon semestriel égal au rendement au pair du pilier) est ensuite actualisée flux par flux et vaut 100. Son prix après un choc $\Delta y$ de son rendement (composé deux fois par an) est comparé au développement de Taylor $\Delta P / P \approx -D_{\text{mod}}\,\Delta y + \tfrac12 C\,(\Delta y)^2$, avec la duration modifiée et la convexité de `DiscountingBondPricer.analytics` (Hull, chapitre 4 ; Fabozzi, chapitre 4).
 
 Références : Hull, *Options, Futures and Other Derivatives*, chapitres 13 et 15 ; Cox, Ross et Rubinstein (1979) ; cours Continuous-Time Finance de l'EDHEC, séance 2.
 
@@ -2149,12 +2157,12 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 396 tests*
+*Dossier : `tests/` — 399 tests*
 
 | Référence | Vérification |
 |---|---|
 | Hull, exemple 15.6 | call 4,7594 et put 0,8086 (S = 42, K = 40, r = 10 %, σ = 20 %, T = 0,5) |
-| Page Cours | exemple 15.6 de Hull décomposé (d₁ = 0,7693, d₂ = 0,6278, N(d₁) = 0,7791, N(d₂) = 0,7349), jambes action et cash, parité call-put ; dichotomie = Brent à 10⁻⁴ en 14 itérations ; espérance sous p égale au prix seulement en p = π (call du cours : Δ = 0,5, B = −38,095, prix 11,905) ; contrat à la monnaie à environ 3 mois, vol implicite aller-retour ; journée couverte = ½ΓS²(σ²dt − m²) à 2·10⁻³ près, gain ½ΓS²σ²dt à m = 0, perte au-delà de σ√dt ; chaque grecque prévoit la réévaluation complète à 5 % près ; gamma plus haut à 7 jours qu'à 3 mois |
+| Page Cours | exemple 15.6 de Hull décomposé (d₁ = 0,7693, d₂ = 0,6278, N(d₁) = 0,7791, N(d₂) = 0,7349), jambes action et cash, parité call-put ; dichotomie = Brent à 10⁻⁴ en 14 itérations ; espérance sous p égale au prix seulement en p = π (call du cours : Δ = 0,5, B = −38,095, prix 11,905) ; contrat à la monnaie à environ 3 mois, vol implicite aller-retour ; journée couverte = ½ΓS²(σ²dt − m²) à 2·10⁻³ près, gain ½ΓS²σ²dt à m = 0, perte au-delà de σ√dt ; chaque grecque prévoit la réévaluation complète à 5 % près ; gamma plus haut à 7 jours qu'à 3 mois ; bootstrap à 1 an refait à la main = courbe à 10⁻¹², obligation au pair = 100, D_mod d'un zéro-coupon = T/(1 + y/2), erreurs d'approximation en Δy² (duration) et Δy³ (convexité) |
 | Relations d'arbitrage | parité call-put ; parité in/out des barrières ; obligation au pair égale à 100 |
 | Grecques | formules fermées comparées aux différences finies |
 | Convergence | arbre et Monte Carlo vers Black-Scholes, y compris avec une courbe non plate |

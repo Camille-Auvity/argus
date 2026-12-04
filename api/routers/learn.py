@@ -3,7 +3,8 @@
 Every lesson follows one real listed contract (an at-the-money SPY call about three months out, chosen from the
 latest stored chain), so the numbers on the page are today's market numbers, computed by the engine: payoff and
 premium, replication in a one-period tree, the Black-Scholes formula step by step and its tree limit, and the
-implied volatility found by bisection, then the Greeks and the delta hedge. References: Hull, Options, Futures and Other Derivatives (ch. 10, 13, 15, 19);
+implied volatility found by bisection, then the Greeks and the delta hedge; the last lesson leaves options for rates (discounting, the Treasury curve
+bootstrapped from par yields, a par bond and its duration). References: Hull, Options, Futures and Other Derivatives (ch. 4, 10, 13, 15, 19);
 Cox, Ross and Rubinstein (1979); EDHEC Continuous-Time Finance, lecture 2.
 """
 
@@ -20,8 +21,9 @@ from api import services
 from api.schemas import RateSpec
 from qplat.analytics.smile import compute_smile, expiry_year_fraction
 from qplat.data.market import realized_vol
-from qplat.instruments import EuropeanOption
+from qplat.instruments import EuropeanOption, FixedRateBond
 from qplat.pricers import BinomialTreePricer, BlackScholesPricer
+from qplat.pricers.rates import yield_shift_profile
 from qplat.pricers.black_scholes import bs_breakdown, bs_price, implied_vol_bisection, implied_volatility
 from qplat.theory.hedging import bs_value_delta_gamma, one_step_hedged_pnl
 from qplat.theory.replication import build_tree, expected_value_under
@@ -202,4 +204,59 @@ def greeks(ticker: str = "SPY"):
         "checks": checks, "spots": spots.tolist(), "profiles": profiles,
         "hedge": {"moves": h["moves"].tolist(), "naked": h["naked"].tolist(), "hedged": h["hedged"].tolist(),
                   "approx": h["approx"].tolist(), "breakeven_move": h["breakeven_move"]},
+    }
+
+
+# ----------------------------------------------------------------------------- lesson 6: rates
+
+BOND_MATURITIES = (2, 10, 30)
+
+
+@router.get("/rates")
+def rates(maturity: int = Query(10, ge=2, le=30), currency: str = "USD"):
+    """The day's Treasury curve, bootstrapped from par yields, shown step by step; a par bond of the chosen maturity
+    (coupon = the par yield of that tenor), its cash flows discounted on the curve, and its price against yield moves."""
+    q = services.latest_quotes(currency)
+    curve = services.market_curve(currency)
+    if q.empty or curve is None:
+        raise HTTPException(404, "aucune courbe de taux en base")
+    tenors, quotes = q.tenor_years.to_numpy(float), q.rate.to_numpy(float)
+    if maturity not in [int(round(t)) for t in tenors if t >= 1]:
+        raise HTTPException(422, "cette maturité n'est pas un pilier de la courbe")
+    pillars = [{"tenor": float(t), "par": float(r), "df": float(curve.discount(t)), "zero": float(curve.zero_rate(t)),
+                "kind": "deposit" if t <= 0.5 else "par"} for t, r in zip(tenors, quotes)]
+    # the two first rungs of the bootstrap, by hand: the 6-month bill (simple yield), then the 1-year par bond
+    boot = None
+    if np.isclose(tenors, 0.5).any() and np.isclose(tenors, 1.0).any():
+        r6, c1 = float(quotes[np.isclose(tenors, 0.5)][0]), float(quotes[np.isclose(tenors, 1.0)][0])
+        df6 = 1 / (1 + r6 * 0.5)
+        boot = {"r6": r6, "df6": df6, "c1": c1, "df1": (1 - c1 / 2 * df6) / (1 + c1 / 2), "df1_curve": float(curve.discount(1.0))}
+    grid = np.round(np.linspace(0.25, 30, 120), 4)
+    coupon = float(quotes[np.isclose(tenors, maturity)][0])
+    bond = FixedRateBond(maturity=float(maturity), coupon_rate=coupon, face=100.0, frequency=2)
+    times, amounts = bond.cashflows()
+    dfs = curve.discount(times)
+    price = float(np.sum(amounts * dfs))
+    prof = yield_shift_profile(bond, coupon, np.round(np.arange(-0.03, 0.03001, 0.001), 4))
+    compare = []
+    for m in BOND_MATURITIES:
+        if m in [int(round(t)) for t in tenors]:
+            c = float(quotes[np.isclose(tenors, m)][0])
+            b = FixedRateBond(maturity=float(m), coupon_rate=c, face=100.0, frequency=2)
+            pr = yield_shift_profile(b, c, [0.01])
+            compare.append({"maturity": m, "coupon": c, "modified_duration": pr.modified_duration,
+                            "change_100bp": float(pr.full[0] - pr.price)})
+    return {
+        "asof": str(q["asof"].iloc[0]), "source": str(q["source"].iloc[0]), "currency": currency, "pillars": pillars,
+        "bootstrap": boot,
+        "grid": grid.tolist(), "zero": curve.zero_rate(grid).tolist(),
+        "forward": curve.forward_rate(grid[:-1], grid[1:]).tolist() + [None],
+        "bond": {"maturity": maturity, "coupon": coupon, "price": price, "ytm": prof.ytm,
+                 "modified_duration": prof.modified_duration, "convexity": prof.convexity,
+                 "dv01": prof.modified_duration * prof.price * 1e-4,
+                 "cashflows": [{"t": float(t), "amount": float(a), "df": float(d), "pv": float(a * d)}
+                               for t, a, d in zip(times, amounts, dfs)]},
+        "shifts": prof.shifts.tolist(), "full": prof.full.tolist(),
+        "duration_approx": prof.duration_approx.tolist(), "convexity_approx": prof.convexity_approx.tolist(),
+        "compare": compare,
     }

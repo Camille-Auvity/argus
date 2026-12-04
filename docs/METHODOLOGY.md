@@ -377,7 +377,7 @@ $$
 
 ### 5.5 The Course page: the calculation shown step by step
 
-*Files: `qplat/pricers/black_scholes.py` (`bs_breakdown`, `implied_vol_bisection`), `qplat/theory/replication.py` (`expected_value_under`), `qplat/theory/hedging.py` (`one_step_hedged_pnl`), `api/routers/learn.py`*
+*Files: `qplat/pricers/black_scholes.py` (`bs_breakdown`, `implied_vol_bisection`), `qplat/theory/replication.py` (`expected_value_under`), `qplat/theory/hedging.py` (`one_step_hedged_pnl`), `qplat/pricers/rates.py` (`yield_shift_profile`), `api/routers/learn.py`*
 
 The Course page follows a single real contract from one lesson to the next. In the latest stored SPY option chain, it takes the expiry closest to 91 days (at least 30), then the call with a two-sided quote whose strike is closest to the spot. Its market price is the bid/ask mid. $T$ runs in ACT/365F to the 4 pm New York close, $r$ is the zero rate of the USD curve at $T$, $q$ the dividend yield and $\sigma$ the one-year realised volatility (section 22.2).
 
@@ -406,6 +406,14 @@ $$
 $$
 
 The seller earns theta as long as $|m| < \sigma\sqrt{dt}$ and loses beyond it (Hull, chapter 19; Derman and Kamal, 1999). The naked seller makes $V_0 e^{r\,dt} - V(S(1+m), T - dt)$.
+
+**Rates and duration (lesson 6).** The lesson follows the latest US Treasury par yield curve (section 3). The first two rungs of the bootstrap are redone by hand: the 6-month bill at a simple rate, $P(0;0.5) = 1/(1 + r_{6M} \times 0.5)$, then the 1-year par bond, whose two coupons leave a single unknown:
+
+$$
+P(0;1) = \frac{1 - \tfrac{c}{2}\,P(0;0.5)}{1 + \tfrac{c}{2}}
+$$
+
+The result matches the discount factor of the engine's curve. A 2, 10 or 30-year par bond (semi-annual coupon equal to the pillar's par yield) is then discounted flow by flow and is worth 100. Its price after a move $\Delta y$ of its yield (compounded twice a year) is compared with the Taylor expansion $\Delta P / P \approx -D_{\text{mod}}\,\Delta y + \tfrac12 C\,(\Delta y)^2$, using the modified duration and convexity of `DiscountingBondPricer.analytics` (Hull, chapter 4; Fabozzi, chapter 4).
 
 References: Hull, *Options, Futures and Other Derivatives*, chapters 13 and 15; Cox, Ross and Rubinstein (1979); EDHEC Continuous-Time Finance course, lecture 2.
 
@@ -2149,12 +2157,12 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 396 tests*
+*Folder: `tests/` — 399 tests*
 
 | Reference | Check |
 |---|---|
 | Hull, example 15.6 | call 4.7594 and put 0.8086 (S = 42, K = 40, r = 10%, σ = 20%, T = 0.5) |
-| Course page | Hull example 15.6 broken down (d₁ = 0.7693, d₂ = 0.6278, N(d₁) = 0.7791, N(d₂) = 0.7349), share and cash legs, put-call parity; bisection = Brent to 10⁻⁴ in 14 iterations; expectation under p equal to the price only at p = π (course call: Δ = 0.5, B = −38.095, price 11.905); at-the-money contract about 3 months out, implied vol round trip; hedged day = ½ΓS²(σ²dt − m²) within 2·10⁻³, gain ½ΓS²σ²dt at m = 0, loss beyond σ√dt; each Greek forecasts the full revaluation within 5%; gamma higher at 7 days than at 3 months |
+| Course page | Hull example 15.6 broken down (d₁ = 0.7693, d₂ = 0.6278, N(d₁) = 0.7791, N(d₂) = 0.7349), share and cash legs, put-call parity; bisection = Brent to 10⁻⁴ in 14 iterations; expectation under p equal to the price only at p = π (course call: Δ = 0.5, B = −38.095, price 11.905); at-the-money contract about 3 months out, implied vol round trip; hedged day = ½ΓS²(σ²dt − m²) within 2·10⁻³, gain ½ΓS²σ²dt at m = 0, loss beyond σ√dt; each Greek forecasts the full revaluation within 5%; gamma higher at 7 days than at 3 months; 1-year bootstrap rung by hand = curve to 10⁻¹², par bond = 100, zero-coupon D_mod = T/(1 + y/2), approximation errors in Δy² (duration) and Δy³ (convexity) |
 | Arbitrage relations | put-call parity; in/out parity of barriers; par bond equal to 100 |
 | Greeks | closed forms compared with finite differences |
 | Convergence | tree and Monte Carlo towards Black-Scholes, including with a non-flat curve |

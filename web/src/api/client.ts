@@ -1454,6 +1454,16 @@ export interface LearnGreeks {
   profiles: { days: number; delta: number[]; gamma: number[] }[];
   hedge: { moves: number[]; naked: number[]; hedged: number[]; approx: number[]; breakeven_move: number };
 }
+export interface LearnRates {
+  asof: string; source: string; currency: string;
+  pillars: { tenor: number; par: number; df: number; zero: number; kind: string }[];
+  bootstrap: { r6: number; df6: number; c1: number; df1: number; df1_curve: number } | null;
+  grid: number[]; zero: number[]; forward: (number | null)[];
+  bond: { maturity: number; coupon: number; price: number; ytm: number; modified_duration: number; convexity: number; dv01: number;
+    cashflows: { t: number; amount: number; df: number; pv: number }[] };
+  shifts: number[]; full: number[]; duration_approx: number[]; convexity_approx: number[];
+  compare: { maturity: number; coupon: number; modified_duration: number; change_100bp: number }[];
+}
 export const learnApi = {
   payoff: (ticker = "SPY") => request<LearnPayoff>(`/api/learn/payoff?ticker=${encodeURIComponent(ticker)}`),
   onePeriod: (r: OnePeriodRequest) =>
@@ -1461,5 +1471,6 @@ export const learnApi = {
   blackScholes: (vol?: number, ticker = "SPY") =>
     request<LearnBlackScholes>(`/api/learn/black-scholes?ticker=${encodeURIComponent(ticker)}${vol ? `&vol=${vol}` : ""}`),
   implied: (ticker = "SPY") => request<LearnImplied>(`/api/learn/implied?ticker=${encodeURIComponent(ticker)}`),
+  rates: (maturity = 10) => request<LearnRates>(`/api/learn/rates?maturity=${maturity}`),
   greeks: (ticker = "SPY") => request<LearnGreeks>(`/api/learn/greeks?ticker=${encodeURIComponent(ticker)}`),
 };

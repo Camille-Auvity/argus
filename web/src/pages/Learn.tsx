@@ -12,7 +12,8 @@ import { locale, tr } from "../lib/i18n";
 import type { ChartPalette } from "../lib/theme";
 
 /** Course page: options step by step, for a reader who starts from zero. Every number comes from the engine, on one
- *  real listed contract (an at-the-money SPY call about three months out) that the five lessons follow. Each lesson
+ *  real listed contract (an at-the-money SPY call about three months out) that the five option lessons follow; the
+ *  sixth leaves options for rates, on the day's US Treasury curve. Each lesson
  *  has the same reading order: the question it answers and what the reader will know, the idea, the calculation on
  *  the real contract, a lab to play with, then what to remember and one question to check yourself. */
 
@@ -25,6 +26,7 @@ export const LEARN_PAGES: { path: string; label: Pair; short: Pair }[] = [
   { path: "black-scholes", label: ["3. De l'arbre à Black-Scholes", "3. From the tree to Black-Scholes"], short: ["De l'arbre à Black-Scholes", "From the tree to Black-Scholes"] },
   { path: "volatilite-implicite", label: ["4. La volatilité implicite", "4. Implied volatility"], short: ["La volatilité implicite", "Implied volatility"] },
   { path: "grecques", label: ["5. Les grecques et la couverture", "5. The Greeks and hedging"], short: ["Les grecques et la couverture", "The Greeks and hedging"] },
+  { path: "taux", label: ["6. Les taux et la duration", "6. Rates and duration"], short: ["Les taux et la duration", "Rates and duration"] },
 ];
 
 const SEEN_KEY = "argus.learn.seen";
@@ -54,8 +56,8 @@ export default function Learn() {
         <div>
           <h1 className="page-title">{tr("Cours : les options pas à pas", "Course: options step by step")}</h1>
           <div className="page-sub">
-            {tr("Cinq leçons pour qui part de zéro, à suivre dans l'ordre. Chaque calcul est fait sous vos yeux, sur un vrai contrat coté aujourd'hui, et chaque chiffre vient du moteur d'Argus.",
-              "Five lessons for readers starting from zero, to follow in order. Every calculation is done in front of you, on a real contract quoted today, and every number comes from the Argus engine.")}
+            {tr("Six leçons pour qui part de zéro, à suivre dans l'ordre : cinq sur les options, une sur les taux. Chaque calcul est fait sous vos yeux, sur des prix cotés aujourd'hui, et chaque chiffre vient du moteur d'Argus.",
+              "Six lessons for readers starting from zero, to follow in order: five on options, one on rates. Every calculation is done in front of you, on prices quoted today, and every number comes from the Argus engine.")}
           </div>
         </div>
       </div>
@@ -160,7 +162,7 @@ function ContractNote({ c }: { c: LearnContract }) {
   return (
     <aside className="lesson-contract" aria-label={tr("Le contrat suivi", "The contract followed")}>
       <p className="lesson-contract-title">
-        {tr(`Le contrat suivi dans tout le cours : un call sur le ${c.ticker}`, `The contract followed through the course: a call on the ${c.ticker}`)}
+        {tr(`Le contrat suivi dans les leçons sur les options : un call sur le ${c.ticker}`, `The contract followed through the option lessons: a call on the ${c.ticker}`)}
         {c.ticker === "SPY" && <span className="muted">{tr(", un fonds qui réplique le S&P 500", ", a fund tracking the S&P 500")}</span>}
       </p>
       <dl className="lesson-facts">
@@ -822,3 +824,197 @@ export function GreeksLesson() {
   );
 }
 
+
+// ----------------------------------------------------------------------------- lesson 6: rates
+
+const MATURITIES = [2, 10, 30] as const;
+const bp = (x: number) => tr(`${signed(x * 1e4, 0)} pb`, `${signed(x * 1e4, 0)} bp`);
+const tenorLabel = (t: number) => (t < 1 ? tr(`${Math.round(t * 12)} mois`, `${Math.round(t * 12)}M`) : tr(`${num(t, 0)} an${t >= 2 ? "s" : ""}`, `${num(t, 0)}Y`));
+
+/** The curve the lesson follows, said in facts, like the option contract. */
+function CurveNote({ d }: { d: { asof: string; source: string; pillars: { tenor: number; par: number }[] } }) {
+  const at = (t: number) => d.pillars.find((p) => Math.abs(p.tenor - t) < 1e-6)?.par;
+  return (
+    <aside className="lesson-contract" aria-label={tr("La courbe suivie", "The curve followed")}>
+      <p className="lesson-contract-title">
+        {tr("La courbe suivie : les rendements au pair du Trésor américain", "The curve followed: US Treasury par yields")}
+        <span className="muted">{tr(`, publiés le ${fmtDate(d.asof)}`, `, published on ${fmtDate(d.asof)}`)}</span>
+      </p>
+      <dl className="lesson-facts">
+        {[0.25, 2, 10, 30].map((t) => (
+          <div key={t}><dt>{tenorLabel(t)}</dt><dd className="num">{pct(at(t), 2)}</dd></div>
+        ))}
+      </dl>
+      <p className="lesson-asof">{tr("Source : ", "Source: ")}{d.source === "Treasury" ? "U.S. Department of the Treasury, Daily Treasury Par Yield Curve Rates" : d.source}</p>
+    </aside>
+  );
+}
+
+export function RatesLesson() {
+  const [maturity, setMaturity] = useState<number>(10);
+  const [shift, setShift] = useState(0.01);
+  const { data, error, isFetching } = useQuery({ queryKey: ["learn", "rates", maturity], queryFn: () => learnApi.rates(maturity), placeholderData: keepPreviousData });
+  const b = data?.bond, boot = data?.bootstrap;
+  const i = data ? Math.max(0, Math.min(data.shifts.length - 1, Math.round((shift - data.shifts[0]) / (data.shifts[1] - data.shifts[0])))) : 0;
+
+  const curveOption = useCallback((p: ChartPalette) => {
+    if (!data) return {};
+    return {
+      legend: { top: 0 },
+      grid: { top: 36, left: 52, right: 16, bottom: 44 },
+      tooltip: { trigger: "axis", valueFormatter: (v: number) => pct(v, 2) },
+      xAxis: { type: "value", name: tr("maturité (années)", "maturity (years)"), nameLocation: "middle", nameGap: 28, min: 0, max: 30 },
+      yAxis: { type: "value", scale: true, axisLabel: { formatter: (v: number) => pct(v, 1) } },
+      series: [
+        { type: "scatter", name: tr("Rendements au pair publiés", "Published par yields"), symbolSize: 8, color: p.series[1], data: data.pillars.map((x) => [x.tenor, x.par]) },
+        { type: "line", name: tr("Taux zéro (bootstrap)", "Zero rates (bootstrap)"), showSymbol: false, color: p.series[0], lineStyle: { width: 2.5 }, data: data.grid.map((t, j) => [t, data.zero[j]]) },
+        { type: "line", name: tr("Taux forward", "Forward rates"), showSymbol: false, color: p.series[2] ?? p.muted, lineStyle: { width: 1.5, type: "dashed" },
+          data: data.grid.map((t, j) => [t, data.forward[j]]).filter((x) => x[1] != null) },
+      ],
+    };
+  }, [data]);
+
+  const priceOption = useCallback((p: ChartPalette) => {
+    if (!data) return {};
+    return {
+      legend: { top: 0 },
+      grid: { top: 36, left: 52, right: 16, bottom: 44 },
+      tooltip: { trigger: "axis", valueFormatter: (v: number) => num(v, 2) },
+      xAxis: { type: "value", name: tr("variation du rendement", "change in yield"), nameLocation: "middle", nameGap: 28, min: "dataMin", max: "dataMax",
+        axisLabel: { formatter: (v: number) => bp(v) } },
+      yAxis: { type: "value", scale: true, name: tr("prix", "price") },
+      series: [
+        { type: "line", name: tr("Prix recalculé", "Repriced"), showSymbol: false, color: p.series[0], lineStyle: { width: 2.5 }, data: data.shifts.map((s, j) => [s, data.full[j]]) },
+        { type: "line", name: tr("Duration seule", "Duration only"), showSymbol: false, color: p.series[1], lineStyle: { width: 2, type: "dashed" }, data: data.shifts.map((s, j) => [s, data.duration_approx[j]]) },
+        { type: "scatter", name: tr("Votre scénario", "Your scenario"), symbolSize: 11, color: p.series[0], z: 5, data: [[data.shifts[i], data.full[i]]] },
+      ],
+    };
+  }, [data, i]);
+
+  const flows = b?.cashflows ?? [];
+  return (
+    <article className="lesson">
+      <LessonHead index={5} question={["Combien vaut aujourd'hui un dollar reçu dans dix ans, et que perd une obligation quand les taux montent ?", "What is a dollar received in ten years worth today, and what does a bond lose when rates rise?"]}
+        goals={[["actualiser un flux futur avec un facteur d'actualisation", "discount a future cash flow with a discount factor"],
+          ["construire la courbe des taux à partir des rendements publiés (le bootstrap)", "build the rate curve from published yields (bootstrapping)"],
+          ["mesurer le risque d'une obligation avec sa duration", "measure a bond's risk with its duration"]]} />
+      <ErrorBox error={error} />
+      {data ? <CurveNote d={data} /> : <Skeleton height={110} />}
+
+      <Section kind="idea" title={tr("L'idée", "The idea")}>
+        <P>{tr(
+          "Un dollar reçu dans dix ans vaut moins qu'un dollar aujourd'hui : placé sans risque, le dollar d'aujourd'hui aura rapporté des intérêts d'ici là. Ce qu'il vaut aujourd'hui est son facteur d'actualisation P(0, T), lié au taux zéro r(T) de cette maturité (en composition continue, la convention du moteur). Toutes les leçons précédentes l'utilisaient déjà : c'est le e^(−rT) de Black-Scholes.",
+          "A dollar received in ten years is worth less than a dollar today: invested without risk, today's dollar will have earned interest by then. What it is worth today is its discount factor P(0, T), tied to the zero rate r(T) of that maturity (continuously compounded, the engine's convention). Every earlier lesson already used it: it is the e^(−rT) of Black-Scholes.")}</P>
+        <Tex block>{String.raw`P(0,T) = e^{-r(T)\,T}, \qquad \text{${tr("prix d'une obligation", "bond price")}} = \sum_i \text{CF}_i \; P(0, t_i)`}</Tex>
+        <P>{tr(
+          "Le problème : le marché ne publie pas ces taux zéro. Le Trésor américain publie chaque jour des rendements au pair, c'est-à-dire, pour chaque maturité, le coupon c qu'il faudrait verser deux fois par an pour qu'une obligation vaille exactement 100. Il faut donc remonter des rendements au pair aux facteurs d'actualisation, une maturité après l'autre : c'est le bootstrap.",
+          "The catch: the market does not publish those zero rates. Every day the US Treasury publishes par yields: for each maturity, the coupon c, paid twice a year, that would make a bond worth exactly 100. So we must work back from par yields to discount factors, one maturity after another: that is bootstrapping.")}</P>
+        <Tex block>{String.raw`\frac{c}{2}\sum_{i} P(0, t_i) + P(0, T) = 1 \qquad (t_i = 0{,}5;\ 1;\ \dots;\ T)`}</Tex>
+      </Section>
+
+      <Section kind="calc" title={tr("Le calcul : les deux premiers barreaux du bootstrap", "The calculation: the first two rungs of the bootstrap")}>
+        {boot ? (
+          <>
+            <Steps rows={[
+              { what: tr("Bon à 6 mois : taux simple, un seul flux", "6-month bill: simple rate, a single flow"), formula: String.raw`P(0;\,0{,}5) = \dfrac{1}{1 + ${tx(boot.r6, 4)} \times 0{,}5}`, value: num(boot.df6, 6) },
+              { what: tr("Obligation à 1 an au pair : deux coupons", "1-year par bond: two coupons"), formula: String.raw`\tfrac{c}{2}\,P(0;\,0{,}5) + \left(1 + \tfrac{c}{2}\right) P(0;\,1) = 1, \quad c = ${tx(boot.c1, 4)}`, value: "" },
+              { what: tr("On isole le seul inconnu", "Isolate the only unknown"), formula: String.raw`P(0;\,1) = \dfrac{1 - ${tx(boot.c1 / 2, 4)} \times ${tx(boot.df6, 6)}}{1 + ${tx(boot.c1 / 2, 4)}}`, value: num(boot.df1, 6) },
+              { what: tr("Taux zéro à 1 an", "1-year zero rate"), formula: String.raw`r(1) = -\ln P(0;\,1)`, value: pct(-Math.log(boot.df1), 3) },
+              { what: tr("Le moteur trouve la même chose", "The engine finds the same"), formula: String.raw`P(0;\,1)\ \text{${tr("de la courbe", "from the curve")}}`, value: num(boot.df1_curve, 6), strong: true },
+            ]} />
+            <P>{tr(
+              "À partir de 2 ans, certaines dates de coupon tombent entre deux maturités publiées : on y interpole les facteurs d'actualisation, et l'on résout numériquement l'équation au pair, pilier après pilier. Voici le résultat pour toute la courbe du jour :",
+              "From 2 years on, some coupon dates fall between two published maturities: the discount factors are interpolated there, and the par equation is solved numerically, pillar after pillar. Here is the result for the whole curve of the day:")}</P>
+          </>
+        ) : data ? null : <Skeleton height={220} />}
+        {data && (
+          <div className="table-wrap">
+            <table className="data">
+              <thead><tr><th>{tr("Maturité", "Maturity")}</th><th>{tr("Rendement au pair publié", "Published par yield")}</th><th>P(0, T)</th><th>{tr("Taux zéro r(T)", "Zero rate r(T)")}</th></tr></thead>
+              <tbody>
+                {data.pillars.map((x) => (
+                  <tr key={x.tenor}><td>{tenorLabel(x.tenor)}</td><td>{pct(x.par, 2)}</td><td>{num(x.df, 5)}</td><td className="strong">{pct(x.zero, 3)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <Card title={tr("La courbe des taux du jour", "The day's rate curve")}>
+          {data ? <EChart option={curveOption} height={280} ariaLabel={tr("Rendements au pair, taux zéro et forwards", "Par yields, zero and forward rates")} /> : <Skeleton height={280} />}
+        </Card>
+        <P>{tr(
+          "Le taux forward est le taux d'un prêt entre deux dates futures, fixé aujourd'hui. Quand la courbe des taux zéro monte, les forwards sont au-dessus : ils portent la hausse attendue.",
+          "The forward rate is the rate of a loan between two future dates, fixed today. When the zero curve rises, forwards sit above it: they carry the expected rise.")}</P>
+      </Section>
+
+      <Section kind="calc" title={tr("Une obligation au pair, flux par flux", "A par bond, flow by flow")}>
+        <div className="lesson-controls">
+          <Segmented value={maturity} onChange={setMaturity} options={MATURITIES.map((m) => ({ value: m, label: tr(`${m} ans`, `${m} years`) }))} />
+        </div>
+        {b ? (
+          <>
+            <P>{tr(
+              `Une obligation du Trésor à ${b.maturity} ans qui verse le rendement au pair du jour, ${pct(b.coupon, 2)} par an, soit ${num(b.coupon * 50, 3)} tous les six mois pour 100 de nominal, et 100 à l'échéance. On actualise chaque flux sur la courbe :`,
+              `A ${b.maturity}-year Treasury paying the day's par yield, ${pct(b.coupon, 2)} a year, i.e. ${num(b.coupon * 50, 3)} every six months per 100 of face value, and 100 at maturity. Each flow is discounted on the curve:`)}</P>
+            <div className="table-wrap" style={{ maxHeight: 320, overflowY: "auto" }}>
+              <table className="data">
+                <thead><tr><th>{tr("Date (années)", "Date (years)")}</th><th>{tr("Flux", "Cash flow")}</th><th>P(0, t)</th><th>{tr("Valeur actuelle", "Present value")}</th></tr></thead>
+                <tbody>
+                  {flows.map((f) => <tr key={f.t}><td>{num(f.t, 1)}</td><td>{num(f.amount, 3)}</td><td>{num(f.df, 5)}</td><td className="strong">{num(f.pv, 3)}</td></tr>)}
+                </tbody>
+              </table>
+            </div>
+            <P>{tr(
+              `La somme des ${flows.length} valeurs actuelles donne ${num(b.price, 4)} : l'obligation vaut bien 100, puisque le coupon est le rendement au pair que la courbe a été construite pour respecter.`,
+              `The sum of the ${flows.length} present values is ${num(b.price, 4)}: the bond is indeed worth 100, since its coupon is the par yield the curve was built to match.`)}</P>
+          </>
+        ) : <Skeleton height={260} />}
+      </Section>
+
+      <Section kind="lab" title={tr("À vous : les taux bougent", "Your turn: rates move")}>
+        <P>{tr(
+          "Quand les rendements montent, les flux futurs valent moins et le prix baisse. La duration modifiée dit de combien, au premier ordre : une duration de 8 signifie environ −8 % de prix pour +1 point de rendement. Déplacez le rendement et comparez la prévision au prix recalculé.",
+          "When yields rise, future flows are worth less and the price falls. Modified duration says by how much, to first order: a duration of 8 means about −8% of price for +1 point of yield. Move the yield and compare the forecast with the repriced bond.")}</P>
+        <Tex block>{String.raw`\frac{\Delta P}{P} \approx -D_{\text{mod}}\,\Delta y + \tfrac12\,C\,(\Delta y)^2${b ? `, \\qquad D_{\\text{mod}} = ${tx(b.modified_duration, 2)},\\ C = ${tx(b.convexity, 1)}` : ""}`}</Tex>
+        <label className="lesson-slider">
+          <span>{tr("Variation du rendement", "Change in yield")} Δy = <b className="num">{bp(shift)}</b></span>
+          <input type="range" min={-0.03} max={0.03} step={0.001} value={shift} onChange={(e) => setShift(Number(e.target.value))} />
+        </label>
+        {data && (
+          <div className="grid cols-3">
+            <Stat label={tr("Prix recalculé", "Repriced")} value={num(data.full[i], 3)} foot={signed(data.full[i] - (b?.price ?? 100), 3)} busy={isFetching} />
+            <Stat label={tr("Prévision par la duration", "Duration forecast")} value={num(data.duration_approx[i], 3)} foot={tr("toujours sous le vrai prix", "always below the true price")} busy={isFetching} />
+            <Stat label={tr("Duration et convexité", "Duration and convexity")} value={num(data.convexity_approx[i], 3)} foot={tr("presque exact", "almost exact")} busy={isFetching} />
+          </div>
+        )}
+        <Card>{data ? <EChart option={priceOption} height={300} ariaLabel={tr("Prix de l'obligation selon le rendement", "Bond price by yield")} /> : <Skeleton height={300} />}</Card>
+        <P>{tr(
+          "La courbe du prix est bombée : c'est la convexité. La droite de la duration reste toujours en dessous, si bien que le détenteur perd moins que prévu quand les taux montent et gagne plus que prévu quand ils baissent. Changez la maturité ci-dessus : plus l'obligation est longue, plus elle est sensible.",
+          "The price curve is bowed: that is convexity. The duration line always stays below it, so the holder loses less than forecast when rates rise and gains more than forecast when they fall. Change the maturity above: the longer the bond, the more sensitive it is.")}</P>
+        {data && data.compare.length > 0 && (
+          <div className="table-wrap">
+            <table className="data">
+              <thead><tr><th>{tr("Obligation au pair", "Par bond")}</th><th>{tr("Coupon", "Coupon")}</th><th>{tr("Duration modifiée", "Modified duration")}</th><th>{tr("Variation du prix si +100 pb", "Price change at +100 bp")}</th></tr></thead>
+              <tbody>
+                {data.compare.map((x) => (
+                  <tr key={x.maturity}><td>{tr(`${x.maturity} ans`, `${x.maturity} years`)}</td><td>{pct(x.coupon, 2)}</td><td>{num(x.modified_duration, 2)}</td><td className="strong">{signed(x.change_100bp, 2)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Section>
+
+      <Recap points={[["Un flux reçu en T vaut aujourd'hui CF × P(0, T), avec P(0, T) = e^(−r(T) T).", "A flow received at T is worth CF × P(0, T) today, with P(0, T) = e^(−r(T) T)."],
+        ["Le marché publie des rendements au pair ; le bootstrap en tire les facteurs d'actualisation, une maturité après l'autre.", "The market publishes par yields; bootstrapping turns them into discount factors, one maturity after another."],
+        ["Le prix baisse d'environ D_mod × Δy quand les taux montent ; la convexité corrige ce chiffre en faveur du détenteur.", "The price falls by about D_mod × Δy when rates rise; convexity corrects that figure in the holder's favour."]]}
+        quiz={{ question: ["Les rendements montent tous d'un point. Quelle obligation au pair perd le plus ?", "All yields rise one point. Which par bond loses the most?"],
+          options: [["Celle à 2 ans", "The 2-year"], ["Celle à 10 ans", "The 10-year"], ["Celle à 30 ans", "The 30-year"]],
+          answer: 2, explain: ["Sa duration est la plus longue : ses flux sont les plus lointains, donc les plus touchés par l'actualisation. Le tableau ci-dessus donne la perte pour chacune.", "Its duration is the longest: its flows are the furthest away, so the most affected by discounting. The table above gives the loss for each."] }} />
+
+      <LessonFooter index={5} further={[{ to: "/rates", label: ["Les courbes de taux et les obligations", "Rate curves and bonds"] },
+        { to: "/rates/rfr", label: ["€STR, SOFR et la courbe OIS", "€STR, SOFR and the OIS curve"] },
+        { to: "/rates-fx/callable", label: ["Les obligations callables", "Callable bonds"] }]} />
+    </article>
+  );
+}

@@ -14,6 +14,8 @@ from fastapi.testclient import TestClient
 from api import services
 from api.main import app
 from qplat.data.db import Database, utc_now
+from qplat.instruments import FixedRateBond
+from qplat.pricers.rates import DiscountingBondPricer, yield_shift_profile
 from qplat.pricers.black_scholes import bs_breakdown, bs_price, implied_vol_bisection, implied_volatility
 from qplat.theory.replication import build_tree, expected_value_under
 
@@ -81,7 +83,7 @@ def client(tmp_path_factory):
     db.upsert_spots([{"ticker": "LRN", "date": d.strftime("%Y-%m-%d"), "close": float(c)} for d, c in zip(dates, closes)])
     db.upsert_ticker(ticker="LRN", name="Lesson Corp", sector="Technology", dividend_yield=0.01, currency="USD")
     db.upsert_rates([{"asof": "2026-10-08", "tenor_years": t, "rate": r, "source": "FRED"}
-                     for t, r in [(0.25, 0.042), (1, 0.044), (2, 0.047), (10, 0.052), (30, 0.056)]])
+                     for t, r in [(0.25, 0.042), (0.5, 0.043), (1, 0.044), (2, 0.047), (10, 0.052), (30, 0.056)]])
     now = datetime.now(timezone.utc)
     rows = []
     for days in (10, 95, 200):                                       # the lesson takes the expiry nearest 91 days
@@ -164,3 +166,44 @@ def test_greeks_endpoint(client):
     h = g["hedge"]
     mid = len(h["moves"]) // 2
     assert h["hedged"][mid] > 0 and h["hedged"][0] < 0 and h["hedged"][-1] < 0
+
+
+# ----------------------------------------------------------------------------- lesson 6: rates
+
+def test_yield_shift_profile_is_the_taylor_expansion_of_the_price():
+    """Hull ch. 4: dP/P = -D_mod dy + C dy^2/2. For a zero-coupon bond D_mac = T, so D_mod = T / (1 + y/f); a par bond
+    is worth 100 at a yield equal to its coupon; the approximation errors shrink as dy^2 (duration) and dy^3 (convexity)."""
+    par = yield_shift_profile(FixedRateBond(maturity=10.0, coupon_rate=0.05), 0.05, [-0.01, 0.0, 0.01])
+    assert par.price == pytest.approx(100.0, abs=1e-10) and par.full[1] == pytest.approx(100.0, abs=1e-10)
+    zc = FixedRateBond(maturity=5.0, coupon_rate=0.0)
+    z = yield_shift_profile(zc, 0.04, [0.0])
+    assert z.modified_duration == pytest.approx(5.0 / 1.02, rel=1e-12)
+    errs = []
+    for dy in (0.02, 0.01, 0.005):
+        p = yield_shift_profile(FixedRateBond(maturity=30.0, coupon_rate=0.05), 0.05, [dy])
+        errs.append((abs(p.full[0] - p.duration_approx[0]), abs(p.full[0] - p.convexity_approx[0])))
+    assert errs[0][0] / errs[1][0] == pytest.approx(4, rel=0.15) and errs[0][1] / errs[1][1] == pytest.approx(8, rel=0.25)
+    assert all(p_full >= d for p_full, d in zip(par.full, par.duration_approx))           # convexity: always above the tangent
+
+
+def test_rates_lesson_endpoint(client):
+    r = client.get("/api/learn/rates?maturity=10").json()
+    b = r["bootstrap"]
+    assert b["df1"] == pytest.approx(b["df1_curve"], rel=1e-12)                 # the 1-year rung solved by hand
+    assert b["df6"] == pytest.approx(1 / (1 + 0.043 * 0.5))
+    assert r["bond"]["price"] == pytest.approx(100.0, abs=1e-8)                 # a pillar par bond reprices at par
+    assert r["bond"]["coupon"] == pytest.approx(0.052) and r["bond"]["ytm"] == pytest.approx(0.052)
+    assert sum(c["pv"] for c in r["bond"]["cashflows"]) == pytest.approx(r["bond"]["price"])
+    durations = [c["modified_duration"] for c in r["compare"]]
+    assert durations == sorted(durations) and all(c["change_100bp"] < 0 for c in r["compare"])
+    assert client.get("/api/learn/rates?maturity=7").status_code == 422
+
+
+def test_profile_duration_matches_bond_analytics():
+    """The lesson's duration is the one of the bond pricer: discount at a flat curve, read the yield back, compare."""
+    from qplat.curves import FlatCurve
+    bond = FixedRateBond(maturity=10.0, coupon_rate=0.05)
+    a = DiscountingBondPricer(FlatCurve(0.05)).analytics(bond)
+    p = yield_shift_profile(bond, a.ytm, [0.0])
+    assert p.price == pytest.approx(a.dirty_price, rel=1e-10)
+    assert p.modified_duration == pytest.approx(a.modified_duration, rel=1e-12) and p.convexity == pytest.approx(a.convexity, rel=1e-12)

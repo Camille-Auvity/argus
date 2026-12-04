@@ -78,3 +78,34 @@ class FuturesPricer:
             fwd_clean = fwd_dirty - bond.accrued_interest(td)
             return fwd_clean / fut.conversion_factor
         raise TypeError(f"unsupported future: {type(fut).__name__}")
+
+
+@dataclass(frozen=True)
+class YieldShiftProfile:
+    """A bond repriced after parallel moves of its own yield, next to the duration and convexity approximations."""
+
+    ytm: float
+    price: float
+    modified_duration: float
+    convexity: float
+    shifts: np.ndarray          # yield moves, in decimal (0.01 = +100 bp)
+    full: np.ndarray            # exact price at y + shift
+    duration_approx: np.ndarray  # P (1 - D_mod dy)
+    convexity_approx: np.ndarray  # P (1 - D_mod dy + C dy^2 / 2)
+
+
+def yield_shift_profile(bond: FixedRateBond, ytm: float, shifts) -> YieldShiftProfile:
+    """Price-yield relation of a bullet bond and its second-order Taylor expansion around ``ytm`` (compounded at the
+    bond frequency): dP / P = -D_mod dy + C dy^2 / 2. Same duration and convexity as ``DiscountingBondPricer.analytics``.
+
+    Reference: Hull, Options, Futures and Other Derivatives, ch. 4 (duration and convexity); Fabozzi, Bond Markets,
+    Analysis and Strategies, ch. 4."""
+    dy = np.asarray(shifts, dtype=float)
+    times, amounts = bond.cashflows()
+    f = bond.frequency
+    pv = amounts * (1 + ytm / f) ** (-f * times)
+    price = float(pv.sum())
+    mod = float(np.sum(times * pv) / price) / (1 + ytm / f)
+    conv = float(np.sum(pv * times * (times + 1 / f)) / (price * (1 + ytm / f) ** 2))
+    full = np.array([DiscountingBondPricer.price_from_yield(bond, ytm + s) for s in dy])
+    return YieldShiftProfile(ytm, price, mod, conv, dy, full, price * (1 - mod * dy), price * (1 - mod * dy + 0.5 * conv * dy**2))
