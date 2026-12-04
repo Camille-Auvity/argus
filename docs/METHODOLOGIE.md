@@ -812,7 +812,7 @@ $$
 
 Le VIX interpole ensuite linéairement en temps les variances totales des deux échéances qui encadrent 30 jours, puis annualise.
 
-**Validation.** Cette formule est appliquée chaque jour aux chaînes SPY stockées, et comparée au VIX officiel (`^VIX`, téléchargé avec les taux). L'écart médian est d'environ 0,4 point. Les écarts restants s'expliquent par :
+**Validation.** Cette formule est appliquée chaque jour aux chaînes SPY stockées, et comparée au VIX officiel (`^VIX`, téléchargé avec les taux). Sur les 35 jours stockés du 12 octobre au 4 décembre 2026, l'écart médian est de 0,48 point, et 31 jours sur 35 sont à moins d'un point ; ces chaînes sont figées dans `tests/data/vix_spy_chains.json.gz` et le test `test_recomputed_vix_against_the_official_vix_on_stored_spy_chains` recalcule ce chiffre. Les écarts restants s'expliquent par :
 - SPY au lieu de l'indice S&P 500 ;
 - l'heure du snapshot, comparée à la clôture du VIX ;
 - des options américaines au lieu d'européennes.
@@ -1263,7 +1263,7 @@ $$
 
 Un alpha positif signifie que la stratégie élargit la frontière moyenne-variance. Comme robustesse, on calcule aussi l'alpha contre les trois facteurs Fama-French.
 
-**Réplication.** Sur 1926-2015 (l'échantillon de l'article), le facteur marché donne α = 4,9 % par an, β = 0,60 et un appraisal ratio de 0,33, comme le Tableau I de Moreira et Muir. L'effet est fort sur le marché, le momentum et la rentabilité, faible ou nul sur la taille et l'investissement.
+**Réplication.** Sur 1926-2015 (l'échantillon de l'article), le facteur marché donne α = 4,9 % par an, β = 0,60 et un appraisal ratio de 0,33, comme le Tableau I de Moreira et Muir. Ces trois chiffres sont recalculés par la suite de tests sur le panel mensuel du facteur marché figé dans `tests/data/ff_mkt_rf_monthly_1926_2015.csv` (1 074 mois, juillet 1926 à décembre 2015). L'effet est fort sur le marché, le momentum et la rentabilité, faible ou nul sur la taille et l'investissement.
 
 ### 18.4 Pourquoi ça marche
 
@@ -2009,7 +2009,7 @@ $$
 
 Le taux du future dépasse donc le forward. L'écart croît à peu près comme $\tfrac12\sigma^2 T_s T_e$ (limite de Ho-Lee, $a \to 0$) et disparaît sur la partie déjà fixée d'un contrat en cours.
 
-**Fallbacks ISDA (tables 8.3 et 8.4).** Un contrat qui référençait le LIBOR paie désormais le taux au jour le jour composé sur la période, plus un spread fixe égal à la médiane sur cinq ans de l'écart historique entre les deux taux. Ce spread a été fixé le 5 mars 2021 pour le LIBOR, par exemple 26,161 bp pour l'USD 3M et 27,66 bp pour le GBP 6M. La page applique ces spreads aux fixings du jour.
+**Fallbacks ISDA (tables 8.3 et 8.4).** Un contrat qui référençait le LIBOR paie désormais le taux au jour le jour composé sur la période, plus un spread fixe égal à la médiane sur cinq ans de l'écart historique entre les deux taux. Ce spread a été fixé le 5 mars 2021 pour le LIBOR, par exemple 26,161 bp pour l'USD 3M et 27,66 bp pour le GBP 6M. Le fallback s'applique depuis le 1er janvier 2022 pour le LIBOR GBP, EUR, CHF et JPY et les ténors USD 1W et 2M, publiés pour la dernière fois le 31 décembre 2021, et depuis le 1er juillet 2023 pour les autres ténors USD (annonce de la FCA du 5 mars 2021). La page applique ces spreads aux fixings du jour.
 
 **Ce que montre la page.**
 - Les fixings, avec les moyennes publiées et recalculées sur deux ans, et les dix dernières publications.
@@ -2159,7 +2159,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 400 tests*
+*Dossier : `tests/` — 408 tests*
 
 | Référence | Vérification |
 |---|---|
@@ -2184,9 +2184,9 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 | Monde réel P et risque-neutre Q | Breeden-Litzenberger sur smile plat = lognormale (densité et répartition à 1e-5, moyenne = forward), mode < médiane < moyenne, quantiles décalés de e^{(μ−r)T}, skew : queue gauche plus épaisse à forward inchangé, noyau de prix décroissant si μ > r, erreur standard de μ̂ en σ/√années |
 | Régression prédictive | biais simulé conforme à Stambaugh, pente γ du nuage, absence de biais sans corrélation des chocs, sur-rejet du t des MCO et taille correcte d'Amihud-Hurvich, p-valeurs du bootstrap, passage exact du temps continu au discret |
 | Ornstein-Uhlenbeck et Vasicek | moments de la simulation exacte, paramètres retrouvés par régression AR(1), absence de rappel sur une série croissante, biais de la pente conforme à Kendall, limites du taux zéro, forward = −∂ ln P, zéro-coupon = Monte Carlo, calibration aller-retour, probabilité d'un taux négatif |
-| Recherche (Moreira-Muir) | rendement mensuel composé et variance réalisée, MCO Newey-West, même volatilité par construction, variance constante → stratégie = facteur, alpha positif sous régimes de volatilité et nul sans, version temps réel sans look-ahead, plafond de levier et coûts |
+| Recherche (Moreira-Muir) | rendement mensuel composé et variance réalisée, MCO Newey-West, même volatilité par construction, variance constante → stratégie = facteur, alpha positif sous régimes de volatilité et nul sans, version temps réel sans look-ahead, plafond de levier et coûts, Tableau I sur le facteur marché 1926-2015 (α 4,9 %, β 0,60, appraisal 0,33) |
 | Allocation | minimum variance et moyenne-variance sans contrainte égaux aux formules fermées, frontière contrainte au-dessus de la frontière de Markowitz, tangence de Sharpe maximal (y compris la formule Σ⁻¹(μ − r)), long-only et plafonds respectés, LASSO inactif en long-only et actif avec shorts, coûts qui réduisent puis gèlent la rotation, Ledoit-Wolf défini positif et moins rétréci avec plus de données, conversion en euros, backtest sans look-ahead |
-| Swaps de variance | variance réalisée (convention sans moyenne), smile plat → σ², réplication du smile de Heston = variance espérée de Heston, convexité du swap de vol (Jensen et approximation), formule du VIX sur une chaîne Black-Scholes, troncature de la bande, interpolation à 30 jours, valeur d'un swap en cours de vie et vega |
+| Swaps de variance | variance réalisée (convention sans moyenne), smile plat → σ², réplication du smile de Heston = variance espérée de Heston, convexité du swap de vol (Jensen et approximation), formule du VIX sur une chaîne Black-Scholes, troncature de la bande, interpolation à 30 jours, valeur d'un swap en cours de vie et vega, VIX recalculé sur 35 chaînes SPY stockées contre ^VIX (écart médian 0,48 point) |
 | Caps / floors | caplet = Black-76, parité cap − floor = swap, cap = floor au strike ATM, Black ≈ Bachelier près de la monnaie, rejet de Black avec des taux négatifs, vol plate implicite |
 | Options de change | Garman-Kohlhagen = Black-Scholes avec dividende étranger, parité, grecques par différences finies, aller-retour delta ↔ strike, straddle delta-neutre, Vanna-Volga reprice les piliers, smile plat, strangle de marché repricé, densité positive |
 | CDS | survie d'une courbe par morceaux, jambe de protection en formule fermée, triangle du crédit, bootstrap exact, rejet d'une courbe inversée, CDS au pair de valeur nulle, CS01 ≈ RPV01 × nominal × 1 bp, jump-to-default |
@@ -2200,7 +2200,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 | Unwind et base CDS-obligation | exemple 400 → 300 bp, RPV01 recalculé à la main, décomposition additive, espérance de la position opposée = valeur d'unwind, z-spread et asset swap aller-retour, base PECS nulle au prix CDS, espérance du montage = décote |
 | Hull-White | obligations du modèle = courbe du jour (formule fermée et arbre, à 1e-12 par les prix d'Arrow-Debreu), probabilités de l'arbre dans [0, 1], options sur zéro-coupon et swaption de Jamshidian = Monte Carlo du taux court, parités, limite de Ho-Lee (a → 0), swaption européenne de l'arbre = Jamshidian, bermudéenne ≥ max des européennes et stable en nombre de pas, calibration aller-retour, prime de la bermudéenne croissante en a |
 | Obligations callables | arbre sans option = actualisation sur la courbe, une seule date de call = obligation − call de Jamshidian (et puttable = obligation + put) sur trois dates et strikes, parité call − put des options sur obligation, callable < européenne < sans option, prix de call inaccessible → obligation classique, prix décroissant en σ, limite sans volatilité = rachat optimal déterministe, convergence, OAS aller-retour et égal au z-spread sans option, duration effective = duration de la courbe, callable plus courte et de convexité négative, rendement au pire |
-| €STR, SOFR et OIS | moyennes composées 1M et 3M de la BCE et 30 et 90 jours de la Fed de New York recalculées à partir des fixings réels (à l'arrondi de publication près), rapports d'index €STR et SOFR, composition sur un week-end et départ hors jour ouvré, tables 6.1, 21.1, 8.3 et 8.4, OIS : jambe variable = Σ (P(s)/P(e) − 1) P(p), valeur nulle au pair, taux pair d'une période en formule fermée, swap en vie sur fixings, futures : dates IMM et mois civil, contrats échus = fixings, convexité nulle sans vol, positive, croissante et de l'ordre de Ho-Lee, espérance de Hull-White contre Monte Carlo, taux de fallback |
+| €STR, SOFR et OIS | moyennes composées 1M et 3M de la BCE et 30 et 90 jours de la Fed de New York recalculées à partir des fixings réels (à l'arrondi de publication près), rapports d'index €STR et SOFR, composition sur un week-end et départ hors jour ouvré, tables 6.1, 21.1, 8.3 et 8.4, OIS : jambe variable = Σ (P(s)/P(e) − 1) P(p), valeur nulle au pair, taux pair d'une période en formule fermée, swap en vie sur fixings, futures : dates IMM et mois civil, contrats échus = fixings, convexité nulle sans vol, positive, croissante et de l'ordre de Ho-Lee, espérance de Hull-White contre Monte Carlo, taux de fallback et dates d'effet |
 | API | routes testées sur une base de test synthétique, dont une chaîne d'options générée par Heston ; réponses en anglais |
 
 ---

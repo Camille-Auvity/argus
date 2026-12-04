@@ -104,3 +104,25 @@ def test_variance_swap_value():
     # payoff: convex in realised vol for the variance swap, linear for the vol swap
     prof = v.payoff_profile
     assert prof["variance_swap"][-1] > prof["volatility_swap"][-1]
+
+
+def test_recomputed_vix_against_the_official_vix_on_stored_spy_chains():
+    """CBOE VIX white paper formula on the SPY chains stored from 12 October to 4 December 2026 (35 days, the two
+    expiries around 30 days of each day's snapshot, frozen in tests/data/vix_spy_chains.json.gz by
+    scripts/export_test_fixtures.py), against the official ^VIX close: median gap 0.48 point, as /api/variance/vix-check
+    computes it. Pins the figure of the reproduced-results table."""
+    import gzip
+    import json
+    from pathlib import Path
+    with gzip.open(Path(__file__).parent / "data" / "vix_spy_chains.json.gz", "rt", encoding="utf8") as f:
+        days = json.load(f)["days"]
+    gaps = []
+    for day in days:
+        chain = pd.DataFrame(day["quotes"], columns=["expiry", "option_type", "strike", "bid", "ask"]).assign(spot=day["spot"])
+        rates = {int(k): v for k, v in day["rates"].items()}
+        res = vix_from_chain(chain, pd.Timestamp(day["asof"]), lambda T: rates[round(T * 365)])
+        assert res is not None and res["near_days"] <= 30 < res["next_days"]
+        gaps.append(abs(res["vix"] - day["vix"]))
+    assert (len(gaps), days[0]["day"], days[-1]["day"]) == (35, "2026-10-12", "2026-12-04")
+    assert np.median(gaps) == pytest.approx(0.478, abs=5e-3)
+    assert sum(g <= 1.0 for g in gaps) == 31                    # 31 days out of 35 within one point

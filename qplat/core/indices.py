@@ -74,20 +74,23 @@ def _rows(currency, ibor, overnight, from_date, fixing_date, pairs):
     return [FallbackSpread(currency, ibor, t, overnight, s, from_date, fixing_date) for t, s in pairs]
 
 
-# Tables 8.3 and 8.4, as printed.
+# Tables 8.3 and 8.4 (spreads as printed). Effective dates from the FCA announcement of 5 March 2021 (the spread
+# fixing date): GBP, EUR, CHF and JPY LIBOR and the USD 1W and 2M settings ceased after 31 December 2021, the remaining
+# USD settings after 30 June 2023, so the fallback applies from the next day.
 FALLBACK_SPREADS: list[FallbackSpread] = [
     *_rows("CAD", "CDOR", "CORRA", "2024-07-01", "2022-05-16", [("1M", 29.547), ("2M", 30.190), ("3M", 32.138)]),
-    *_rows("CHF", "LIBOR", "SARON", "2023-01-01", "2021-03-05",
+    *_rows("CHF", "LIBOR", "SARON", "2022-01-01", "2021-03-05",
            [("S/N", -5.51), ("1W", -7.05), ("1M", -5.71), ("2M", -2.31), ("3M", 0.31), ("6M", 7.41), ("12M", 20.48)]),
-    *_rows("EUR", "LIBOR", "ESTR", "2023-01-01", "2021-03-05",
+    *_rows("EUR", "LIBOR", "ESTR", "2022-01-01", "2021-03-05",
            [("O/N", 0.17), ("1W", 2.43), ("1M", 4.56), ("2M", 7.53), ("3M", 9.62), ("6M", 15.37), ("12M", 29.93)]),
-    *_rows("GBP", "LIBOR", "SONIA", "2023-01-01", "2021-03-05",
+    *_rows("GBP", "LIBOR", "SONIA", "2022-01-01", "2021-03-05",
            [("O/N", -0.24), ("1W", 1.68), ("1M", 3.26), ("2M", 6.33), ("3M", 11.93), ("6M", 27.66), ("12M", 46.44)]),
-    *_rows("JPY", "LIBOR", "TONAR", "2023-01-01", "2021-03-05",
+    *_rows("JPY", "LIBOR", "TONAR", "2022-01-01", "2021-03-05",
            [("S/N", -1.839), ("1W", -1.981), ("1M", -2.923), ("2M", -0.449), ("3M", 0.835), ("6M", 5.809), ("12M", 16.600)]),
     *_rows("MXN", "TIIE", "TIIE", "2025-01-01", "2022-12-20", [("28D", 24.00)]),
-    *_rows("USD", "LIBOR", "SOFR", "2024-07-01", "2021-03-05",
-           [("O/N", 0.644), ("1W", 3.839), ("1M", 11.448), ("2M", 18.456), ("3M", 26.161), ("6M", 42.826), ("12M", 71.513)]),
+    *[r for t, sp in [("O/N", 0.644), ("1W", 3.839), ("1M", 11.448), ("2M", 18.456), ("3M", 26.161), ("6M", 42.826),
+                      ("12M", 71.513)]
+      for r in _rows("USD", "LIBOR", "SOFR", "2022-01-01" if t in ("1W", "2M") else "2023-07-01", "2021-03-05", [(t, sp)])],
 ]
 
 

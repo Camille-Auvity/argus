@@ -6,14 +6,14 @@
 
 Conçu et développé par **Camille Auvity**, étudiant à l'EDHEC Business School ([GitHub](https://github.com/Camille-Auvity) · [LinkedIn](https://www.linkedin.com/in/camille-auvity/)).
 
-Argus price des dérivés actions, de taux, de change et de crédit, mesure le risque d'un portefeuille et reproduit des résultats de recherche publiés, sur des données de marché réelles (US et Europe) rafraîchies toutes les heures en semaine. Le moteur est en Python (numpy, scipy) ; la version en ligne n'a pas de serveur : tout le moteur tourne dans le navigateur grâce à Pyodide. Chaque modèle est documenté avec ses formules et testé contre une référence publiée : **400 tests**.
+Argus price des dérivés actions, de taux, de change et de crédit, mesure le risque d'un portefeuille et reproduit des résultats de recherche publiés, sur des données de marché réelles (US et Europe) rafraîchies toutes les heures en semaine. Le moteur est en Python (numpy, scipy) ; la version en ligne n'a pas de serveur : tout le moteur tourne dans le navigateur grâce à Pyodide. Chaque modèle est documenté avec ses formules et testé contre une référence publiée : **408 tests**.
 
 ## Résultats publiés reproduits
 
 | Résultat | Référence | Valeur obtenue | Méthodologie |
 |---|---|---|---|
 | Portefeuille à volatilité pilotée, facteur marché 1926-2015 | Moreira et Muir (2017), Tableau I | α = 4,9 % par an · β = 0,60 · appraisal ratio 0,33 | §18.3 |
-| VIX recalculé depuis la chaîne d'options SPY | CBOE, livre blanc du VIX | écart médian ≈ 0,4 point avec ^VIX | §12.3 |
+| VIX recalculé depuis la chaîne d'options SPY | CBOE, livre blanc du VIX | écart médian 0,48 point avec ^VIX (35 jours, 12/10 → 04/12/2026) | §12.3 |
 | Strike de variance par réplication du smile Heston | Heston (1993) ; Carr et Madan (1998) | égal à la variance espérée Heston à 10⁻⁴ près | §12.2 |
 | Erreur de couverture delta discrète | Derman et Kamal (1999) | écart-type ≈ √(π/4) · vega · σ / √N, en 1/√N | §19.2 |
 | Moyennes composées €STR et SOFR recalculées depuis les fixings | BCE et Fed de New York, valeurs publiées | écart ≤ 5·10⁻⁸ (arrondi de publication) | §21.10 |
@@ -116,7 +116,7 @@ web/                      frontend React + TypeScript (Vite, ECharts, TanStack Q
 docs/                     documentation technique (formules) ; DONNEES_BLOOMBERG.md : données à récupérer sur un terminal
 run.py                    lanceur (build du frontend + serveur)
 scripts/refresh.py        point d'entrée du scheduler (cron)
-tests/                    400 tests (moteur, modèles, risques, données, API)
+tests/                    408 tests (moteur, modèles, risques, données, API)
 ```
 
 1. **Moteur** (`instruments`, `pricers`, `curves`) : numpy/scipy uniquement. Aucune dépendance à l'affichage ni au stockage.

@@ -10,10 +10,6 @@ ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "tests"
 
 
-def _own_tests_text():
-    return "\n".join(p.read_text() for p in TESTS.glob("test_*.py"))
-
-
 @pytest.mark.xfail(strict=True, reason="revue 2026-12-04 : README annonce 4,48 'par l'arbre' ; l'arbre CRR donne 4,4867 (4,49 arrondi)")
 def test_readme_longstaff_value_matches_tree():
     from qplat.instruments import AmericanOption
@@ -41,16 +37,3 @@ def test_rfr_test_tolerance_is_the_announced_gap():
     assert "écart ≤ 5·10⁻⁸" in readme
     tols = [float(x) for x in re.findall(r"abs=(\d+e-8)", (TESTS / "test_rfr.py").read_text())]
     assert tols and max(tols) <= 5e-8
-
-
-@pytest.mark.xfail(strict=True, reason="revue 2026-12-04 : aucun test ne fixe alpha 4,9 % / bêta 0,60 / appraisal 0,33 de Moreira-Muir")
-def test_moreira_muir_announced_figures_are_pinned_by_a_test():
-    assert "Tableau I" in (ROOT / "README.md").read_text()
-    txt = (TESTS / "test_research.py").read_text()
-    assert re.search(r"approx\(0\.33|approx\(0\.60|approx\(0\.049|approx\(4\.9", txt)
-
-
-@pytest.mark.xfail(strict=True, reason="revue 2026-12-04 : l'écart au VIX officiel annoncé (~0,4) n'est comparé à ^VIX par aucun test")
-def test_vix_gap_to_official_vix_is_tested():
-    txt = _own_tests_text()
-    assert re.search(r"\^VIX|vix-check|median_abs_gap|_vix_check", txt)

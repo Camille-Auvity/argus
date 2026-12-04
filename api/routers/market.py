@@ -32,14 +32,13 @@ def _universe(tickers: pd.DataFrame) -> list[str]:
 @router.get("/status")
 def status():
     db = services.get_db()
-    log = db.refresh_log(1)
     import os
 
     return {
         "open_markets": sorted(open_markets()),
         "markets": {k: {"tz": m.tz, "open": m.open.strftime("%H:%M"), "close": m.close.strftime("%H:%M"),
                         "currency": m.currency} for k, m in config.MARKETS.items()},
-        "last_refresh": None if log.empty else log.ts.iloc[0],
+        "last_refresh": db.last_successful_refresh(),
         "sentiment_model": config.SENTIMENT_MODEL,
         "anthropic_configured": bool(os.environ.get("ANTHROPIC_API_KEY")),
         "static": config.STATIC_MODE,

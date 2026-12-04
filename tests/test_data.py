@@ -256,3 +256,23 @@ def test_seed_round_trip_keeps_existing_rows(tmp_path):
     with site.connect() as con:
         scores = dict(con.execute("SELECT news_id, score FROM sentiment").fetchall())
     assert scores == {"n1": -0.9, "n2": pytest.approx(0.2)}     # the site's own score is kept
+
+
+def test_last_refresh_is_not_moved_by_a_failed_job(tmp_path, monkeypatch):
+    """The "Data X ago" banner reads /api/market/status.last_refresh. A job that fails (Yahoo blocking a cloud IP,
+    a case pages.yml lets through) writes a status='error' row dated now: the age must still be counted from the last
+    job that succeeded, and housekeeping (retention) does not count as fresh data."""
+    import time
+
+    from api import services
+    from api.routers import market
+
+    db = Database(tmp_path / "qplat.db")
+    db.log("prices:SPY", "ok", "updated")
+    last_success = db.refresh_log(1).ts.iloc[0]
+    time.sleep(1.1)
+    db.log("prices:SPY", "error", "HTTPError('429 Too Many Requests')")
+    db.log("retention", "ok", "{'option_rows_deleted': 0}")
+
+    monkeypatch.setattr(services, "get_db", lambda: db)
+    assert market.status()["last_refresh"] == last_success

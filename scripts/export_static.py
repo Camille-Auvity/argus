@@ -54,7 +54,7 @@ def trimmed_database(source: Path, target: Path) -> dict:
     stats = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
              for t in ("tickers", "spot_prices", "rate_quotes", "option_quotes", "news", "sentiment")}
     stats["data_asof"] = con.execute("SELECT MAX(date) FROM spot_prices").fetchone()[0]
-    stats["last_refresh"] = con.execute("SELECT MAX(ts) FROM refresh_log").fetchone()[0]
+    stats["last_refresh"] = con.execute("SELECT MAX(ts) FROM refresh_log WHERE status='ok' AND job != 'retention'").fetchone()[0]
     con.execute("VACUUM")
     con.close()
     tmp.replace(target)

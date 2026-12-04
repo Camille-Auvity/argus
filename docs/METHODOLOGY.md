@@ -812,7 +812,7 @@ $$
 
 The VIX then interpolates linearly in time the total variances of the two expiries around 30 days, and annualises.
 
-**Validation.** This formula is applied every day to the stored SPY chains and compared with the official VIX (`^VIX`, downloaded with the rates). The median gap is about 0.4 point. The remaining gaps come from:
+**Validation.** This formula is applied every day to the stored SPY chains and compared with the official VIX (`^VIX`, downloaded with the rates). Over the 35 stored days from 12 October to 4 December 2026, the median gap is 0.48 point, and 31 days out of 35 are within one point; these chains are frozen in `tests/data/vix_spy_chains.json.gz` and the test `test_recomputed_vix_against_the_official_vix_on_stored_spy_chains` recomputes this figure. The remaining gaps come from:
 - SPY instead of the S&P 500 index;
 - the snapshot time, compared with the VIX close;
 - American options instead of European ones.
@@ -1263,7 +1263,7 @@ $$
 
 A positive alpha means the strategy expands the mean-variance frontier. As a robustness check, the alpha against the three Fama-French factors is computed too.
 
-**Replication.** On 1926-2015 (the paper's sample), the market factor gives α = 4.9% a year, β = 0.60 and an appraisal ratio of 0.33, as in Table I of Moreira and Muir. The effect is strong on the market, momentum and profitability, weak or absent on size and investment.
+**Replication.** On 1926-2015 (the paper's sample), the market factor gives α = 4.9% a year, β = 0.60 and an appraisal ratio of 0.33, as in Table I of Moreira and Muir. These three figures are recomputed by the test suite on the monthly panel of the market factor frozen in `tests/data/ff_mkt_rf_monthly_1926_2015.csv` (1,074 months, July 1926 to December 2015). The effect is strong on the market, momentum and profitability, weak or absent on size and investment.
 
 ### 18.4 Why it works
 
@@ -2009,7 +2009,7 @@ $$
 
 The futures rate is therefore above the forward. The gap grows roughly like $\tfrac12\sigma^2 T_s T_e$ (Ho-Lee limit, $a \to 0$) and vanishes on the part of a contract already fixed.
 
-**ISDA fallbacks (tables 8.3 and 8.4).** A contract that referenced LIBOR now pays the overnight rate compounded over the period, plus a fixed spread equal to the five-year median of the historical gap between the two rates. The spread was fixed on 5 March 2021 for LIBOR, for example 26.161 bp for USD 3M and 27.66 bp for GBP 6M. The page applies these spreads to today's fixings.
+**ISDA fallbacks (tables 8.3 and 8.4).** A contract that referenced LIBOR now pays the overnight rate compounded over the period, plus a fixed spread equal to the five-year median of the historical gap between the two rates. The spread was fixed on 5 March 2021 for LIBOR, for example 26.161 bp for USD 3M and 27.66 bp for GBP 6M. The fallback applies from 1 January 2022 for GBP, EUR, CHF and JPY LIBOR and the USD 1W and 2M tenors, last published on 31 December 2021, and from 1 July 2023 for the other USD tenors (FCA announcement of 5 March 2021). The page applies these spreads to today's fixings.
 
 **What the page shows.**
 - The fixings, with the published and recomputed averages over two years, and the last ten publications.
@@ -2159,7 +2159,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 400 tests*
+*Folder: `tests/` — 408 tests*
 
 | Reference | Check |
 |---|---|
@@ -2184,9 +2184,9 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 | Real-world P and risk-neutral Q | Breeden-Litzenberger on a flat smile = lognormal (density and distribution function within 1e-5, mean = forward), mode < median < mean, quantiles shifted by e^{(μ−r)T}, skew: fatter left tail with the forward unchanged, decreasing pricing kernel if μ > r, standard error of μ̂ in σ/√years |
 | Predictive regression | simulated bias in line with Stambaugh, slope γ of the scatter, no bias without shock correlation, over-rejection of the OLS t and correct Amihud-Hurvich size, bootstrap p-values, exact mapping from continuous to discrete time |
 | Ornstein-Uhlenbeck and Vasicek | moments of the exact simulation, parameters recovered by AR(1) regression, no pull-back on a rising series, slope bias in line with Kendall, limits of the zero rate, forward = −∂ ln P, zero-coupon = Monte Carlo, calibration round trip, probability of a negative rate |
-| Research (Moreira-Muir) | compounded monthly return and realised variance, Newey-West OLS, same volatility by construction, constant variance → strategy = factor, positive alpha under volatility regimes and zero without, real-time version without look-ahead, leverage cap and costs |
+| Research (Moreira-Muir) | compounded monthly return and realised variance, Newey-West OLS, same volatility by construction, constant variance → strategy = factor, positive alpha under volatility regimes and zero without, real-time version without look-ahead, leverage cap and costs, Table I on the market factor 1926-2015 (α 4.9%, β 0.60, appraisal 0.33) |
 | Allocation | unconstrained minimum variance and mean-variance equal to the closed forms, constrained frontier above the Markowitz frontier, maximum-Sharpe tangency (including the formula Σ⁻¹(μ − r)), long-only and caps respected, LASSO inactive in long-only and active with shorts, costs that reduce then freeze turnover, Ledoit-Wolf positive definite and less shrunk with more data, conversion into euros, backtest without look-ahead |
-| Variance swaps | realised variance (no-mean convention), flat smile → σ², replication of the Heston smile = Heston expected variance, vol swap convexity (Jensen and approximation), VIX formula on a Black-Scholes chain, band truncation, 30-day interpolation, value of a seasoned swap and vega |
+| Variance swaps | realised variance (no-mean convention), flat smile → σ², replication of the Heston smile = Heston expected variance, vol swap convexity (Jensen and approximation), VIX formula on a Black-Scholes chain, band truncation, 30-day interpolation, value of a seasoned swap and vega, VIX recomputed on 35 stored SPY chains against ^VIX (median gap 0.48 point) |
 | Caps / floors | caplet = Black-76, parity cap − floor = swap, cap = floor at the ATM strike, Black ≈ Bachelier near the money, Black rejected with negative rates, implied flat vol |
 | FX options | Garman-Kohlhagen = Black-Scholes with a foreign dividend, parity, Greeks by finite differences, delta ↔ strike round trip, delta-neutral straddle, Vanna-Volga reprices the pillars, flat smile, market strangle repriced, positive density |
 | CDS | survival of a piecewise curve, closed-form protection leg, credit triangle, exact bootstrap, inverted curve rejected, par CDS with zero value, CS01 ≈ RPV01 × notional × 1 bp, jump-to-default |
@@ -2200,7 +2200,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 | Unwind and CDS-bond basis | 400 → 300 bp example, RPV01 recomputed by hand, additive attribution, expected offsetting trade = unwind value, z-spread and asset-swap round trips, zero PECS basis at the CDS price, expected package = cheapness |
 | Hull-White | model bonds = today's curve (closed form and tree, to 1e-12 through Arrow-Debreu prices), tree probabilities in [0, 1], zero-coupon bond options and Jamshidian swaption = short-rate Monte Carlo, parities, Ho-Lee limit (a → 0), tree European swaption = Jamshidian, Bermudan ≥ max of the Europeans and stable in the number of steps, calibration round trip, Bermudan premium increasing in a |
 | Callable bonds | tree without option = discounting on the curve, a single call date = bond − Jamshidian call (and puttable = bond + put) on three dates and strikes, call − put parity of bond options, callable < European < straight, unreachable call price → plain bond, price decreasing in σ, no-volatility limit = deterministic optimal redemption, convergence, OAS round trip and equal to the z-spread without option, effective duration = curve duration, callable shorter and negatively convex, yield to worst |
-| €STR, SOFR and OIS | ECB 1M and 3M and New York Fed 30- and 90-day compounded averages recomputed from the real fixings (up to the publication rounding), €STR and SOFR index ratios, compounding over a weekend and a start off a business day, tables 6.1, 21.1, 8.3 and 8.4, OIS: floating leg = Σ (P(s)/P(e) − 1) P(p), zero value at par, closed-form par rate of a single period, seasoned swap on fixings, futures: IMM dates and calendar month, expired contracts = fixings, no convexity without vol, positive, increasing and of the Ho-Lee order, Hull-White expectation against Monte Carlo, fallback rate |
+| €STR, SOFR and OIS | ECB 1M and 3M and New York Fed 30- and 90-day compounded averages recomputed from the real fixings (up to the publication rounding), €STR and SOFR index ratios, compounding over a weekend and a start off a business day, tables 6.1, 21.1, 8.3 and 8.4, OIS: floating leg = Σ (P(s)/P(e) − 1) P(p), zero value at par, closed-form par rate of a single period, seasoned swap on fixings, futures: IMM dates and calendar month, expired contracts = fixings, no convexity without vol, positive, increasing and of the Ho-Lee order, Hull-White expectation against Monte Carlo, fallback rate and effective dates |
 | API | routes tested on a synthetic test database, including an option chain generated by Heston; English responses |
 
 ---

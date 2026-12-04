@@ -13,7 +13,7 @@ const ROWS: { result: Pair; source: Pair; value: Pair; section: string; to: stri
     value: ["α = 4,9 % par an · β = 0,60 · appraisal ratio 0,33", "α = 4.9% a year · β = 0.60 · appraisal ratio 0.33"], section: "§18.3", to: "/research" },
   { result: ["VIX recalculé depuis la chaîne d'options SPY", "VIX recomputed from the SPY option chain"],
     source: ["CBOE, livre blanc du VIX", "CBOE, VIX white paper"],
-    value: ["écart médian ≈ 0,4 point avec ^VIX", "median gap ≈ 0.4 point to ^VIX"], section: "§12.3", to: "/variance" },
+    value: ["écart médian 0,48 point avec ^VIX (35 jours, 12/10 → 04/12/2026)", "median gap 0.48 point to ^VIX (35 days, 2026-10-12 → 2026-12-04)"], section: "§12.3", to: "/variance" },
   { result: ["Strike de variance par réplication du smile Heston", "Variance strike by replication of the Heston smile"],
     source: ["Heston (1993) ; Carr et Madan (1998)", "Heston (1993); Carr and Madan (1998)"],
     value: ["égal à la variance espérée Heston à 10⁻⁴ près", "equal to the Heston expected variance within 10⁻⁴"], section: "§12.2", to: "/variance" },

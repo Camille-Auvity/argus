@@ -7,7 +7,7 @@ export const AUTHOR = {
   linkedin: "https://www.linkedin.com/in/camille-auvity/",
 };
 export const REPO = "https://github.com/Camille-Auvity/argus";
-export const TEST_COUNT = 400;
+export const TEST_COUNT = 408;
 
 type Pair = [string, string];
 

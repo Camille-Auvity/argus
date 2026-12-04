@@ -207,3 +207,13 @@ def test_fallback_rate():
     """Fallback = overnight compounded in arrears over the IBOR period + the fixed ISDA spread."""
     rate, acc = fallback_rate(FIX["SOFR"], d(2026, 12, 1), "3M", 26.161, "FED")
     assert acc.start == d(2026, 9, 1) and rate == pytest.approx(acc.rate + 26.161e-4)
+
+
+def test_libor_fallback_effective_dates():
+    """FCA announcement of 5 March 2021: GBP, EUR, CHF, JPY LIBOR cease after 31 December 2021, the remaining USD
+    tenors after 30 June 2023 (1W and 2M with the others, after 31 December 2021). The fallback therefore applies from
+    1 January 2022 and 1 July 2023."""
+    assert fallback_spread("GBP", "LIBOR", "6M").from_date == "2022-01-01"
+    assert fallback_spread("EUR", "LIBOR", "3M").from_date == "2022-01-01"
+    assert fallback_spread("USD", "LIBOR", "3M").from_date == "2023-07-01"
+    assert fallback_spread("USD", "LIBOR", "1W").from_date == "2022-01-01"

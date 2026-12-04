@@ -60,15 +60,6 @@ def client(tmp_path_factory):
 
 # ----------------------------------------------------------------------------- bugs
 
-@pytest.mark.xfail(strict=True, reason=REVUE + "dates d'effet des fallbacks LIBOR décalées d'un an (table affichée sur /rates/rfr)")
-def test_libor_fallback_effective_dates():
-    """Annonce de la FCA du 5 mars 2021 : GBP, EUR, CHF, JPY LIBOR cessent après le 31 décembre 2021, les ténors USD
-    restants après le 30 juin 2023. Le fallback s'applique donc depuis le 1er janvier 2022 et le 1er juillet 2023."""
-    assert fallback_spread("GBP", "LIBOR", "6M").from_date == "2022-01-01"
-    assert fallback_spread("EUR", "LIBOR", "3M").from_date == "2022-01-01"
-    assert fallback_spread("USD", "LIBOR", "3M").from_date == "2023-07-01"
-
-
 @pytest.mark.xfail(strict=True, reason=REVUE + "FRA.from_tenors reporte la date de négociation en modified following : un week-end de fin de mois recule dans le passé")
 def test_fra_trade_date_on_a_month_end_weekend_moves_forward():
     """Samedi 30 janvier 2027 : le premier jour où l'on peut traiter est le lundi 1er février (spot 3 février,

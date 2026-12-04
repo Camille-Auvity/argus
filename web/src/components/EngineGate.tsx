@@ -57,8 +57,8 @@ export function EngineGate({ children }: { children: ReactNode }) {
           <ul className="boot-proofs">
             <li><b className="num">{TEST_COUNT}</b><span>{tr("tests automatisés contre Hull, Haug, des formules fermées et les tableaux d'articles",
               "automated tests against Hull, Haug, closed-form formulas and tables from papers")}</span></li>
-            <li><b className="num">{tr("4,9 %", "4.9%")}</b><span>{tr("d'alpha annuel : le Tableau I de Moreira et Muir (2017), reproduit sur les données de Fama et French",
-              "annual alpha: Table I of Moreira and Muir (2017), reproduced on the Fama-French data")}</span></li>
+            <li><b className="num">{tr("4,9 %", "4.9%")}</b><span>{tr("d'alpha annuel sur 1926-2015 : le Tableau I de Moreira et Muir (2017), reproduit sur les données de Fama et French",
+              "annual alpha over 1926-2015: Table I of Moreira and Muir (2017), reproduced on the Fama-French data")}</span></li>
             <li><b className="num">1 h</b><span>{tr("entre deux rafraîchissements des marchés en semaine ; tous les calculs se font dans ce navigateur",
               "between two market refreshes on weekdays; every calculation runs in this browser")}</span></li>
           </ul>

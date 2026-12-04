@@ -90,3 +90,21 @@ def test_cap_and_costs():
     costly = analyse(P, "mkt_rf", cost_bp=50)
     assert costly.stats["mean_managed"] < free.stats["mean_managed"]
     assert free.stats["alpha_ff3"] is not None          # controls: the two other factors of the frame
+
+
+def test_moreira_muir_table_one_on_the_fama_french_market_factor():
+    """Moreira and Muir (2017), Table I, market factor, July 1926 - December 2015: alpha 4.86 % a year, beta 0.60,
+    appraisal ratio 0.33. Monthly panel built from the Fama-French daily factors stored by the refresh and frozen in
+    tests/data/ff_mkt_rf_monthly_1926_2015.csv (scripts/export_test_fixtures.py), so the figures shown on the site
+    (loading screen, reproduced results, tour step 1) are pinned on a clean clone."""
+    from pathlib import Path
+    csv = pd.read_csv(Path(__file__).parent / "data" / "ff_mkt_rf_monthly_1926_2015.csv")
+    panel = csv.set_index(pd.PeriodIndex(csv.pop("month"), freq="M"))
+    assert (str(panel.index[0]), str(panel.index[-1]), len(panel)) == ("1926-07", "2015-12", 1074)
+    panels = Panels(pd.DataFrame())
+    panels["mkt_rf"] = panel
+    s = analyse(panels, "mkt_rf", end="2015-12", robustness=False).stats
+    assert s["alpha"] == pytest.approx(0.0489, abs=5e-4)       # 4,9 % on the site
+    assert s["beta"] == pytest.approx(0.601, abs=5e-3)          # 0,60
+    assert s["appraisal"] == pytest.approx(0.328, abs=5e-3)     # 0,33
+    assert s["alpha_t"] > 2

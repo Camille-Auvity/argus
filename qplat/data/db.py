@@ -468,3 +468,14 @@ class Database:
 
     def refresh_log(self, limit: int = 50) -> pd.DataFrame:
         return self.query("SELECT * FROM refresh_log ORDER BY ts DESC LIMIT ?", (limit,))
+
+    # housekeeping jobs succeed without fetching anything: they say nothing about the age of the data
+    HOUSEKEEPING_JOBS = ("retention",)
+
+    def last_successful_refresh(self) -> str | None:
+        """Time of the last data job that succeeded: a failed job (a source blocking the runner) must not make
+        stale data look fresh."""
+        marks = ",".join("?" * len(self.HOUSEKEEPING_JOBS))
+        df = self.query(f"SELECT MAX(ts) AS ts FROM refresh_log WHERE status='ok' AND job NOT IN ({marks})",
+                        self.HOUSEKEEPING_JOBS)
+        return None if df.empty else df.ts.iloc[0]
