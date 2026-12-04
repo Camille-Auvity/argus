@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from api import provenance_credit_vol as prov
 from api import services
 from api.routers.models import _chain_version, _heston, _market, _surface
+from qplat.data.db import MIN_TWO_SIDED
 from qplat.data.market import VOL_INDEX_TICKERS
 from qplat.models.heston import HestonPathModel
 from qplat.models.svi import LocalVolPathModel
@@ -235,7 +236,12 @@ def _vix_check(asof_key: str) -> dict:
     vix = _history(VOL_INDEX_TICKERS["VIX"])
     vix = vix[~vix.index.duplicated(keep="last")]
     rows = []
-    for day, asof in q.groupby("day")["asof"].max().items():
+    q["two"] = ((q["bid"] > 0) & (q["ask"] > 0)).astype(float)
+    share = q.groupby(["day", "asof"])["two"].mean().reset_index()
+    usable = share[share["two"] >= MIN_TWO_SIDED]
+    last = share.groupby("day")["asof"].max()                      # a day with no usable snapshot keeps its last one
+    last.update(usable.groupby("day")["asof"].max())
+    for day, asof in last.items():
         try:
             res = vix_from_chain(q[q["asof"] == asof], pd.Timestamp(asof), lambda T: float(curve.zero_rate(T)))
         except ValueError:

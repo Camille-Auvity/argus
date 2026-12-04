@@ -1000,7 +1000,7 @@ The same comparison exists for the digital (with, in addition, the "BS + smile s
 
 ### 15.6 Surface history
 
-Each day, the last snapshot of the option chains is fitted with SVI, using that day's rate curve. What is kept:
+Each day, the last usable snapshot of the option chains (section 22) is fitted with SVI, using that day's rate curve. What is kept:
 - the **constant-maturity ATM vol** (1, 3, 6 and 12 months), read at the forward ($k = 0$) on the interpolated surface;
 - the **3-month skew**: $\sigma(K/F = 0.9) - \sigma(K/F = 1.1)$ at 91 days. It is positive when puts are dearer than calls, the usual case for equities;
 - the **slope** of the term structure: 1-year ATM vol minus 1-month ATM vol. It turns negative in periods of stress, when short-dated vol shoots up;
@@ -2100,6 +2100,8 @@ When rates fall, a callable's price is capped by the call price: its convexity t
 | Daily Fama-French factors since 1926 (market, SMB, HML, RMW, CMA, momentum, risk-free rate) | Kenneth French data library | once a week |
 | News | Yahoo Finance RSS feeds (French edition for Europe), Alpha Vantage optional | every run |
 
+While the US market is closed, Yahoo Finance returns option chains without bid or ask (0 on both sides). A chain snapshot is therefore usable only if at least half of its quotes are two-sided. The pages, the one-snapshot-a-day retention, the surface history and the site export take the latest usable snapshot (the latest one if none is).
+
 ### 22.2 Realised volatility
 
 Default volatility of the pricers and 1-month vol of the overview:
@@ -2157,7 +2159,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 399 tests*
+*Folder: `tests/` — 400 tests*
 
 | Reference | Check |
 |---|---|

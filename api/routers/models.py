@@ -20,8 +20,7 @@ router = APIRouter(prefix="/api/models", tags=["models"])
 
 
 def _chain_version(ticker: str) -> str:
-    df = services.get_db().query("SELECT MAX(asof) AS asof FROM option_quotes WHERE ticker=?", (ticker,))
-    asof = df["asof"].iloc[0]
+    asof = services.get_db().latest_option_asof(ticker)
     if asof is None:
         reason = ("Yahoo Finance ne diffuse pas de chaînes d'options pour ce marché"
                   if config.market_of(ticker).name == "EU" else "aucune chaîne d'options en base")

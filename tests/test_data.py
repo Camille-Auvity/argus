@@ -202,6 +202,28 @@ def test_option_snapshot_retention(db):
     assert db.prune_option_snapshots(keep_days=7) == 0          # idempotent
 
 
+def test_closed_market_snapshot_is_not_the_latest_chain(db):
+    """Yahoo returns bid = ask = 0 while the US market is closed (seen on the 07:59 UTC SPY chain of 4 December 2026):
+    such a snapshot must not hide the last usable one, for the pages, the daily retention or the static export."""
+    from datetime import datetime, timedelta, timezone
+
+    day = datetime.now(timezone.utc).replace(hour=20, minute=45, second=0, microsecond=0) - timedelta(days=20)
+
+    def snap(asof, bid, ask, strike):
+        return {"asof": asof.isoformat(), "ticker": "SPY", "expiry": "2030-01-01", "strike": strike, "option_type": "call",
+                "bid": bid, "ask": ask, "last": 1.0, "volume": 1.0, "open_interest": 1.0, "vendor_iv": 0.2, "spot": 100.0}
+
+    open_ = [snap(day, 1.0, 1.1, k) for k in (90.0, 100.0, 110.0)]
+    night = day + timedelta(hours=3, minutes=14)                    # 23:59 UTC, still the same UTC day
+    closed = [snap(night, 0.0, 0.0, 90.0), snap(night, 0.0, 0.0, 100.0), snap(night, 1.0, 1.1, 110.0)]
+    db.upsert_options(open_ + closed)
+    assert db.latest_option_asof("SPY") == day.isoformat()
+    assert (db.latest_option_chain("SPY")["bid"] > 0).all()
+    db.prune_option_snapshots(keep_days=7)                          # the day keeps its usable snapshot
+    assert db.query("SELECT DISTINCT asof FROM option_quotes")["asof"].tolist() == [day.isoformat()]
+    assert db.latest_option_asof("NONE") is None and db.latest_option_chain("NONE").empty
+
+
 def test_shiller_dates_and_round_trip(db):
     from qplat.data.market import shiller_month
 

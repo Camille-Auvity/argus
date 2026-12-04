@@ -17,6 +17,18 @@ import pandas as pd
 
 from qplat import config
 
+# Yahoo Finance sets bid and ask to 0 while the US market is closed: a snapshot taken then has last prices only and
+# cannot be priced from (no mid, no implied vol). A snapshot is usable when at least half of its quotes are two-sided.
+MIN_TWO_SIDED = 0.5
+TWO_SIDED_SHARE = "AVG(CASE WHEN bid > 0 AND ask > 0 THEN 1.0 ELSE 0.0 END)"
+# per (ticker, group): the latest usable snapshot, or the latest one when none is usable
+USABLE_SNAPSHOT = f"COALESCE(MAX(CASE WHEN two >= {MIN_TWO_SIDED} THEN asof END), MAX(asof))"
+
+
+def snapshots_sql(where: str = "1") -> str:
+    """One row per option snapshot (ticker, asof) with its share of two-sided quotes, as a subquery."""
+    return f"SELECT ticker, asof, {TWO_SIDED_SHARE} AS two FROM option_quotes WHERE {where} GROUP BY ticker, asof"
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tickers (
     ticker TEXT PRIMARY KEY,
@@ -350,11 +362,13 @@ class Database:
         return self.query("SELECT * FROM rate_quotes WHERE currency=? AND source=? ORDER BY asof, tenor_years",
                           (currency, source))
 
+    def latest_option_asof(self, ticker: str) -> str | None:
+        """Time of the latest usable option snapshot (see MIN_TWO_SIDED); the latest one if none is usable."""
+        d = self.query(f"SELECT {USABLE_SNAPSHOT} AS asof FROM ({snapshots_sql('ticker=?')})", (ticker,))
+        return None if d.empty else d["asof"].iloc[0]
+
     def latest_option_chain(self, ticker: str) -> pd.DataFrame:
-        return self.query(
-            "SELECT * FROM option_quotes WHERE ticker=? AND asof=(SELECT MAX(asof) FROM option_quotes WHERE ticker=?)",
-            (ticker, ticker),
-        )
+        return self.query("SELECT * FROM option_quotes WHERE ticker=? AND asof=?", (ticker, self.latest_option_asof(ticker)))
 
     def news_with_sentiment(self, ticker: str | None = None, limit: int = 200) -> pd.DataFrame:
         where, params = ("WHERE n.ticker=?", (ticker,)) if ticker else ("", ())
@@ -420,16 +434,16 @@ class Database:
     # --- retention -----------------------------------------------------------------
 
     def prune_option_snapshots(self, keep_days: int = 7) -> int:
-        """Keep every option snapshot of the last `keep_days`; before that, only the last one of each day
+        """Keep every option snapshot of the last `keep_days`; before that, only the last usable one of each day
         per ticker (a full daily history stays available). Returns the number of rows deleted."""
         from datetime import timedelta
 
         cutoff = (datetime.now(timezone.utc) - timedelta(days=keep_days)).isoformat()
         with self.connect() as con:
             con.execute("DROP TABLE IF EXISTS temp.keep_snapshots")
-            con.execute("""CREATE TEMP TABLE keep_snapshots AS
-                           SELECT ticker, MAX(asof) AS asof FROM option_quotes
-                           WHERE asof < ? GROUP BY ticker, substr(asof, 1, 10)""", (cutoff,))
+            con.execute(f"""CREATE TEMP TABLE keep_snapshots AS
+                            SELECT ticker, {USABLE_SNAPSHOT} AS asof FROM ({snapshots_sql('asof < ?')})
+                            GROUP BY ticker, substr(asof, 1, 10)""", (cutoff,))
             deleted = con.execute("""DELETE FROM option_quotes WHERE asof < ? AND NOT EXISTS (
                                          SELECT 1 FROM keep_snapshots k
                                          WHERE k.ticker = option_quotes.ticker AND k.asof = option_quotes.asof)""",

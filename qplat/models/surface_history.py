@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from qplat.analytics.smile import compute_smile
+from qplat.data.db import USABLE_SNAPSHOT, snapshots_sql
 from qplat.models.svi import VolSurface, build_surface
 
 # K/F from 0.80 to 1.20 and maturities in days: coarse enough to store every day, fine enough to see the shape
@@ -65,8 +66,8 @@ def _curve_on(db, currency: str, date: str):
 
 def update(db, ticker: str) -> dict:
     """Fit and store every day whose last snapshot is not yet summarised (or changed since). Returns counts."""
-    snaps = db.query("""SELECT substr(asof, 1, 10) AS date, MAX(asof) AS asof FROM option_quotes
-                        WHERE ticker=? GROUP BY substr(asof, 1, 10) ORDER BY date""", (ticker,))
+    snaps = db.query(f"""SELECT substr(asof, 1, 10) AS date, {USABLE_SNAPSHOT} AS asof FROM ({snapshots_sql('ticker=?')})
+                         GROUP BY substr(asof, 1, 10) ORDER BY date""", (ticker,))
     if snaps.empty:
         return {"fitted": 0, "skipped": 0}
     done = db.query("SELECT date, asof FROM vol_surface_history WHERE ticker=?", (ticker,))

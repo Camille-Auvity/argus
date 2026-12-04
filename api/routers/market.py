@@ -106,8 +106,7 @@ def _smile_cached(ticker: str, asof: str, rate_json: str):
 @router.get("/vol/{ticker}/smile")
 def vol_smile(ticker: str, rate_mode: str = "curve", flat_rate: float = 0.03):
     db = services.get_db()
-    chain_head = db.query("SELECT MAX(asof) AS asof FROM option_quotes WHERE ticker=?", (ticker,))
-    asof = chain_head["asof"].iloc[0]
+    asof = db.latest_option_asof(ticker)
     if asof is None:
         reason = ("Yahoo Finance ne diffuse pas de chaînes d'options pour ce marché"
                   if config.market_of(ticker).name == "EU" else "aucune chaîne d'options en base")

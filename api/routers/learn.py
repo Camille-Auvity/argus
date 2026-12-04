@@ -44,7 +44,8 @@ def _contract_cached(ticker: str, asof: str) -> dict:
     chain = db.latest_option_chain(ticker)
     spot = float(chain.spot.dropna().iloc[0])
     chain = chain.assign(T=[expiry_year_fraction(asof, e) for e in chain.expiry])
-    expiries = chain.groupby("expiry").T.first()
+    quoted = _two_sided(chain[chain.option_type == "call"]).expiry.unique()   # expiries with a tradeable call
+    expiries = chain[chain.expiry.isin(quoted)].groupby("expiry").T.first()
     expiries = expiries[expiries * 365 >= 30]
     if expiries.empty:
         raise HTTPException(422, "aucune échéance d'au moins 30 jours dans la chaîne d'options")
@@ -74,7 +75,7 @@ def _contract_cached(ticker: str, asof: str) -> dict:
 def contract(ticker: str) -> dict:
     """The lesson contract: the expiry closest to three months, the call with a two-sided quote nearest the spot."""
     db = services.get_db()
-    asof = db.query("SELECT MAX(asof) AS asof FROM option_quotes WHERE ticker=?", (ticker,))["asof"].iloc[0]
+    asof = db.latest_option_asof(ticker)
     if asof is None:
         raise HTTPException(404, "aucune chaîne d'options en base pour ce sous-jacent")
     return _contract_cached(ticker, str(asof))

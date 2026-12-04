@@ -5,7 +5,7 @@
     python scripts/export_static.py --out some/dir
 
 Writes:
-  qplat.db       a trimmed copy of the database (latest option snapshot per ticker,
+  qplat.db       a trimmed copy of the database (latest usable option snapshot per ticker,
                  90 days of news, no personal positions) — the source database is untouched
   argus.zip      the Python sources (qplat/ + api/) unpacked by Pyodide in the browser
   manifest.json  build metadata (data date, sizes) shown by the loading screen
@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from qplat import config  # noqa: E402
+from qplat.data.db import USABLE_SNAPSHOT, snapshots_sql  # noqa: E402
 
 NEWS_DAYS = 90
 LOG_ROWS = 500
@@ -41,8 +42,9 @@ def trimmed_database(source: Path, target: Path) -> dict:
     con = sqlite3.connect(tmp)
     cutoff = (datetime.now(timezone.utc) - timedelta(days=NEWS_DAYS)).isoformat()
     con.executescript(f"""
-        DELETE FROM option_quotes
-         WHERE asof < (SELECT MAX(asof) FROM option_quotes o2 WHERE o2.ticker = option_quotes.ticker);
+        CREATE TEMP TABLE keep_snapshot AS SELECT ticker, {USABLE_SNAPSHOT} AS asof FROM ({snapshots_sql()}) GROUP BY ticker;
+        DELETE FROM option_quotes WHERE NOT EXISTS (
+            SELECT 1 FROM keep_snapshot k WHERE k.ticker = option_quotes.ticker AND k.asof = option_quotes.asof);
         DELETE FROM sentiment WHERE news_id IN (SELECT id FROM news WHERE published < '{cutoff}');
         DELETE FROM news WHERE published < '{cutoff}';
         DELETE FROM refresh_log WHERE rowid NOT IN (SELECT rowid FROM refresh_log ORDER BY ts DESC LIMIT {LOG_ROWS});

@@ -1000,7 +1000,7 @@ La même comparaison existe pour la digitale (avec en plus le prix « BS + pente
 
 ### 15.6 Historique de la surface
 
-Chaque jour, la dernière photo des chaînes d'options est calibrée par SVI, avec la courbe de taux de ce jour-là. On en garde :
+Chaque jour, la dernière photo utilisable des chaînes d'options (section 22) est calibrée par SVI, avec la courbe de taux de ce jour-là. On en garde :
 - la **vol ATM à maturité constante** (1, 3, 6 et 12 mois), lue au forward ($k = 0$) sur la surface interpolée ;
 - le **skew 3 mois** : $\sigma(K/F = 0{,}9) - \sigma(K/F = 1{,}1)$ à 91 jours. Il est positif quand les puts sont plus chers que les calls, ce qui est le cas habituel sur les actions ;
 - la **pente** de la structure par terme : vol ATM 1 an moins vol ATM 1 mois. Elle devient négative en période de stress, quand la vol court terme s'envole ;
@@ -2100,6 +2100,8 @@ Quand les taux baissent, le prix d'une callable bute sur le prix de call : sa co
 | Facteurs Fama-French quotidiens depuis 1926 (marché, SMB, HML, RMW, CMA, momentum, taux sans risque) | bibliothèque de Kenneth French | une fois par semaine |
 | News | flux RSS Yahoo Finance (édition FR pour l'Europe), Alpha Vantage en option | chaque passage |
 
+Marché américain fermé, Yahoo Finance renvoie des chaînes d'options sans bid ni ask (0 des deux côtés). Une photo des chaînes n'est donc utilisable que si au moins la moitié de ses cotations sont des deux côtés. Les pages, la conservation d'une photo par jour, l'historique de la surface et l'export du site prennent la dernière photo utilisable (la dernière tout court si aucune ne l'est).
+
 ### 22.2 Volatilité réalisée
 
 Volatilité par défaut des pricers et vol 1 mois de la vue d'ensemble :
@@ -2157,7 +2159,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 399 tests*
+*Dossier : `tests/` — 400 tests*
 
 | Référence | Vérification |
 |---|---|
