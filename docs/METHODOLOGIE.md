@@ -1567,7 +1567,7 @@ $$
 
 **Calibration.** $E$ (cours × nombre d'actions) et $\sigma_E$ (vol implicite ATM 1 an de la surface SVI quand elle existe, sinon vol réalisée 1 an) sont observés. On résout ces deux équations en $(V, \sigma_V)$ par moindres carrés, en variables logarithmiques normalisées par $E$, avec une tolérance de $10^{-14}$.
 
-**Point de défaut.** Le bilan annuel est téléchargé chaque semaine (Yahoo Finance) et converti dans la devise de cotation si besoin. Par défaut, on prend la convention KMV : $D$ = dette court terme + ½ dette long terme. La dette totale ou une valeur libre sont aussi possibles.
+**Point de défaut.** Le bilan annuel est téléchargé chaque semaine (Yahoo Finance) et converti dans la devise de cotation si besoin. Par défaut, on prend la convention KMV : $D$ = dette court terme + ½ dette long terme. La dette totale ou une valeur libre sont aussi possibles. Une ligne absente du bilan (case vide chez Yahoo) compte pour 0 ; si la dette totale manque, elle vaut la somme des deux autres.
 
 **Sorties :**
 
@@ -1586,9 +1586,13 @@ $$
 - Spread en fonction du cours de l'action, à dette inchangée : c'est le lien actions / crédit, base de l'arbitrage de structure du capital.
 - Variation du spread pour une baisse de 1 % de l'action.
 
+Dans les deux dernières, le cours bouge parce que $V$ bouge, à $\sigma_V$ et $D$ fixés : on résout $E(V') = E'$ par Brent sur $[E',\, E' + D e^{-rT}]$, puisque $V - De^{-rT} \le E(V) \le V$. La vol action n'est plus une donnée : $\sigma_E = N(d_1)\sigma_V V/E$ monte quand l'action baisse (effet de levier). Recalibrer à $\sigma_E$ constante ferait baisser $\sigma_V$ avec l'action. La sensibilité serait alors trop faible (+0,19 bp au lieu de +0,98 bp pour $E = D$, $\sigma_E = 40\,\%$, 5 ans), voire de signe faux dès que $D/E \ge 3$.
+
 ### 20.6 Du structurel au CDS
 
 La survie de Merton $Q(T) = N(d_2(T))$ est échantillonnée chaque trimestre. On en tire une intensité constante par morceaux, puis les spreads CDS au pair avec un recouvrement de marché (en général 40 %, distinct du recouvrement implicite du modèle). Cette courbe peut être envoyée au pricer CDS.
+
+**Survie non décroissante.** Quand $V < D$, $N(d_2(T))$ peut remonter avec $T$ : à long terme, la dérive des actifs ramène $V$ au-dessus de $D$. Par exemple, pour $E = 100$, $D = 300$ et $\sigma_E = 40\,\%$, la PD du modèle vaut 53 % à 3 mois et 39 % à 10 ans. Ce n'est pas une fonction de survie, et aucune intensité positive ne la reproduit. La courbe retient alors le minimum courant de la survie, avec une intensité nulle là où elle remonte. Le moteur émet un `MertonSurvivalWarning`. La page affiche l'écart maximal de probabilité de défaut entre la courbe CDS et le modèle, et la maturité où il est atteint.
 
 **Vol implicite du crédit.** Si l'on saisit un CDS 5 ans observé, on cherche par Brent la vol action $\sigma_E$ pour laquelle Merton redonne ce spread.
 
@@ -1818,7 +1822,7 @@ Près de la monnaie, $z/x(z) \to 1 - \rho z/2$. Le SABR décalé (taux négatifs
 
 **Pratique de marché.**
 - On fixe $\beta$ : $\beta$ et $\rho$ créent tous deux du skew, les calibrer ensemble est mal posé.
-- On déduit $\alpha$ de la vol ATM : c'est la plus petite racine positive de la cubique obtenue en posant $K = F$ (West, 2005).
+- On déduit $\alpha$ de la vol ATM : c'est la plus petite racine positive de la cubique obtenue en posant $K = F$ (West, 2005). Elle n'est retenue que si elle est aussi la racine de plus petit module. Quand $\rho\nu T$ est grand, les deux petites racines deviennent complexes. La seule racine réelle restante est alors parasite (EUR 10 × 10, $\nu = 1$, $\rho = -0{,}85$ : $\alpha = 1{,}87$ au lieu de 0,06, vols de Hagan négatives). Le moteur refuse donc : aucun $\alpha$ ne reproduit cette vol ATM dans le développement de Hagan.
 - On cale $\rho$ et $\nu$ sur les ailes.
 
 Le rôle de $\beta$ est surtout dynamique (*backbone*) : avec $\beta = 0$, la vol normale bouge peu quand le forward monte ; avec $\beta = 1$, c'est la vol de Black qui reste fixe.
@@ -1828,6 +1832,7 @@ Le rôle de $\beta$ est surtout dynamique (*backbone*) : avec $\beta = 0$, la vo
 **Laboratoire (taux).** À partir de paramètres saisis (aucune source gratuite ne publie de vols de swaptions), la page montre :
 - le smile en vol normale et de Black, et l'effet de chaque paramètre à vol ATM égale ;
 - le *backbone* pour $\beta = 0$, $0{,}5$ et $1$ ;
+- une variante de comparaison sans $\alpha$ (par exemple $\beta = 1$ à 25 ans) est laissée vide et marquée « aucun α » ; le reste de la page s'affiche ;
 - la densité $\partial^2 C/\partial K^2$ (Breeden-Litzenberger) ;
 - un Monte Carlo de la vraie dynamique ($\alpha$ log-normal exact, $F$ par Euler, absorbé en 0 si $\beta < 1$), qui mesure l'erreur de la formule.
 
@@ -2191,7 +2196,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 446 tests*
+*Dossier : `tests/` — 454 tests*
 
 | Référence | Vérification |
 |---|---|
@@ -2222,11 +2227,11 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 | Caps / floors | caplet = Black-76, parité cap − floor = swap, cap = floor au strike ATM, Black ≈ Bachelier près de la monnaie, rejet de Black avec des taux négatifs, vol plate implicite |
 | Options de change | Garman-Kohlhagen = Black-Scholes avec dividende étranger, parité, grecques par différences finies, aller-retour delta ↔ strike, straddle delta-neutre, Vanna-Volga reprice les piliers, smile plat, strangle de marché repricé, densité positive |
 | CDS | survie d'une courbe par morceaux, jambe de protection en formule fermée, triangle du crédit, bootstrap exact, rejet d'une courbe inversée, CDS au pair de valeur nulle, CS01 ≈ RPV01 × nominal × 1 bp, jump-to-default |
-| Merton | aller-retour de la calibration, dette = sans risque − put (Black-Scholes), monotonie en levier et en vol, courbe de survie, vol implicite d'un spread |
+| Merton | aller-retour de la calibration, dette = sans risque − put (Black-Scholes), monotonie en levier et en vol, courbe de survie, survie croissante signalée (V < D), vol implicite d'un spread, choc d'action à σ_V et D fixés (+0,98 bp pour −1 %, spread décroissant en E même très endetté), ligne de dette absente du bilan |
 | Calendriers et FRA | dates de Pâques publiées, fériés NYSE et Fed 2026 et TARGET 2025, 252 séances NYSE en 2024, reports et fin de mois, dates d'un swap EUR 5 ans, paiements d'obligation, forward et réplication du FRA, FRA consécutifs chaînés |
 | Conventions de marché (Henrard) | trois exemples ACT/ACT ISDA, ajustements des quatre méthodes 30/360, ACT/365A, NL/365, ACT/365L, les quatre stubs ACT/ACT ICMA, BUS/252 sur TARGET, six exemples de report (dont bimensuel et fin de mois), jambe de 15 mois payant à 3, 9 et 15 mois, dates intermédiaires non reportées, les cinq FRA de la table 22.1 (fixing, début, fin, fin du dépôt), dates IMM |
 | Swaptions | exemple de Hull (2,07), parité, règlement cash contre Monte Carlo, vols implicites aller-retour, grecques ; modèle de marché Libor : obligations et options sur forwards repricées, taux swap martingale, accord avec Rebonato |
-| SABR | Black-Scholes (β = 1, ν = 0) et modèle normal (β = 0, ν = 0) retrouvés, cubique ATM, sens des paramètres et backbone, SABR décalé, calibration aller-retour, densité d'intégrale 1 et densité négative détectée, formule de Hagan contre Monte Carlo à 0,4 point de vol, swaption SABR = Bachelier quand ν → 0 |
+| SABR | Black-Scholes (β = 1, ν = 0) et modèle normal (β = 0, ν = 0) retrouvés, cubique ATM, sens des paramètres et backbone, SABR décalé, calibration aller-retour, densité d'intégrale 1 et densité négative détectée, formule de Hagan contre Monte Carlo à 0,4 point de vol, swaption SABR = Bachelier quand ν → 0, racine parasite de la cubique ATM refusée, lab sans variante β = 1 à 25 ans |
 | CMS et convexité | Réplication de E[S²] = formules fermées (Bachelier, Black), Libor in arrears répliqué = formule de Black, a·S₀ + b = P(0,T_p)/A, ajustement normal fermé, parité caplet − floorlet sur trois smiles, limite à vol nulle, SABR (β = 0, ν → 0) = normal, ajustement croissant en ν, spread option : parité, ρ = 1, Monte Carlo, prix décroissant en ρ |
 | ZABR | γ = 1 : formule fermée SABR d'ordre 0 retrouvée (9 cas β × ρ), ν = 0 : vol locale exacte, ATM α(F+s)^β, vol locale effective cohérente avec x(K), effet monotone de γ sur les ailes, EDP : densité positive, masse 1 et moyenne F, prix ATM calibré, convergence vers Bachelier, densité de Hagan négative là où l'EDP reste positive |
 | Unwind et base CDS-obligation | exemple 400 → 300 bp, RPV01 recalculé à la main, décomposition additive, espérance de la position opposée = valeur d'unwind, z-spread et asset swap aller-retour, base PECS nulle au prix CDS, espérance du montage = décote |

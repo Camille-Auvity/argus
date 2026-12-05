@@ -1567,7 +1567,7 @@ $$
 
 **Calibration.** $E$ (price × number of shares) and $\sigma_E$ (1-year ATM implied vol from the SVI surface when it exists, otherwise 1-year realised vol) are observed. The two equations are solved for $(V, \sigma_V)$ by least squares, in log variables normalised by $E$, with a tolerance of $10^{-14}$.
 
-**Default point.** The annual balance sheet is downloaded every week (Yahoo Finance) and converted into the quote currency if needed. By default, the KMV convention is used: $D$ = short-term debt + ½ long-term debt. Total debt or a free value are also possible.
+**Default point.** The annual balance sheet is downloaded every week (Yahoo Finance) and converted into the quote currency if needed. By default, the KMV convention is used: $D$ = short-term debt + ½ long-term debt. Total debt or a free value are also possible. A line missing from the balance sheet (empty on Yahoo) counts as 0; if total debt is missing, it is the sum of the other two.
 
 **Outputs:**
 
@@ -1586,9 +1586,13 @@ $$
 - Spread as a function of the share price, with debt unchanged: this is the equity / credit link, the basis of capital-structure arbitrage.
 - Change in spread for a 1% fall in the share price.
 
+In the last two, the share price moves because $V$ moves, at fixed $\sigma_V$ and $D$: $E(V') = E'$ is solved by Brent on $[E',\, E' + D e^{-rT}]$, since $V - De^{-rT} \le E(V) \le V$. Equity vol is no longer an input: $\sigma_E = N(d_1)\sigma_V V/E$ rises when the share price falls (leverage effect). Recalibrating at constant $\sigma_E$ would lower $\sigma_V$ with the share price. The sensitivity would then be too small (+0.19 bp instead of +0.98 bp for $E = D$, $\sigma_E = 40\%$, 5 years), or even of the wrong sign once $D/E \ge 3$.
+
 ### 20.6 From structural to CDS
 
 The Merton survival $Q(T) = N(d_2(T))$ is sampled every quarter. A piecewise-constant intensity is derived from it, then par CDS spreads with a market recovery (usually 40%, distinct from the model's implied recovery). This curve can be sent to the CDS pricer.
+
+**Non-decreasing survival.** When $V < D$, $N(d_2(T))$ can rise with $T$: in the long run, the asset drift lifts $V$ back above $D$. For example, with $E = 100$, $D = 300$ and $\sigma_E = 40\%$, the model PD is 53% at 3 months and 39% at 10 years. This is not a survival function, and no positive intensity reproduces it. The curve then keeps the running minimum of the survival, with zero intensity where it rises. The engine emits a `MertonSurvivalWarning`. The page shows the largest gap in default probability between the CDS curve and the model, and the maturity where it occurs.
 
 **Credit implied vol.** If an observed 5-year CDS is entered, Brent finds the equity vol $\sigma_E$ for which Merton gives back that spread.
 
@@ -1818,7 +1822,7 @@ Near the money, $z/x(z) \to 1 - \rho z/2$. Shifted SABR (negative rates) replace
 
 **Market practice.**
 - $\beta$ is fixed: $\beta$ and $\rho$ both create skew, calibrating them together is ill-posed.
-- $\alpha$ is backed out from the ATM vol: it is the smallest positive root of the cubic obtained with $K = F$ (West, 2005).
+- $\alpha$ is backed out from the ATM vol: it is the smallest positive root of the cubic obtained with $K = F$ (West, 2005). It is kept only if it is also the root of smallest modulus. When $\rho\nu T$ is large, the two small roots become complex. The only real root left is then spurious (EUR 10 × 10, $\nu = 1$, $\rho = -0.85$: $\alpha = 1.87$ instead of 0.06, negative Hagan vols). The engine therefore refuses: no $\alpha$ reproduces this ATM vol within Hagan's expansion.
 - $\rho$ and $\nu$ are fitted on the wings.
 
 The role of $\beta$ is mostly dynamic (backbone): with $\beta = 0$, the normal vol barely moves when the forward rises; with $\beta = 1$, it is the Black vol that stays fixed.
@@ -1828,6 +1832,7 @@ The role of $\beta$ is mostly dynamic (backbone): with $\beta = 0$, the normal v
 **Laboratory (rates).** From typed parameters (no free source publishes swaption vols), the page shows:
 - the smile in normal and Black vol, and the effect of each parameter at equal ATM vol;
 - the backbone for $\beta = 0$, $0.5$ and $1$;
+- a comparison variant without an $\alpha$ (for example $\beta = 1$ at 25 years) is left empty and marked "no α"; the rest of the page is shown;
 - the density $\partial^2 C/\partial K^2$ (Breeden-Litzenberger);
 - a Monte Carlo of the true dynamics (exact lognormal $\alpha$, $F$ by Euler, absorbed at 0 if $\beta < 1$), which measures the formula's error.
 
@@ -2191,7 +2196,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 446 tests*
+*Folder: `tests/` — 454 tests*
 
 | Reference | Check |
 |---|---|
@@ -2222,11 +2227,11 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 | Caps / floors | caplet = Black-76, parity cap − floor = swap, cap = floor at the ATM strike, Black ≈ Bachelier near the money, Black rejected with negative rates, implied flat vol |
 | FX options | Garman-Kohlhagen = Black-Scholes with a foreign dividend, parity, Greeks by finite differences, delta ↔ strike round trip, delta-neutral straddle, Vanna-Volga reprices the pillars, flat smile, market strangle repriced, positive density |
 | CDS | survival of a piecewise curve, closed-form protection leg, credit triangle, exact bootstrap, inverted curve rejected, par CDS with zero value, CS01 ≈ RPV01 × notional × 1 bp, jump-to-default |
-| Merton | calibration round trip, debt = risk-free − put (Black-Scholes), monotonicity in leverage and vol, survival curve, implied vol of a spread |
+| Merton | calibration round trip, debt = risk-free − put (Black-Scholes), monotonicity in leverage and vol, survival curve, rising survival signalled (V < D), implied vol of a spread, equity shock at fixed σ_V and D (+0.98 bp for −1%, spread decreasing in E even when highly levered), debt line missing from the balance sheet |
 | Calendars and FRA | published Easter dates, 2026 NYSE and Fed and 2025 TARGET holidays, 252 NYSE sessions in 2024, rolling and month end, dates of a 5-year EUR swap, bond payments, FRA forward and replication, chained consecutive FRAs |
 | Market conventions (Henrard) | three ACT/ACT ISDA examples, adjustments of the four 30/360 methods, ACT/365A, NL/365, ACT/365L, the four ACT/ACT ICMA stubs, BUS/252 on TARGET, six rolling examples (including bimonthly and end of month), 15-month leg paying at 3, 9 and 15 months, unadjusted intermediate dates, the five FRAs of table 22.1 (fixing, start, end, deposit end), IMM dates |
 | Swaptions | Hull example (2.07), parity, cash settlement against Monte Carlo, implied vol round trips, Greeks; Libor market model: bonds and options on forwards repriced, martingale swap rate, agreement with Rebonato |
-| SABR | Black-Scholes (β = 1, ν = 0) and normal model (β = 0, ν = 0) recovered, ATM cubic, parameter effects and backbone, shifted SABR, calibration round trip, density integrating to 1 and negative density detected, Hagan's formula against Monte Carlo within 0.4 vol point, SABR swaption = Bachelier when ν → 0 |
+| SABR | Black-Scholes (β = 1, ν = 0) and normal model (β = 0, ν = 0) recovered, ATM cubic, parameter effects and backbone, shifted SABR, calibration round trip, density integrating to 1 and negative density detected, Hagan's formula against Monte Carlo within 0.4 vol point, SABR swaption = Bachelier when ν → 0, spurious root of the ATM cubic refused, lab without the β = 1 variant at 25 years |
 | CMS and convexity | Replicated E[S²] = closed forms (Bachelier, Black), replicated Libor in arrears = Black formula, a·S₀ + b = P(0,T_p)/A, closed-form normal adjustment, caplet − floorlet parity on three smiles, zero-vol limit, SABR (β = 0, ν → 0) = normal, adjustment increasing in ν, spread option: parity, ρ = 1, Monte Carlo, price decreasing in ρ |
 | ZABR | γ = 1: order-0 SABR closed form recovered (9 cases β × ρ), ν = 0: exact local vol, ATM α(F+s)^β, effective local vol consistent with x(K), monotone effect of γ on the wings, PDE: positive density, mass 1 and mean F, calibrated ATM price, convergence to Bachelier, negative Hagan density where the PDE stays positive |
 | Unwind and CDS-bond basis | 400 → 300 bp example, RPV01 recomputed by hand, additive attribution, expected offsetting trade = unwind value, z-spread and asset-swap round trips, zero PECS basis at the CDS price, expected package = cheapness |

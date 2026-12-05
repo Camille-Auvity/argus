@@ -363,7 +363,7 @@ function MertonDesk({ inputs }: { inputs: MertonInputs }) {
           <Stat label={tr("CDS 5 ans implicite", "Implied 5-year CDS")} value={bps(data?.cds.spreads_bp[3])} foot={tr(`Recouvrement ${pct(req.recovery, 0)}`, `Recovery ${pct(req.recovery, 0)}`)} busy={isFetching} />
           <Stat label={tr("Recouvrement implicite", "Implied recovery")} value={pct(f?.recovery, 1)} foot={tr("E[V_T | défaut] / D", "E[V_T | default] / D")} busy={isFetching} />
           <Stat label={tr("Action −1 %", "Equity −1%")} value={data ? `${data.spread_change_for_equity_down_1pct_bp >= 0 ? "+" : ""}${bps(data.spread_change_for_equity_down_1pct_bp)}` : "—"}
-            foot={tr("Variation du spread : lien actions / crédit", "Spread change: equity / credit link")} busy={isFetching} />
+            foot={tr("Variation du spread, à σV et D fixés", "Spread change, at fixed σV and D")} busy={isFetching} />
         </div>
         {data && req.market_spread_bp != null && (
           <InfoBox>
@@ -396,11 +396,17 @@ function MertonDesk({ inputs }: { inputs: MertonInputs }) {
           <Card title={tr("Spread selon la volatilité action", "Spread by equity volatility")}>
             {data ? <EChart option={volOption} height={300} ariaLabel={tr("Spread selon la volatilité action", "Spread by equity volatility")} /> : <Skeleton height={260} />}
           </Card>
-          <Card title={tr("Spread selon le cours de l'action (dette fixe)", "Spread by share price (debt fixed)")}>
+          <Card title={tr("Spread selon le cours de l'action (dette et σV fixes)", "Spread by share price (debt and σV fixed)")}>
             {data ? <EChart option={equityOption} height={300} ariaLabel={tr("Spread selon la capitalisation", "Spread by market cap")} /> : <Skeleton height={260} />}
           </Card>
         </div>
         <Card title={tr("Courbe CDS implicite (même survie, recouvrement de marché)", "Implied CDS curve (same survival, market recovery)")}>
+          {data?.survival_floor && (
+            <InfoBox>
+              {tr(`Ici V < D : la survie de Merton N(d₂(T)) remonte avec la maturité, ce qu'aucune intensité positive ne reproduit. La courbe CDS est bâtie sur la survie plancher (intensité nulle là où elle remonte) : sa probabilité de défaut dépasse celle du modèle de ${pct(data.survival_floor.max_pd_gap, 1)} au plus (à ${num(data.survival_floor.at, 2)} ans).`,
+                `Here V < D: the Merton survival N(d₂(T)) rises with maturity, which no positive hazard can reproduce. The CDS curve is built on the floored survival (zero hazard where it rises): its default probability exceeds the model's by at most ${pct(data.survival_floor.max_pd_gap, 1)} (at ${num(data.survival_floor.at, 2)} years).`)}
+            </InfoBox>
+          )}
           {data ? <EChart option={cdsOption} height={300} ariaLabel={tr("Spreads CDS implicites du modèle de Merton", "CDS spreads implied by the Merton model")} /> : <Skeleton height={260} />}
         </Card>
       </div>

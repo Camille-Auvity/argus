@@ -81,6 +81,9 @@ EXACT: dict[str, str] = {
     "sans droit d'exercice anticipé": "without the early-exercise right", "Prime d'exercice anticipé": "Early-exercise premium",
     "LSM − européen": "LSM − European",
     # ---- errors
+    "aucun α ne reproduit la vol ATM dans le développement de Hagan : réduire ρ, ν ou l'échéance":
+        "no α reproduces the ATM vol within Hagan's expansion: lower ρ, ν or the expiry",
+    "aucun α positif ne reproduit cette vol ATM": "no positive α reproduces this ATM vol",
     "portefeuille vide": "empty portfolio", "ticker requis": "ticker required", "position introuvable": "position not found",
     "seule une position CDS a une courbe de spreads": "only a CDS position has a spread curve",
     "le temps écoulé doit rester inférieur à la maturité du CDS": "elapsed time must stay below the CDS maturity",

@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 
 from qplat.credit import (
-    CDS, HazardCurve, bootstrap_hazard, calibrate_merton, cds_legs, cds_risk, cds_value, implied_equity_vol,
-    merton_cds_spreads, merton_equity, merton_fit, merton_hazard_curve,
+    CDS, HazardCurve, MertonSurvivalWarning, bootstrap_hazard, calibrate_merton, cds_legs, cds_risk, cds_value,
+    implied_equity_vol, merton_at_equity, merton_cds_spreads, merton_equity, merton_fit, merton_hazard_curve,
 )
 from qplat.credit.cds import ACCRUAL
 from qplat.curves import FlatCurve
@@ -102,6 +102,95 @@ def test_merton_hazard_curve_matches_survival():
     for T in (1.0, 2.5, 5.0):
         direct = merton_fit(fit.assets, fit.asset_vol, 120, T, 0.03).default_probability
         assert 1 - h.survival(T) == pytest.approx(direct, rel=1e-8)
+
+
+def test_merton_hazard_curve_signals_a_rising_survival():
+    """Levered firm (E = 100, D = 300, equity vol 40 %, 10 years: V < D). N(d2(T)) rises with T (model PD 53 % at 3
+    months, 39 % at 10 years): it is not a survival curve and no non-negative hazard reproduces it. The floor applied
+    to build the CDS curve must be signalled, not silent (revue 2026-12-04)."""
+    fit = calibrate_merton(100.0, 0.4, 300.0, T=10.0, r=0.03)
+    with pytest.warns(MertonSurvivalWarning, match="rises with T"):
+        h = merton_hazard_curve(fit, CURVE, horizon=10.0)
+    assert min(h.hazards) >= 0.0
+
+
+def test_merton_hazard_curve_is_silent_when_survival_decreases():
+    import warnings
+
+    fit = calibrate_merton(100, 0.6, 120, T=1.0, r=0.03)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", MertonSurvivalWarning)
+        merton_hazard_curve(fit, CURVE, horizon=10.0)
+
+
+# ----------------------------------------------------------------------------- equity / credit link
+
+def test_merton_at_equity_keeps_asset_vol_and_debt():
+    """A share price move comes from V at fixed sigma_V and D: E(V') = E', and the equity vol rises when E falls."""
+    fit = calibrate_merton(100.0, 0.4, 100.0, T=5.0, r=0.03)
+    down = merton_at_equity(fit, 99.0)
+    assert down.asset_vol == fit.asset_vol and down.debt_face == fit.debt_face
+    assert merton_equity(down.assets, fit.asset_vol, 100.0, 5.0, 0.03)[0] == pytest.approx(99.0, rel=1e-12)
+    assert down.equity_vol > fit.equity_vol and down.spread > fit.spread
+    assert merton_at_equity(fit, 100.0).assets == pytest.approx(fit.assets, rel=1e-10)
+
+
+def test_merton_equity_down_sensitivity_keeps_asset_vol_fixed(monkeypatch):
+    """E = 100 bn, D = 100 bn, equity vol 40 %, 5 years. A 1 % fall in the share price at fixed sigma_V and D widens the
+    spread by +0.98 bp (recomputed below with brentq); recalibrating at constant equity vol gave +0.19 bp."""
+    from scipy.optimize import brentq
+
+    from api.routers import credit
+
+    monkeypatch.setattr(credit, "_curve", lambda spec: CURVE)
+    monkeypatch.setattr(credit.prov, "merton", lambda *a, **k: {})
+    E, vol, D, T, r = 100e9, 0.40, 100e9, 5.0, 0.03
+    out = credit._merton(credit.MertonRequest(equity=E, equity_vol=vol, debt_face=D, horizon=T, currency="EUR"))
+    fit = calibrate_merton(E, vol, D, T, r)
+    v_down = brentq(lambda v: merton_equity(v, fit.asset_vol, D, T, r)[0] - 0.99 * E, 0.5 * fit.assets, fit.assets)
+    expected = (merton_fit(v_down, fit.asset_vol, D, T, r).spread - fit.spread) * 1e4
+    assert expected == pytest.approx(0.98, abs=0.01)
+    assert out["spread_change_for_equity_down_1pct_bp"] == pytest.approx(expected, rel=1e-6)
+    assert out["survival_floor"] is None
+
+
+def test_merton_spread_rises_when_equity_falls_with_debt_fixed(monkeypatch):
+    """Levered firm (E = 12 bn, D = 60 bn, equity vol 35 %, 5 years). At fixed debt and asset vol the spread decreases
+    in V, hence in E: a fall in the share price must widen it, on the sensitivity and on the whole curve. Its survival
+    N(d2(T)) rises at long maturities, so the response also reports the floor of the implied CDS curve."""
+    from api.routers import credit
+
+    monkeypatch.setattr(credit, "_curve", lambda spec: CURVE)
+    monkeypatch.setattr(credit.prov, "merton", lambda *a, **k: {})
+    out = credit._merton(credit.MertonRequest(equity=12e9, equity_vol=0.35, debt_face=60e9, horizon=5.0, currency="EUR"))
+    spreads = [r["spread_bp"] for r in out["by_equity"]]
+    assert out["spread_change_for_equity_down_1pct_bp"] > 0
+    assert all(a > b for a, b in zip(spreads, spreads[1:]))
+    assert out["survival_floor"]["max_pd_gap"] > 0
+
+
+def test_merton_inputs_with_a_missing_short_term_debt_line(monkeypatch):
+    """A debt line missing from the Yahoo balance sheet is NULL in the database (NaN): it counts as 0, and the KMV
+    default point is then half the long-term debt (float(nan or 0.0) used to stay NaN)."""
+    import pandas as pd
+
+    from api.routers import credit
+
+    class FakeDB:
+        def tickers(self):
+            return pd.DataFrame([{"ticker": "XYZ", "name": "XYZ SA", "currency": "USD", "shares_outstanding": 1e9,
+                                  "short_term_debt": np.nan, "long_term_debt": 10e9, "total_debt": np.nan,
+                                  "financial_currency": "USD", "fundamentals_at": "2026-12-03T14:30:00+00:00"}])
+
+        def spot_history(self, ticker):
+            return pd.DataFrame({"date": pd.date_range("2026-10-01", periods=40, tz="UTC"), "close": np.full(40, 100.0)})
+
+    monkeypatch.setattr(credit.services, "get_db", lambda: FakeDB())
+    monkeypatch.setattr(credit.services, "ticker_currency", lambda ticker, tickers=None: "USD")
+    monkeypatch.setattr(credit, "_equity_vol", lambda ticker, history: (0.3, "test"))
+    out = credit.merton_inputs("XYZ")
+    assert out["short_term_debt"] == 0.0 and out["total_debt"] == pytest.approx(10e9)
+    assert out["kmv_default_point"] == pytest.approx(5e9)
 
 
 def test_implied_equity_vol_round_trip():

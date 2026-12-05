@@ -53,7 +53,12 @@ def lognormal_vol(F: float, K, T: float, p: SabrParams) -> np.ndarray:
 
 
 def alpha_from_atm(atm_vol: float, F: float, T: float, beta: float, rho: float, nu: float, shift: float = 0.0) -> float:
-    """alpha that reproduces the at-the-money Black vol: smallest positive root of Hagan's ATM cubic (West 2005)."""
+    """alpha that reproduces the at-the-money Black vol: smallest positive root of Hagan's ATM cubic (West 2005).
+
+    The root sought is the one that tends to atm_vol F^(1-beta) when nu T -> 0, the root of smallest modulus. When
+    rho nu T is large, that root and its neighbour meet and become a complex pair: the real root left over is a
+    spurious one (alpha of order 1, negative Hagan vols in the wings). No alpha then reproduces the ATM vol within
+    the expansion, and the function says so instead of returning the spurious root."""
     f = F + shift
     if f <= 0 or atm_vol <= 0:
         raise ValueError("forward above -shift and a positive ATM vol are required")
@@ -62,9 +67,13 @@ def alpha_from_atm(atm_vol: float, F: float, T: float, beta: float, rho: float, 
     c1 = 1 + (2 - 3 * rho * rho) * nu * nu * T / 24
     c0 = -atm_vol * f ** (1 - beta)
     roots = np.roots([c3, c2, c1, c0]) if c3 > 0 else np.roots([c2, c1, c0]) if c2 != 0 else np.array([-c0 / c1])
-    real = sorted(float(z.real) for z in np.atleast_1d(roots) if abs(z.imag) < 1e-10 and z.real > 0)
+    roots = np.atleast_1d(roots)
+    real = sorted(float(z.real) for z in roots if abs(z.imag) < 1e-10 and z.real > 0)
     if not real:
         raise ValueError("no positive alpha reproduces this ATM vol")
+    smallest = min(abs(z) for z in roots)
+    if abs(real[0] - smallest) > 1e-9 * max(smallest, 1e-12):     # the small root has turned complex
+        raise ValueError("no alpha reproduces this ATM vol within Hagan's expansion (rho nu T too large)")
     return real[0]
 
 

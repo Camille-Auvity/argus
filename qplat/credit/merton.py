@@ -14,6 +14,7 @@ credit spread s = -ln(B / (D e^{-rT})) / T, recovery implied by the model.
 from __future__ import annotations
 
 import math
+import warnings
 from dataclasses import dataclass
 
 import numpy as np
@@ -89,6 +90,28 @@ def calibrate_merton(equity: float, equity_vol: float, debt_face: float, T: floa
     return merton_fit(math.exp(sol.x[0]) * equity, math.exp(sol.x[1]), debt_face, T, r)
 
 
+def merton_at_equity(fit: MertonFit, equity: float) -> MertonFit:
+    """The same firm after a move of its share price: V solved from E(V) = equity at fixed sigma_V, D, T and r.
+
+    In Merton, V is the state and sigma_V the parameter; the equity vol is an output. A fall in the share price comes
+    from a fall in V with sigma_V unchanged, so the equity vol rises (leverage effect). Recalibrating at constant
+    equity vol would lower sigma_V instead, and can even tighten the spread of a levered firm.
+    Bracket: V - D e^{-rT} <= E(V) <= V, so V lies in [E, E + D e^{-rT}]."""
+    if equity <= 0:
+        raise ValueError("equity must be > 0")
+    risk_free = fit.debt_face * math.exp(-fit.r * fit.T)
+
+    def gap(v):
+        return merton_equity(v, fit.asset_vol, fit.debt_face, fit.T, fit.r)[0] - equity
+
+    V = brentq(gap, equity, equity + risk_free * (1 + 1e-9), xtol=1e-13 * equity, rtol=1e-14)
+    return merton_fit(V, fit.asset_vol, fit.debt_face, fit.T, fit.r)
+
+
+class MertonSurvivalWarning(UserWarning):
+    """N(d2(T)) is not decreasing in T: the model's default probabilities do not form a survival curve."""
+
+
 # ----------------------------------------------------------------------------- term structure and CDS bridge
 
 def term_structure(fit: MertonFit, curve: RateCurve, maturities) -> dict[str, list[float]]:
@@ -105,11 +128,22 @@ def term_structure(fit: MertonFit, curve: RateCurve, maturities) -> dict[str, li
 
 
 def merton_hazard_curve(fit: MertonFit, curve: RateCurve, horizon: float = 10.0, step: float = 0.25) -> HazardCurve:
-    """Piecewise-constant hazard matching the Merton survival Q(T) = N(d2(T)) on a quarterly grid."""
+    """Piecewise-constant hazard matching the Merton survival Q(T) = N(d2(T)) on a quarterly grid.
+
+    For a firm with V < D, N(d2(T)) can RISE with T (the asset drift lifts V above D in the long run): no
+    non-negative hazard reproduces it. The survival is then floored at its running minimum (zero hazard where the
+    model's survival rises) and a MertonSurvivalWarning gives the largest gap in default probability."""
     times = np.arange(step, horizon + 1e-9, step)
-    surv = np.array([1.0 - merton_fit(fit.assets, fit.asset_vol, fit.debt_face, float(t),
-                                      float(curve.zero_rate(t))).default_probability for t in times])
-    surv = np.minimum.accumulate(np.clip(surv, 1e-300, 1.0))
+    raw = np.array([1.0 - merton_fit(fit.assets, fit.asset_vol, fit.debt_face, float(t),
+                                     float(curve.zero_rate(t))).default_probability for t in times])
+    raw = np.clip(raw, 1e-300, 1.0)
+    surv = np.minimum.accumulate(raw)
+    excess = raw - surv
+    if excess.max() > 1e-10:
+        i = int(np.argmax(excess))
+        warnings.warn(MertonSurvivalWarning(
+            f"Merton survival N(d2(T)) rises with T: hazard floored at 0, default probability overstated by up to "
+            f"{excess[i]:.4f} at T = {times[i]:g}y"), stacklevel=2)
     lam = -np.diff(np.log(np.concatenate([[1.0], surv]))) / step
     return HazardCurve(tuple(times), tuple(np.maximum(lam, 0.0)))
 
@@ -129,7 +163,9 @@ def implied_equity_vol(equity: float, debt_face: float, curve: RateCurve, market
         fit = calibrate_merton(equity, vol, debt_face, T, r)
         return merton_cds_spreads(fit, curve, [tenor], recovery)[0] - market_spread
 
-    try:
-        return float(brentq(gap, 0.02, 3.0, xtol=1e-6))
-    except ValueError:
-        return None
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", MertonSurvivalWarning)   # the trial vols of the root search are not reported
+        try:
+            return float(brentq(gap, 0.02, 3.0, xtol=1e-6))
+        except ValueError:
+            return None

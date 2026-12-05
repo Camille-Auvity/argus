@@ -93,3 +93,35 @@ def test_hagan_expansion_against_monte_carlo():
         mc = float(np.mean(np.maximum(phi * (fT - K), 0.0)))
         vol_mc = implied_black_vol(F, K, 1.0, mc, phi)
         assert vol_mc == pytest.approx(float(lognormal_vol(F, K, 1.0, p)), abs=0.004)   # 0.4 vol point
+
+
+# ----------------------------------------------------------------------------- ATM cubic: spurious root (revue 2026-12-04)
+
+def _atm_black(F: float, T: float, normal_vol: float) -> float:
+    """ATM Black vol equivalent to a normal vol (same set-up as api/routers/swaptions.py and sabr.py)."""
+    return implied_black_vol(F, F, T, normal_vol * math.sqrt(T) / math.sqrt(2 * math.pi))
+
+
+def test_alpha_from_atm_refuses_the_spurious_root():
+    """EUR 10y x 10y of 2026-12-04 (S = 4.07 %, normal vol 90 bp, beta 0.5), nu = 1.0. At rho = -0.80 alpha = 0.0619;
+    at rho = -0.85 the small roots of the cubic become a complex pair (0.0947 +/- 0.0236 i) and the only real root,
+    1.868, gives negative Hagan vols. The function must refuse it rather than return it."""
+    F, T, beta, nu = 0.0407, 10.0, 0.5, 1.0
+    atm = _atm_black(F, T, 0.009)
+    assert alpha_from_atm(atm, F, T, beta, -0.80, nu) == pytest.approx(0.0619, abs=5e-4)
+    with pytest.raises(ValueError, match="Hagan"):
+        alpha_from_atm(atm, F, T, beta, -0.85, nu)
+
+
+def test_sabr_lab_survives_a_comparison_variant_without_alpha():
+    """F = 3 %, 25 years, rho -0.5, beta 0.5: the user's parameters are valid (alpha = 0.0563); only the beta = 1
+    comparison curve has no alpha. The lab must still answer, with that variant left empty."""
+    from api.routers.sabr import LabRequest, _lab
+
+    F, T = 0.03, 25.0
+    atm = _atm_black(F, T, 0.009)
+    assert alpha_from_atm(atm, F, T, 0.5, -0.5, 0.4) == pytest.approx(0.0563, abs=5e-4)
+    with pytest.raises(ValueError):
+        alpha_from_atm(atm, F, T, 1.0, -0.5, 0.4)
+    out = _lab(LabRequest(expiry=T, rho=-0.5, mc_paths=5_000))
+    assert isinstance(out, dict)

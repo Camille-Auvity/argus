@@ -108,6 +108,16 @@ class LabRequest(BaseModel):
     mc_paths: int = Field(40_000, ge=5_000, le=200_000)
 
 
+def alpha_error(exc: ValueError) -> str:
+    """French message of a failed alpha_from_atm (the API translates it back for the English interface)."""
+    msg = str(exc)
+    if msg.startswith("no alpha reproduces"):
+        return "aucun α ne reproduit la vol ATM dans le développement de Hagan : réduire ρ, ν ou l'échéance"
+    if msg.startswith("no positive alpha"):
+        return "aucun α positif ne reproduit cette vol ATM"
+    return msg
+
+
 def _lab(req: LabRequest) -> dict:
     F, T, s = req.forward, req.expiry, req.shift
     if F + s <= 0:
@@ -122,7 +132,7 @@ def _lab(req: LabRequest) -> dict:
         a = alpha_from_atm(atm_black, F, T, req.beta, req.rho, req.nu, s)
         p = SabrParams(a, req.beta, req.rho, req.nu, s)
     except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, alpha_error(exc)) from exc
     lo = max(-s + 0.15 * f, F - 4 * req.atm_vol_normal * math.sqrt(T))
     hi = F + 4 * req.atm_vol_normal * math.sqrt(T)
     k = np.linspace(lo, hi, 81)
@@ -130,9 +140,14 @@ def _lab(req: LabRequest) -> dict:
     normal = [_or_none(lambda kk=kk, b=b: normal_vol(F, kk, T, b, s)) for kk, b in zip(k, black)]
 
     def variant(**kw):
+        """Smile of a comparison curve; all None when no alpha fits the ATM vol for it (the page drops that curve,
+        the user's own parameters are unaffected)."""
         q = dict(beta=req.beta, rho=req.rho, nu=req.nu)
         q.update(kw)
-        aa = alpha_from_atm(atm_black, F, T, q["beta"], q["rho"], q["nu"], s)
+        try:
+            aa = alpha_from_atm(atm_black, F, T, q["beta"], q["rho"], q["nu"], s)
+        except ValueError:
+            return [None] * len(k)
         v = lognormal_vol(F, k, T, SabrParams(aa, q["beta"], q["rho"], q["nu"], s))
         return [_or_none(lambda kk=kk, b=b: normal_vol(F, kk, T, b, s)) for kk, b in zip(k, v)]
 
@@ -145,7 +160,11 @@ def _lab(req: LabRequest) -> dict:
     moves = np.linspace(-0.01, 0.01, 21)
     backbone = []
     for b in (0.0, 0.5, 1.0):
-        ab = alpha_from_atm(atm_black, F, T, b, req.rho, req.nu, s)
+        try:
+            ab = alpha_from_atm(atm_black, F, T, b, req.rho, req.nu, s)
+        except ValueError:
+            backbone.append({"beta": b, "atm_normal": [None] * len(moves)})
+            continue
         pts = []
         for m in moves:
             fm = F + m

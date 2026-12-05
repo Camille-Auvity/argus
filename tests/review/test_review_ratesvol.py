@@ -29,41 +29,6 @@ def _atm_black(F: float, T: float, normal_vol: float) -> float:
     return implied_black_vol(F, F, T, normal_vol * math.sqrt(T) / math.sqrt(2 * math.pi))
 
 
-@pytest.mark.xfail(strict=True, reason=REVUE + "alpha_from_atm renvoie la racine parasite de la cubique quand la petite racine "
-                                               "devient complexe : alpha passe de 0,06 à 1,87, vols de Hagan négatives, prix négatifs")
-def test_sabr_alpha_from_atm_sans_racine_parasite():
-    """EUR 10 ans x 10 ans du 2026-12-04 (S = 4,07 %, vol normale 90 bp, beta 0,5), nu = 1,0 : à rho = -0,80 alpha vaut
-    0,0619 ; à rho = -0,85 la paire de petites racines devient complexe (0,0947 +/- 0,0236 i) et la fonction renvoie la
-    seule racine réelle restante, 1,868. Attendu : refuser (ValueError, comme quand aucune racine n'est positive) ou, à
-    défaut, rendre un smile dont toutes les vols sont positives."""
-    F, T, beta, nu = 0.0407, 10.0, 0.5, 1.0
-    atm = _atm_black(F, T, 0.009)
-    assert alpha_from_atm(atm, F, T, beta, -0.80, nu) == pytest.approx(0.0619, abs=5e-4)     # côté sain : inchangé
-    try:
-        alpha = alpha_from_atm(atm, F, T, beta, -0.85, nu)
-    except ValueError:
-        return                                                                               # refus explicite : acceptable
-    strikes = np.array([0.6, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5]) * F
-    vols = lognormal_vol(F, strikes, T, SabrParams(alpha, beta, -0.85, nu))
-    assert np.all(vols > 0), f"alpha = {alpha:.4f}, vols de Hagan = {np.round(vols, 3)}"
-
-
-@pytest.mark.xfail(strict=True, reason=REVUE + "le lab SABR répond 422 pour (F 3 %, 25 ans, rho -0,5, beta 0,5) alors que l'alpha "
-                                               "demandé existe : c'est la courbe de comparaison beta = 1 qui n'a pas de racine")
-def test_sabr_lab_ne_tombe_pas_a_cause_d_une_variante():
-    """Le jeu de paramètres de l'utilisateur est valide (alpha = 0,0563) ; seule la variante beta = 1 tracée en comparaison
-    échoue (api/routers/sabr.py:135 et :148, appels non protégés). Attendu : la page s'affiche, sans cette variante."""
-    from api.routers.sabr import LabRequest, _lab
-
-    F, T = 0.03, 25.0
-    atm = _atm_black(F, T, 0.009)
-    assert alpha_from_atm(atm, F, T, 0.5, -0.5, 0.4) == pytest.approx(0.0563, abs=5e-4)       # la demande elle-même est saine
-    with pytest.raises(ValueError):
-        alpha_from_atm(atm, F, T, 1.0, -0.5, 0.4)                                            # la variante, non
-    out = _lab(LabRequest(expiry=T, rho=-0.5, mc_paths=5_000))
-    assert isinstance(out, dict)
-
-
 @pytest.mark.xfail(strict=True, reason=REVUE + "Hull-White : V(t,T) (hull_white.py:54) s'annule par cancellation dès a <= 1e-6 (B et var_x restent "
                                                "justes), donc la swaption de Jamshidian vaut 0,81 à a = 1e-7 contre 0,067 à a = 1e-4 ; "
                                                "l'API accepte a > 0 sans plancher (l'interface borne a à 0,001 : atteignable par l'API seule)")

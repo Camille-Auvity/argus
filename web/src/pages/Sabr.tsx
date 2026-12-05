@@ -63,7 +63,7 @@ function Lab() {
   const effectOption = useCallback((key: "rho" | "nu" | "beta") => (p: ChartPalette) => ({
     legend: {}, grid: GRID, tooltip: { trigger: "axis", valueFormatter: (v: number) => nbp(v) }, xAxis,
     yAxis: { type: "value", scale: true, axisLabel: { formatter: (v: number) => `${num(v * 1e4, 0)} bp` } },
-    series: (data?.effects[key] ?? []).map((e, i) => ({ type: "line", name: `${key === "rho" ? "ρ" : key === "nu" ? "ν" : "β"} = ${num(e.value, 1)}`, showSymbol: false, color: p.series[i], lineStyle: { width: 2 },
+    series: (data?.effects[key] ?? []).map((e, i) => ({ type: "line", name: `${key === "rho" ? "ρ" : key === "nu" ? "ν" : "β"} = ${num(e.value, 1)}${e.normal.every((v) => v === null) ? tr(" (aucun α)", " (no α)") : ""}`, showSymbol: false, color: p.series[i], lineStyle: { width: 2 },
       data: data!.strikes.map((k, j) => [k, e.normal[j]]) })),
   }), [data]);
 
@@ -71,7 +71,7 @@ function Lab() {
     legend: {}, grid: GRID, tooltip: { trigger: "axis", valueFormatter: (v: number) => nbp(v) },
     xAxis: { type: "category", data: data?.backbone.moves.map((m) => `${m >= 0 ? "+" : ""}${num(m * 1e4, 0)}`) ?? [], name: tr("variation du forward (bp)", "forward move (bp)"), nameLocation: "middle", nameGap: 26 },
     yAxis: { type: "value", scale: true, axisLabel: { formatter: (v: number) => `${num(v * 1e4, 0)} bp` } },
-    series: (data?.backbone.series ?? []).map((s, i) => ({ type: "line", name: `β = ${num(s.beta, 1)}`, showSymbol: false, color: p.series[i], lineStyle: { width: 2 }, data: s.atm_normal })),
+    series: (data?.backbone.series ?? []).map((s, i) => ({ type: "line", name: `β = ${num(s.beta, 1)}${s.atm_normal.every((v) => v === null) ? tr(" (aucun α)", " (no α)") : ""}`, showSymbol: false, color: p.series[i], lineStyle: { width: 2 }, data: s.atm_normal })),
   }), [data]);
 
   const densityOption = useCallback((p: ChartPalette) => ({

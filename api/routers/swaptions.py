@@ -71,7 +71,8 @@ def _price(req: SwaptionRequest) -> dict:
             sabr = SabrParams(alpha_from_atm(atm_black, S, sw.expiry, req.sabr_beta, req.sabr_rho, req.sabr_nu),
                               req.sabr_beta, req.sabr_rho, req.sabr_nu)
         except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
+            from api.routers.sabr import alpha_error
+            raise HTTPException(422, alpha_error(exc)) from exc
     model = "black" if sabr else req.model
 
     def vol_at(k: float) -> float:

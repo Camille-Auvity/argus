@@ -697,8 +697,9 @@ export interface MertonResponse {
   cds: { tenors: number[]; spreads_bp: number[]; recovery: number };
   hazard: { pillars: number[]; hazards: number[] };
   by_vol: { equity_vol: number; spread_bp: number; pd: number; asset_vol: number }[];
-  by_equity: { move: number; spread_bp: number; pd: number; distance_to_default: number }[];
+  by_equity: { move: number; spread_bp: number; pd: number; distance_to_default: number; equity_vol: number }[];
   implied_equity_vol: number | null;
+  survival_floor: { max_pd_gap: number; at: number } | null;
   provenance?: Provenance | null;
 }
 

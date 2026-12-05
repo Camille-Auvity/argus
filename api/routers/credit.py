@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from functools import lru_cache
 from typing import Literal, Optional
 
@@ -14,8 +15,8 @@ from api import provenance_credit_vol as prov
 from api import services
 from api.schemas import RateSpec
 from qplat.credit import (
-    CDS, bootstrap_hazard, calibrate_merton, cds_legs, cds_risk, implied_equity_vol, merton_cds_spreads,
-    merton_hazard_curve, term_structure,
+    CDS, MertonSurvivalWarning, bootstrap_hazard, calibrate_merton, cds_legs, cds_risk, implied_equity_vol,
+    merton_at_equity, merton_fit, merton_hazard_curve, term_structure,
 )
 from qplat.credit.basis import cds_bond_basis, expected_package, package_npv, risky_bond_price
 from qplat.credit.unwind import offset_outcomes, unwind, unwind_position
@@ -137,9 +138,14 @@ def merton_inputs(ticker: str):
         if not eurusd or {fin, ccy} != {"EUR", "USD"}:
             raise HTTPException(409, f"conversion {fin} → {ccy} indisponible")
         fx = 1 / eurusd if fin == "USD" else eurusd   # balance sheet currency -> quote currency
-    std = float(row.get("short_term_debt") or 0.0) * fx
-    ltd = float(row.get("long_term_debt") or 0.0) * fx
-    total = float(row.get("total_debt") or std + ltd) * fx
+    def line(key: str) -> Optional[float]:
+        # a balance-sheet line missing on Yahoo is NULL in the database (NaN here): `nan or 0.0` would stay NaN
+        v = row.get(key)
+        return None if v is None or pd.isna(v) else float(v) * fx
+
+    std = line("short_term_debt") or 0.0
+    ltd = line("long_term_debt") or 0.0
+    total = line("total_debt") or std + ltd
     vol, vol_source = _equity_vol(ticker, history)
     return {
         "ticker": ticker, "name": row.get("name"), "currency": ccy, "spot": spot,
@@ -184,8 +190,16 @@ def _merton(req: MertonRequest) -> dict:
     mats = np.round(np.arange(0.25, 10.0001, 0.25), 4)
     ts = term_structure(fit, curve, mats)
     cds_tenors = [1.0, 2.0, 3.0, 5.0, 7.0, 10.0]
-    cds_bp = [s * 1e4 for s in merton_cds_spreads(fit, curve, cds_tenors, req.recovery)]
-    hz = merton_hazard_curve(fit, curve, horizon=10.0)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", MertonSurvivalWarning)
+        hz = merton_hazard_curve(fit, curve, horizon=10.0)
+    cds_bp = [cds_legs(CDS(maturity=T, recovery=req.recovery), hz, curve).par_spread * 1e4 for T in cds_tenors]
+    # N(d2(T)) rising with T (V < D): the CDS curve rests on a floored survival, say by how much
+    raw_pd = np.array([merton_fit(fit.assets, fit.asset_vol, fit.debt_face, float(t), float(curve.zero_rate(t))).default_probability
+                       for t in hz.pillars])
+    floored = (1.0 - np.array([hz.survival(t) for t in hz.pillars])) - raw_pd
+    survival_floor = ({"max_pd_gap": float(floored.max()), "at": float(hz.pillars[int(np.argmax(floored))])}
+                      if any(issubclass(w.category, MertonSurvivalWarning) for w in caught) else None)
 
     # sensitivity of the horizon spread / PD to equity vol and to the equity value (capital structure)
     vols = np.round(np.linspace(0.1, 1.0, 19), 3)
@@ -200,14 +214,14 @@ def _merton(req: MertonRequest) -> dict:
     moves = np.round(np.linspace(-0.6, 0.6, 25), 3)
     by_equity = []
     for m in moves:
-        # equity falls with the asset value (the debt does not move): solve again at the new equity level
+        # the share price moves because V moves, at fixed sigma_V and D (the equity vol follows: leverage effect)
         try:
-            f = calibrate_merton(req.equity * (1 + m), req.equity_vol, req.debt_face, req.horizon, r)
+            f = merton_at_equity(fit, req.equity * (1 + m))
             by_equity.append({"move": float(m), "spread_bp": f.spread * 1e4, "pd": f.default_probability,
-                              "distance_to_default": f.d2})
+                              "distance_to_default": f.d2, "equity_vol": f.equity_vol})
         except ValueError:
             continue
-    down = calibrate_merton(req.equity * 0.99, req.equity_vol, req.debt_face, req.horizon, r)
+    down = merton_at_equity(fit, req.equity * 0.99)
     implied = (implied_equity_vol(req.equity, req.debt_face, curve, req.market_spread_bp * 1e-4, 5.0, req.recovery, req.horizon)
                if req.market_spread_bp else None)
     out = {
@@ -223,6 +237,7 @@ def _merton(req: MertonRequest) -> dict:
         "by_vol": by_vol,
         "by_equity": by_equity,
         "implied_equity_vol": implied,
+        "survival_floor": survival_floor,
     }
     out["provenance"] = prov.merton(req, fit, r, _merton_inputs_or_none(req.ticker))
     return out
