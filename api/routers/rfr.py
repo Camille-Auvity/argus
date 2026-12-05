@@ -45,8 +45,13 @@ def _dated(s: pd.Series) -> pd.Series | None:
 
 
 def _version(index: str) -> str:
-    s = services.get_db().overnight(index)
-    return f"{len(s)}:{s.index[-1] if len(s) else ''}"
+    """Cache key of the fixings view: the daily fixings and the published averages, which the ECB adds after the
+    index of the same day (a refresh between the two must not freeze the view without them)."""
+    db = services.get_db()
+    s = db.overnight(index)
+    pub = db.query("SELECT COUNT(*) AS n, MAX(date) AS d FROM overnight_published WHERE index_name=?", (index,))
+    n, d = (int(pub["n"].iloc[0]), pub["d"].iloc[0]) if not pub.empty else (0, None)
+    return f"{len(s)}:{s.index[-1] if len(s) else ''}:{n}:{d or ''}"
 
 
 def _start(index: str, end: date, months, days) -> date:
@@ -97,7 +102,8 @@ def _fixings_view(index: str, _version: str) -> dict:
                 series[k]["recomputed"].append(r)
                 worst[k] = max(worst[k], abs(r - float(v)))
                 line[k] = {"start": start.isoformat(), "published": float(v), "recomputed": r}
-            recent.append(line)
+            if len(line) > 1:            # an index published before its averages gives no row
+                recent.append(line)
     out["averages"] = series
     out["recent"] = recent[-10:][::-1]
     out["worst"] = worst
@@ -116,7 +122,8 @@ def _fixings_view(index: str, _version: str) -> dict:
     out["index_ratio"] = ratio
 
     i = OVERNIGHT_INDICES[index]
-    src = txt("BCE, Data Portal (série EST)", "ECB Data Portal (EST series)") if index == "ESTR" else txt("Federal Reserve Bank of New York, Markets API", "Federal Reserve Bank of New York, Markets API")
+    src_fr, src_en = (("BCE, Data Portal (série EST)", "ECB Data Portal (EST series)") if index == "ESTR"
+                      else ("Federal Reserve Bank of New York, Markets API",) * 2)
     checks = [check(txt("Moyenne {0} recalculée = publiée", "Recomputed {0} average = published", raw(k)), "max |r̂ − r_publié|",
                     txt("{0} sur {1} dates", "{0} over {1} dates", bp(worst[k], 4), num(len(series[k]["dates"]), 0)), worst[k] < 1e-6)
               for k, _, _ in kinds if series[k]["dates"]]
@@ -127,8 +134,8 @@ def _fixings_view(index: str, _version: str) -> dict:
     k0, m0, d0 = kinds[1] if len(kinds) > 1 else (kinds[0] if kinds else (None, None, None))
     out["provenance"] = panel(
         inputs=[inp(txt("Fixings {0}", "{0} fixings", raw(index)), pct(float(s.iloc[-1]), 3), "market",
-                    txt("{0} fixings quotidiens du {1} au {2} ; source : {3}.", "{0} daily fixings from {1} to {2}; source: {3}.",
-                        num(len(s), 0), pdate(s.index[0]), pdate(s.index[-1]), src)),
+                    txt("{0} fixings quotidiens du {1} au {2} ; source : " + src_fr + ".", "{0} daily fixings from {1} to {2}; source: " + src_en + ".",
+                        num(len(s), 0), pdate(s.index[0]), pdate(s.index[-1]))),
                 inp(txt("Moyennes publiées", "Published averages"), raw(", ".join(k for k, _, _ in kinds) or "—"), "market",
                     txt("Valeurs officielles téléchargées avec les fixings, pour contrôle.", "Official values downloaded with the fixings, for checking."))],
         intro=txt("Depuis la fin du LIBOR, les taux variables se calculent sur un taux au jour le jour composé en fin de période. "
@@ -304,9 +311,12 @@ def _futures(req: FuturesRequest) -> dict:
     checks = [check(txt("Convexité positive et croissante", "Convexity positive and increasing"), "r^{fut} − r^{fwd} ≥ 0, croissant avec l'échéance",
                     txt("de {0} à {1}", "from {0} to {1}", bp(first["convexity"], 3), bp(last["convexity"], 3)),
                     all(r["convexity"] >= -1e-12 for r in q3) and all(b["convexity"] >= a["convexity"] - 1e-12 for a, b in zip(q3[1:], q3[2:]))),
-              check(txt("Ordre de grandeur Ho-Lee (a → 0)", "Ho-Lee order of magnitude (a → 0)"), "½ σ² T_s T_e",
+              # Ho-Lee (a -> 0) bounds the Hull-White convexity from above; mean reversion only lowers it, so the
+              # order of magnitude is checked from below only while a·T_e is small
+              check(txt("Ordre de grandeur Ho-Lee (a → 0)", "Ho-Lee order of magnitude (a → 0)"), "≤ ½ σ² T_s T_e",
                     txt("{0} contre {1} pour {2}", "{0} vs {1} for {2}", bp(last["convexity"], 2), bp(holee, 2), raw(last["label"])),
-                    req.sigma == 0 or abs(last["convexity"] - holee) <= 0.5 * holee + 1e-8)]
+                    req.sigma == 0 or (last["convexity"] <= 1.05 * holee + 1e-8
+                                       and (req.a * last["t_end"] > 0.5 or last["convexity"] >= 0.5 * holee - 1e-8)))]
     out["provenance"] = panel(
         inputs=[curve_input(ccy, last["t_end"]),
                 inp(txt("Fixings {0}", "{0} fixings", raw(req.index)), raw(s.index[-1] if not s.empty else "—"), "market",

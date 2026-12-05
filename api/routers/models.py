@@ -8,7 +8,7 @@ from typing import Literal, Optional
 
 import pandas as pd
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from api import provenance_credit_vol as prov
 from api import services
@@ -19,13 +19,30 @@ from qplat.models.market_models import compare_exotics, compare_path_dependent, 
 router = APIRouter(prefix="/api/models", tags=["models"])
 
 
+_seen_curves: dict[str, str] = {}
+
+
 def _chain_version(ticker: str) -> str:
     asof = services.get_db().latest_option_asof(ticker)
     if asof is None:
         reason = ("Yahoo Finance ne diffuse pas de chaînes d'options pour ce marché"
                   if config.market_of(ticker).name == "EU" else "aucune chaîne d'options en base")
         raise HTTPException(404, reason)
+    _drop_fits_on_a_new_curve(services.ticker_currency(ticker))
     return asof
+
+
+def _drop_fits_on_a_new_curve(ccy: str) -> None:
+    """The caches below are keyed on the option snapshot; a new rate curve (same snapshot) changes the implied vols they
+    are fitted to, so they are emptied when the stored curve of the currency changes."""
+    from api.routers.pricing import _curve_version
+    from api.schemas import RateSpec
+
+    version = _curve_version(RateSpec(mode="curve", currency=ccy))
+    if _seen_curves.get(ccy, version) != version:
+        for cached in (_market, _heston, _surface, _exotics, _path_dependent):
+            cached.cache_clear()
+    _seen_curves[ccy] = version
 
 
 @lru_cache(maxsize=16)
@@ -125,6 +142,13 @@ class AutocallSpec(BaseModel):
     coupon_barrier: float = Field(0.7, ge=0)
     protection_barrier: float = Field(0.6, ge=0)
     memory: bool = True
+
+    @model_validator(mode="after")
+    def whole_periods(self):
+        n = self.maturity * self.frequency
+        if abs(n - round(n)) > 1e-9:
+            raise ValueError("la maturité doit compter un nombre entier de périodes d'observation")
+        return self
 
 
 class ExoticsRequest(BaseModel):

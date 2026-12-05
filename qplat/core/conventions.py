@@ -53,7 +53,8 @@ def year_fraction(start: date, end: date, convention: DayCount = DEFAULT_DAY_COU
     frequency   ACT/365L and ACT/ACT ICMA: coupons a year.
     stub        ACT/ACT ICMA: none, short_start, long_start, short_end or long_end.
     calendar    BUS/252: business-day calendar (TARGET, FED, NYSE, EURONEXT, WEEKEND).
-    eom         30/360: end-of-month rule (last day of February to last day of February counts as 30 to 30)."""
+    eom         30/360: end-of-month rule (a start on the last day of February counts as the 30th, and so does an end
+                on it when the start is one too)."""
     convention = DayCount(convention)
     if end < start:
         return -year_fraction(end, start, convention, maturity=maturity, period_end=period_end, frequency=frequency,
@@ -105,12 +106,16 @@ def _thirty_360(start: date, end: date, convention: DayCount, maturity: date | N
     """360 (Y2 - Y1) + 30 (M2 - M1) + (D2 - D1), over 360, with each method's day adjustments (Henrard 4.3-4.6)."""
     y1, m1, d1, y2, m2, d2 = start.year, start.month, start.day, end.year, end.month, end.day
     if convention == DayCount.THIRTY_360:
+        # 30/360 US (SIA rules, in this order): with the end-of-month rule, last of February counts as 30 on both
+        # sides and on the start side alone; then D2 = 31 -> 30 if D1 >= 30; then D1 = 31 -> 30
         if eom and _last_of_february(start) and _last_of_february(end):
-            d1, d2 = 30, 30
+            d2 = 30
+        if eom and _last_of_february(start):
+            d1 = 30
+        if d2 == 31 and d1 >= 30:
+            d2 = 30
         if d1 == 31:
             d1 = 30
-        if d2 == 31 and d1 == 30:
-            d2 = 30
     elif convention == DayCount.THIRTY_E_360:
         d1, d2 = min(d1, 30), min(d2, 30)
     elif convention == DayCount.THIRTY_E_360_ISDA:

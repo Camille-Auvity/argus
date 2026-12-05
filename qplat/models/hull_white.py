@@ -27,16 +27,17 @@ import numpy as np
 from scipy.optimize import brentq, least_squares
 from scipy.stats import norm
 
-from qplat.curves.rate_curve import FlatCurve, RateCurve
+from qplat.curves.rate_curve import CurveLike, FlatCurve, RateCurve, as_curve
 
 
 @dataclass(frozen=True)
 class HullWhite:
-    curve: RateCurve
+    curve: CurveLike           # a RateCurve, or a flat continuously compounded rate
     a: float
     sigma: float
 
     def __post_init__(self):
+        object.__setattr__(self, "curve", as_curve(self.curve))
         if self.a <= 0 or self.sigma <= 0:
             raise ValueError("Hull-White needs a > 0 and sigma > 0")
 
@@ -46,22 +47,32 @@ class HullWhite:
 
     # ------------------------------------------------------------------ building blocks
     def B(self, t, T):
-        return (1 - np.exp(-self.a * (np.asarray(T, float) - t))) / self.a
+        return -np.expm1(-self.a * (np.asarray(T, float) - t)) / self.a
 
     def V(self, t, T):
+        """sigma^2 g(a tau) / a^3 with g(x) = x - 2(1 - e^{-x}) + (1 - e^{-2x})/2 (the formula of the module docstring).
+
+        g(x) ~ x^3/3 for small x: the closed form then cancels to rounding (V = 0 at a = 1e-7, a swaption worth 12 times
+        its Ho-Lee limit), so g is taken from its series x^3/3 - x^4/4 + 7x^5/60 - x^6/24 below x = 1e-2
+        (truncation ~ x^7, relative error < 1e-9). The limit a -> 0 is Ho-Lee, V = sigma^2 tau^3 / 3."""
         a, s = self.a, self.sigma
-        tau = np.asarray(T, float) - t
-        return s * s / (a * a) * (tau + 2 / a * np.exp(-a * tau) - 0.5 / a * np.exp(-2 * a * tau) - 1.5 / a)
+        x = a * (np.asarray(T, float) - t)
+        small = np.abs(x) < 1e-2
+        xs = np.where(small, x, 0.0)
+        series = xs**3 * (1 / 3 - xs / 4 + 7 * xs**2 / 60 - xs**3 / 24)
+        xl = np.where(small, 1.0, x)
+        closed = xl + 2 * np.expm1(-xl) - 0.5 * np.expm1(-2 * xl)
+        return s * s * np.where(small, series, closed) / a**3
 
     def var_x(self, t: float) -> float:
-        return self.sigma**2 * (1 - math.exp(-2 * self.a * t)) / (2 * self.a)
+        return -self.sigma**2 * math.expm1(-2 * self.a * t) / (2 * self.a)
 
     def phi(self, t):
         """Deterministic shift: instantaneous forward plus the convexity term."""
         t = np.asarray(t, float)
         h = 1e-5
         f = (np.log(self.curve.discount(np.maximum(t - h, 0.0))) - np.log(self.curve.discount(t + h))) / (t + h - np.maximum(t - h, 0.0))
-        return f + self.sigma**2 / (2 * self.a**2) * (1 - np.exp(-self.a * t)) ** 2
+        return f + 0.5 * self.sigma**2 * self.B(0.0, t) ** 2
 
     def discount(self, t: float, T, x):
         """P(t, T | x(t) = x), vectorised in T and x (broadcast)."""
@@ -223,6 +234,13 @@ class BermudanResult:
     exercise_steps: list[int]
     boundary: list[float | None]      # critical x at each exercise date (exercise beyond it)
     tree: Tree
+
+    @property
+    def switch_premium(self) -> float:
+        """Value of choosing the exercise date: Bermudan minus the dearest European, both on the same tree, so the
+        discretisation error cancels (zero with a single date). Against the Jamshidian closed form the tree's own
+        bias (-0.4 % at 48 steps a year) would show up as a negative premium."""
+        return self.price - max(self.europeans_tree)
 
 
 def bermudan(model: HullWhite, underlyings: list, steps_per_year: int = 48) -> BermudanResult:

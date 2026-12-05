@@ -22,8 +22,15 @@ def _spreads_input(tenors, spreads) -> dict:
 
 # ----------------------------------------------------------------------------- CDS
 
-def cds(req, tenors, spreads, hazard, risk, table) -> dict:
+def cds(req, tenors, spreads, hazard, risk, table, curve) -> dict:
+    from qplat.credit import CDS, bootstrap_hazard, cds_legs
+
     ccy, T = req.rate.currency, req.maturity
+    # CS01 = RPV01 x N x 1 bp holds for a contract at par; off par, (S - c) dRPV01/dS adds to it. Check the identity on
+    # the par contract (coupon = par spread), whose value after +1 bp on every spread is its CS01.
+    bumped = bootstrap_hazard(tenors, np.asarray(spreads) + 1e-4, curve, req.recovery)
+    cs01_par = cds_legs(CDS(maturity=T, recovery=req.recovery), bumped, curve).upfront(risk.par_spread) * req.notional
+    rpv01_bp = risk.rpv01 * req.notional * 1e-4
     q_T = float(hazard.survival(T))
     protection = risk.par_spread * risk.rpv01
     worst = max(abs(r["model_bp"] - r["quoted_bp"]) for r in table)
@@ -53,9 +60,11 @@ def cds(req, tenors, spreads, hazard, risk, table) -> dict:
                         greeks=txt("CS01 : +1 bp sur tous les spreads, courbe re-bootstrapée ; IR01 : +1 bp sur les taux.", "CS01: +1 bp on every spread, curve re-bootstrapped; IR01: +1 bp on rates."), doc="20")],
         checks=[check(txt("Chaque CDS coté est repricé", "Every quoted CDS is repriced"), "s_{model}(T_j) = s_{quote}(T_j)", txt("écart max {0} bp", "max gap {0} bp", num(worst, 8)), worst < 1e-6,
                       txt("Le bootstrap reproduit exactement les cotations.", "The bootstrap reproduces the quotes exactly.")),
-                check(raw("CS01 ≈ RPV01 × N × 1 bp"), "RPV01·N·10^{−4}", txt("{0} contre {1}", "{0} against {1}", money(risk.cs01, ccy, 0), money(sign * risk.rpv01 * req.notional * 1e-4, ccy, 0)),
-                      abs(risk.cs01 - sign * risk.rpv01 * req.notional * 1e-4) < 0.05 * risk.rpv01 * req.notional * 1e-4,
-                      txt("Égaux au premier ordre.", "Equal to first order."))],
+                check(txt("CS01 au pair ≈ RPV01 × N × 1 bp", "CS01 at par ≈ RPV01 × N × 1 bp"), "CS01_{c = S} ≈ RPV01·N·10^{−4}",
+                      txt("{0} contre {1}", "{0} against {1}", money(cs01_par, ccy, 0), money(rpv01_bp, ccy, 0)),
+                      abs(cs01_par - rpv01_bp) < 0.05 * rpv01_bp,
+                      txt("Égaux au premier ordre pour un contrat au pair. Hors du pair, le CS01 du contrat ajoute (S − c)·∂RPV01/∂S.",
+                          "Equal to first order for a contract at par. Off par, the contract's CS01 adds (S − c)·∂RPV01/∂S."))],
         doc="20")
 
 

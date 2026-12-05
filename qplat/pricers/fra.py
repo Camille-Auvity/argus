@@ -16,7 +16,7 @@ from datetime import date
 
 import numpy as np
 
-from qplat.core.calendars import PAYMENT_CALENDAR, SPOT_LAG, add_business_days, add_tenor, adjust, spot_date
+from qplat.core.calendars import PAYMENT_CALENDAR, SPOT_LAG, Roll, add_business_days, add_tenor, adjust, spot_date
 from qplat.core.conventions import DayCount, year_fraction
 from qplat.curves.rate_curve import RateCurve
 
@@ -57,7 +57,7 @@ class FRA:
         if not 0 < start_months < end_months:
             raise ValueError("FRA tenors must satisfy 0 < start < end")
         cal = PAYMENT_CALENDAR[currency]
-        trade = adjust(trade, cal)
+        trade = adjust(trade, cal, Roll.FOLLOWING)   # a trade date is never in the past: a month-end weekend goes forward
         spot = spot_date(trade, currency)
         return cls(currency, add_tenor(spot, start_months, cal), add_tenor(spot, end_months, cal), strike, end_months - start_months)
 

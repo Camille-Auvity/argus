@@ -308,17 +308,18 @@ def _arithmetic(fut: RFRFuture, fixings, curve: RateCurve, valuation: date, cale
     weighted, known = 0.0, 0
     last = s.index[-1] if not s.empty else None
     for d in days:
-        if last is not None and d <= valuation and d <= last:
-            r = float(s[[x for x in s.index if x <= d][-1]])
+        # the rate of a calendar day is the one of the last business day on or before it: a weekend valued on Saturday
+        # still runs on Friday's fixing, already set, not on a curve projection squeezed into the remaining days
+        b = d
+        while not is_business_day(b, calendar):
+            b -= DAY
+        if last is not None and b <= valuation and b <= last:
+            r = float(s[[x for x in s.index if x <= b][-1]])
             known += 1
-        elif last is not None and d < valuation:
+        elif last is not None and b < valuation:
             r = float(s.iloc[-1])
             known += 1
         else:
-            # the rate of a calendar day is the one of the last business day on or before it
-            b = d
-            while not is_business_day(b, calendar):
-                b -= DAY
             nb = add_business_days(b, 1, calendar)
             a_t, b_t = _t(valuation, b), _t(valuation, nb)
             dd = year_fraction(b, nb, DayCount.ACT_360)

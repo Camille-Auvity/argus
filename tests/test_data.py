@@ -276,3 +276,27 @@ def test_last_refresh_is_not_moved_by_a_failed_job(tmp_path, monkeypatch):
 
     monkeypatch.setattr(services, "get_db", lambda: db)
     assert market.status()["last_refresh"] == last_success
+
+
+def test_vol_smile_follows_a_new_rate_curve(tmp_path, monkeypatch):
+    """Revue 2026-12-04: the smile cache was keyed on the option snapshot only; a new rate curve (same snapshot) must
+    change the implied vols, as it does for /api/learn and the pricers."""
+    from test_publication import EXPIRIES, FULL, _rows
+
+    from api import services
+    from api.routers import market
+
+    db = Database(tmp_path / "qplat.db")
+    db.upsert_options(_rows(FULL, EXPIRIES, range(80, 125, 5)))
+    monkeypatch.setattr(services, "get_db", lambda: db)
+
+    def curve(asof, r):
+        return [dict(asof=asof, tenor_years=t, rate=r, source="Treasury", currency="USD", quote_type="zero")
+                for t in (0.25, 1.0, 2.0, 5.0)]
+
+    db.upsert_rates(curve("2026-12-03", 0.02))
+    market._smile_cached.cache_clear()
+    before = market.vol_smile("SPY")["atm_term_structure"][0]["iv"]
+    db.upsert_rates(curve("2026-12-04", 0.08))
+    after = market.vol_smile("SPY")["atm_term_structure"][0]["iv"]
+    assert after != pytest.approx(before, abs=1e-6)

@@ -1,9 +1,5 @@
-"""Revue 2026-12-04, lot volmodels (Heston, SVI, Dupire, swaps de variance, VIX).
-
-Chaque test affirme le comportement ATTENDU et échoue tant que le défaut existe ; il est marqué xfail(strict)
-pour que la suite officielle reste verte. Pour voir les échecs :
-
-    python -m pytest tests/review/test_review_volmodels.py --runxfail -q -p no:cacheprovider
+"""Modèles de volatilité : cas limites relevés par la revue du 2026-12-04 (Heston, swaps de variance, VIX,
+historique de surface).
 
 Aucun test ne lit la base : toutes les données sont synthétiques ou recopiées (25 points du smile QQQ).
 """
@@ -17,9 +13,8 @@ from scipy.stats import norm
 
 from qplat.curves import FlatCurve
 from qplat.models.heston import HestonParams, heston_call_prices
-from qplat.models.svi import LocalVolPathModel, SviSlice, VolSurface, durrleman_g, fit_svi_slice
-from qplat.pricers.black_scholes import bs_price, implied_volatility_vec
-from qplat.pricers.variance import listed_variance, replicate_variance
+from qplat.pricers.black_scholes import bs_price
+from qplat.pricers.variance import listed_variance
 
 # --------------------------------------------------------------------------- 2. VIX : règle des deux bids nuls
 
@@ -36,8 +31,6 @@ def _bs_chain(S=100.0, T=30 / 365, r=0.04, vol=0.2):
     return pd.DataFrame(rows)
 
 
-@pytest.mark.xfail(strict=True, reason="revue 2026-12-04 : les bids nuls sont filtrés avant la boucle, la règle "
-                                       "« arrêt après deux bids nuls consécutifs » du livre blanc CBOE ne joue jamais")
 def test_cboe_strip_stops_after_two_consecutive_zero_bids():
     T = 30 / 365
     chain = _bs_chain(T=T)
@@ -54,9 +47,6 @@ def test_cboe_strip_stops_after_two_consecutive_zero_bids():
 
 # --------------------------------------------------------------------------- 5. Heston : limites numériques
 
-@pytest.mark.xfail(strict=True, reason="revue 2026-12-04 : pour T < ~1e-5 an (5 minutes) la borne d'intégration (3000) "
-                                       "tronque l'intégrale de Lewis (+1,8 % à 1e-5, +58 % à 1e-6) ; moteur seul, "
-                                       "aucun chemin de l'API n'y mène")
 def test_heston_very_short_expiry_tends_to_black_scholes():
     p = HestonParams(0.04, 2.0, 0.04, 1e-3, 0.0)             # no vol of vol: Black-Scholes with 20 % vol
     T = 1e-6                                                 # about 30 seconds
@@ -67,9 +57,6 @@ def test_heston_very_short_expiry_tends_to_black_scholes():
     assert heston[1] < 1e-8                                  # 20 % out of the money, 30 seconds to go: worthless
 
 
-@pytest.mark.xfail(strict=True, reason="revue 2026-12-04 : pour sigma < ~5e-7 la fonction caractéristique perd sa précision "
-                                       "(annulation en (a - d) / sigma^2 : 3e-5 d'erreur à 1e-6, 2,1 à 1e-8) ; moteur seul, "
-                                       "la calibration impose sigma >= 0,01")
 def test_heston_vanishing_vol_of_vol_tends_to_black_scholes():
     k = np.array([80.0, 100.0, 120.0])
     bs = bs_price(100, k, 1.0, 0.03, 0.01, 0.2, 1)
@@ -102,8 +89,6 @@ def _bs_smile_chain(asof: str, spot: float, level: float, skew: float, quoted: b
     return rows
 
 
-@pytest.mark.xfail(strict=True, reason="revue 2026-12-04 : un jour dont le seul relevé n'a aucun bid/ask (pré-marché) est "
-                                       "quand même calibré sur les derniers prix traités et entre dans l'historique de surface")
 def test_surface_history_skips_a_day_whose_only_snapshot_has_no_quotes(tmp_path):
     from qplat.data.db import Database
     from qplat.models import surface_history
@@ -124,9 +109,6 @@ def test_surface_history_skips_a_day_whose_only_snapshot_has_no_quotes(tmp_path)
 
 # --------------------------------------------------------------------------- 7. Theta sous Heston : nombres aléatoires communs
 
-@pytest.mark.xfail(strict=True, reason="revue 2026-12-04 : sous HestonPathModel le bump de temps (1/365) change le nombre de pas, "
-                                       "donc les tirages : le theta n'est plus en common random numbers (bruit de l'ordre de "
-                                       "100 % d'une graine à l'autre) ; moteur seul, l'API n'affiche que des prix sous modèle")
 def test_theta_under_heston_paths_is_stable_across_seeds():
     from qplat.instruments import BarrierOption
     from qplat.models.heston import HestonPathModel

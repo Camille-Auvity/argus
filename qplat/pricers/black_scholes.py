@@ -48,8 +48,9 @@ class BlackScholesPricer(Pricer):
 
     def price(self, opt):
         t, r, q, sig, _, d1, d2, phi = self._inputs(opt)
-        return phi * (opt.spot * math.exp(-q * t) * norm.cdf(phi * d1)
-                      - opt.strike * math.exp(-r * t) * norm.cdf(phi * d2))
+        v = phi * (opt.spot * math.exp(-q * t) * norm.cdf(phi * d1)
+                   - opt.strike * math.exp(-r * t) * norm.cdf(phi * d2))
+        return max(0.0, v)      # an option is worth >= 0: no rounding below zero, no -0.0 shown as "-0.0000"
 
     def delta(self, opt):
         t, _, q, _, _, d1, _, phi = self._inputs(opt)
@@ -64,10 +65,15 @@ class BlackScholesPricer(Pricer):
         return opt.spot * math.exp(-q * t) * norm.pdf(d1) * sqrt_t
 
     def theta(self, opt):
+        """-dV/dT. The rate enters through P(0,T) = e^{-r(T) T}, whose log-derivative is the instantaneous forward
+        f(T) = d[r(T) T]/dT, not the zero rate r(T): the two agree only on a flat curve. Time runs forward, so the
+        expiry shrinks: f is the forward just before T (left derivative, the one that matters at a pillar)."""
         t, r, q, sig, sqrt_t, d1, d2, phi = self._inputs(opt)
         s, k = opt.spot, opt.strike
+        h = min(1e-6, t / 2)
+        f = float(opt.curve.forward_rate(t - h, t))
         return (-s * math.exp(-q * t) * norm.pdf(d1) * sig / (2 * sqrt_t)
-                - phi * r * k * math.exp(-r * t) * norm.cdf(phi * d2)
+                - phi * f * k * math.exp(-r * t) * norm.cdf(phi * d2)
                 + phi * q * s * math.exp(-q * t) * norm.cdf(phi * d1))
 
     def rho(self, opt):
@@ -88,8 +94,13 @@ def implied_volatility(price: float, spot: float, strike: float, t: float, r: fl
         return float("nan")
     f = lambda v: bs_price(spot, strike, t, r, q, v, phi) - price  # noqa: E731
     try:
-        if f(lo) > 0:
+        # price at the lowest vol, to rounding (no time value left, e.g. deep in the money at intrinsic): the vol
+        # is at or below `lo`, returned as `lo` by both solvers; a price clearly below it is unreachable (NaN)
+        gap, tol = f(lo), 1e-12 * upper
+        if gap > tol:
             return float("nan")
+        if gap >= -tol:
+            return lo
         return brentq(f, lo, hi, xtol=1e-10, maxiter=200)
     except ValueError:
         return float("nan")
@@ -107,7 +118,8 @@ def implied_volatility_vec(prices, spot, strikes, t, r, q, option_types, lo: flo
     t = np.broadcast_to(np.asarray(t, float), prices.shape)
     r = np.broadcast_to(np.asarray(r, float), prices.shape)
     q = np.broadcast_to(np.asarray(q, float), prices.shape)
-    phi = np.where(np.asarray([str(o) for o in np.atleast_1d(option_types)]) == "put", -1.0, 1.0)
+    types = [option_types] if isinstance(option_types, str) else list(np.ravel(np.asarray(option_types, dtype=object)))
+    phi = np.array([float(OptionType(o).phi) for o in types])   # "put" or OptionType.PUT
     phi = np.broadcast_to(phi, prices.shape)
     fwd_disc = spot * np.exp(-q * t)
     k_disc = strikes * np.exp(-r * t)
@@ -117,13 +129,16 @@ def implied_volatility_vec(prices, spot, strikes, t, r, q, option_types, lo: flo
     a = np.full(prices.shape, lo)
     b = np.full(prices.shape, hi)
     with np.errstate(all="ignore"):
-        valid &= bs_price(spot, strikes, t, r, q, a, phi) <= prices   # root bracketed from below
+        tol = 1e-12 * upper
+        gap = bs_price(spot, strikes, t, r, q, a, phi) - prices
+        valid &= gap <= tol                         # bracketed from below, as in the scalar solver
+        at_lo = gap >= -tol                         # no time value left: the vol is at or below lo
         for _ in range(iterations):
             mid = 0.5 * (a + b)
             above = bs_price(spot, strikes, t, r, q, mid, phi) > prices
             b = np.where(above, mid, b)
             a = np.where(above, a, mid)
-    out = 0.5 * (a + b)
+    out = np.where(at_lo, lo, 0.5 * (a + b))
     # the bracket can't reach hi: treat as no solution, like the scalar solver
     return np.where(valid & (out < hi - 1e-6), out, np.nan)
 

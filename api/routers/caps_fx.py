@@ -215,7 +215,8 @@ def _fx(req: FXRequest) -> dict:
 
 
 @lru_cache(maxsize=128)
-def _fx_cached(payload: str, _v: str, _spot: str) -> dict:
+def _fx_cached(payload: str, _v: str, _spot: str, _spot_value: float = 0.0) -> dict:
+    # _spot_value is part of the key: the hourly refresh rewrites today's close, same date, new value
     req = FXRequest.model_validate_json(payload)
     out = _fx(req)
     return {**out, "provenance": prov.fx(req, out, _spot or None)}
@@ -224,5 +225,7 @@ def _fx_cached(payload: str, _v: str, _spot: str) -> dict:
 @router.post("/fx/price")
 def price_fx(req: FXRequest):
     """EUR/USD smile from ATM / 25D RR / 25D BF (Vanna-Volga) and one option priced on it, with Greeks."""
-    spot_key = "" if req.spot else _fx_spot()[1]
-    return _fx_cached(req.model_dump_json(), _curves_version(), spot_key)
+    if req.spot:
+        return _fx_cached(req.model_dump_json(), _curves_version(), "")
+    value, day, _ = _fx_spot()
+    return _fx_cached(req.model_dump_json(), _curves_version(), day, value)

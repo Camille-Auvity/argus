@@ -101,8 +101,9 @@ def listed_variance(chain: pd.DataFrame, T: float, r: float, spot: float | None 
     put-call parity (median of the implied forwards within 10% of spot), K0 the first strike below F, Q the out-of-the-money mid (average of call and put at K0), and the
     strike strip stops after two consecutive zero bids, as in the CBOE white paper.
     """
-    c = chain[(chain["bid"] > 0) & (chain["ask"] >= chain["bid"])]
-    c = c.assign(mid=(c["bid"] + c["ask"]) / 2)
+    listed = chain[chain["ask"] >= chain["bid"]]
+    listed = listed.assign(mid=(listed["bid"] + listed["ask"]) / 2)
+    c = listed[listed["bid"] > 0]
     calls = c[c.option_type == "call"].drop_duplicates("strike").set_index("strike")
     puts = c[c.option_type == "put"].drop_duplicates("strike").set_index("strike")
     both = calls.index.intersection(puts.index)
@@ -133,8 +134,12 @@ def listed_variance(chain: pd.DataFrame, T: float, r: float, spot: float | None 
             out.append((k, float(side.loc[k, "mid"])))
         return out
 
-    put_side = strip(puts, sorted([k for k in puts.index if k < k0], reverse=True))
-    call_side = strip(calls, sorted([k for k in calls.index if k > k0]))
+    # the strip walks every listed strike, zero bids included: filtering them out first would hide the two
+    # consecutive zero bids at which the white paper stops
+    all_puts = listed[listed.option_type == "put"].drop_duplicates("strike").set_index("strike")
+    all_calls = listed[listed.option_type == "call"].drop_duplicates("strike").set_index("strike")
+    put_side = strip(all_puts, sorted([k for k in all_puts.index if k < k0], reverse=True))
+    call_side = strip(all_calls, sorted([k for k in all_calls.index if k > k0]))
     if k0 in both:
         q0 = 0.5 * (float(puts.loc[k0, "mid"]) + float(calls.loc[k0, "mid"]))
     else:

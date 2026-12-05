@@ -110,7 +110,10 @@ class Autocallable(EquityDerivative):
 
     @classmethod
     def regular(cls, maturity_years: float, frequency: int = 4, **kwargs) -> "Autocallable":
-        """Autocall with evenly spaced observations (e.g. quarterly over 5y)."""
+        """Autocall with evenly spaced observations (e.g. quarterly over 5y). The maturity must be a whole number of
+        periods: 2.5 years observed yearly has no last observation at 2.5 (rounding gave a 2-year product)."""
         n = int(round(maturity_years * frequency))
+        if n < 1 or abs(maturity_years * frequency - n) > 1e-9:
+            raise ValueError(f"maturity {maturity_years:g}y is not a whole number of periods at {frequency} observations a year")
         times = tuple((i + 1) / frequency for i in range(n))
         return cls(observation_times=times, **kwargs)

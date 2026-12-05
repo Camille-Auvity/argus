@@ -24,7 +24,7 @@ from typing import Literal
 import numpy as np
 from scipy.stats import norm
 
-from qplat.curves.rate_curve import RateCurve
+from qplat.curves.rate_curve import CurveLike, RateCurve, as_curve
 from qplat.models.sabr import SabrParams, alpha_from_atm, implied_black_vol, lognormal_vol
 from qplat.pricers.swaption import Swaption, annuity, swap_rate
 
@@ -127,7 +127,8 @@ class CMSRate:
     variance: float       # Var^A(S) replicated on the smile
 
 
-def tsr_coefficients(sw: Swaption, curve: RateCurve, pay_time: float) -> tuple[float, float, float, float, float]:
+def tsr_coefficients(sw: Swaption, curve: CurveLike, pay_time: float) -> tuple[float, float, float, float, float]:
+    curve = as_curve(curve)
     A, S = annuity(sw, curve), swap_rate(sw, curve)
     p_pay = float(curve.discount(pay_time))
     b = 1.0 / sum(sw.accruals)
@@ -135,16 +136,18 @@ def tsr_coefficients(sw: Swaption, curve: RateCurve, pay_time: float) -> tuple[f
     return a, b, A, S, p_pay
 
 
-def cms_rate(sw: Swaption, curve: RateCurve, pay_time: float, smile: Smile) -> CMSRate:
+def cms_rate(sw: Swaption, curve: CurveLike, pay_time: float, smile: Smile) -> CMSRate:
+    curve = as_curve(curve)
     a, b, A, S, p_pay = tsr_coefficients(sw, curve, pay_time)
     m2, _, _ = second_moment(S, sw.expiry, smile)
     cms = A / p_pay * (a * m2 + b * S)
     return CMSRate(S, cms, cms - S, A, p_pay, a, b, m2 - S * S)
 
 
-def cms_option(sw: Swaption, curve: RateCurve, pay_time: float, strike: float, smile: Smile, phi: int = 1, n: int = 2001) -> float:
+def cms_option(sw: Swaption, curve: CurveLike, pay_time: float, strike: float, smile: Smile, phi: int = 1, n: int = 2001) -> float:
     """CMS caplet (phi = 1) or floorlet paying (phi (S - K))+ at T_p, per unit notional and accrual:
     A(0) E^A[(a S + b)(phi (S - K))+] = A(0) [(a K + b) O(K) + 2 a phi int O(x) dx], the integral over the money side."""
+    curve = as_curve(curve)
     a, b, A, S, _ = tsr_coefficients(sw, curve, pay_time)
     T = sw.expiry
     o = float(smile.options(S, np.array([strike]), T, phi)[0])

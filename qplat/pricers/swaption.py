@@ -24,7 +24,7 @@ from scipy.stats import norm
 
 from qplat.core.calendars import PAYMENT_CALENDAR, add_months, add_tenor, adjust, spot_date
 from qplat.core.conventions import DayCount, year_fraction
-from qplat.curves.rate_curve import RateCurve
+from qplat.curves.rate_curve import CurveLike, RateCurve, as_curve
 from qplat.pricers.capfloor import Model, caplet_values
 
 FIXED_LEG = {"EUR": DayCount.THIRTY_360, "USD": DayCount.ACT_360}
@@ -70,11 +70,13 @@ def expiry_date(trade: date, months: int, currency: str) -> date:
     return adjust(add_months(trade, months), PAYMENT_CALENDAR[currency])
 
 
-def annuity(sw: Swaption, curve: RateCurve) -> float:
+def annuity(sw: Swaption, curve: CurveLike) -> float:
+    curve = as_curve(curve)
     return float(np.dot(sw.accruals, np.asarray(curve.discount(np.array(sw.pay)), float)))
 
 
-def swap_rate(sw: Swaption, curve: RateCurve) -> float:
+def swap_rate(sw: Swaption, curve: CurveLike) -> float:
+    curve = as_curve(curve)
     return float((curve.discount(sw.start) - curve.discount(sw.pay[-1])) / annuity(sw, curve))
 
 
@@ -105,8 +107,9 @@ def _expect(payoff, F: float, K: float, T: float, vol: float, model: Model, n: i
     return total
 
 
-def price_swaption(sw: Swaption, curve: RateCurve, vol: float, model: Model = "bachelier") -> float:
+def price_swaption(sw: Swaption, curve: CurveLike, vol: float, model: Model = "bachelier") -> float:
     """Swap-settled: Black / Bachelier under the annuity measure. Cash-settled: the market formula."""
+    curve = as_curve(curve)
     S = swap_rate(sw, curve)
     option = _undiscounted(S, sw.strike, sw.expiry, vol, sw.phi, model)
     if sw.settlement == "swap":
@@ -114,8 +117,9 @@ def price_swaption(sw: Swaption, curve: RateCurve, vol: float, model: Model = "b
     return sw.notional * float(curve.discount(sw.start)) * float(cash_annuity(S, len(sw.pay), sw.frequency)) * option
 
 
-def cash_price_tsr(sw: Swaption, curve: RateCurve, vol: float, model: Model = "bachelier") -> float:
+def cash_price_tsr(sw: Swaption, curve: CurveLike, vol: float, model: Model = "bachelier") -> float:
     """Cash-settled value consistent with the annuity measure (linear terminal swap rate model)."""
+    curve = as_curve(curve)
     A, S, P0 = annuity(sw, curve), swap_rate(sw, curve), float(curve.discount(sw.start))
     b = 1.0 / sum(sw.accruals)
     a = (P0 / A - b) / S
@@ -126,7 +130,8 @@ def cash_price_tsr(sw: Swaption, curve: RateCurve, vol: float, model: Model = "b
     return sw.notional * A * _expect(payoff, S, sw.strike, sw.expiry, vol, model)
 
 
-def implied_vol(sw: Swaption, curve: RateCurve, price: float, model: Model = "bachelier") -> float:
+def implied_vol(sw: Swaption, curve: CurveLike, price: float, model: Model = "bachelier") -> float:
+    curve = as_curve(curve)
     lo, hi = (1e-5, 10.0) if model == "black" else (1e-7, 0.5)
     try:
         return float(brentq(lambda v: price_swaption(sw, curve, v, model) - price, lo, hi, xtol=1e-14))
@@ -144,7 +149,8 @@ class SwaptionGreeks:
     hedge_ratio: float  # notional of forward swap (same schedule) per unit notional that hedges the rate move: phi N(d)
 
 
-def swaption_greeks(sw: Swaption, curve: RateCurve, vol: float, model: Model = "bachelier") -> SwaptionGreeks:
+def swaption_greeks(sw: Swaption, curve: CurveLike, vol: float, model: Model = "bachelier") -> SwaptionGreeks:
+    curve = as_curve(curve)
     bp, unit = 1e-4, 0.01 if model == "black" else 1e-4
     v = price_swaption(sw, curve, vol, model)
     up, dn = (price_swaption(sw, curve.shifted(s), vol, model) for s in (bp, -bp))
@@ -167,7 +173,8 @@ class ForwardLadder:
     p_start: float
 
 
-def forward_ladder(sw: Swaption, curve: RateCurve) -> ForwardLadder:
+def forward_ladder(sw: Swaption, curve: CurveLike) -> ForwardLadder:
+    curve = as_curve(curve)
     P = np.asarray(curve.discount(np.array((sw.start, *sw.pay))), float)
     tau = np.array(sw.accruals)
     return ForwardLadder((P[:-1] / P[1:] - 1) / tau, tau, tau * P[1:] / np.dot(tau, P[1:]), float(P[0]))

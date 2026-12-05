@@ -21,7 +21,7 @@ import numpy as np
 from scipy.optimize import brentq
 from scipy.stats import norm
 
-from qplat.curves.rate_curve import RateCurve
+from qplat.curves.rate_curve import CurveLike, RateCurve, as_curve
 
 Model = Literal["black", "bachelier"]
 
@@ -39,20 +39,27 @@ class CapFloor:
         return 1 if self.kind == "cap" else -1
 
     def periods(self) -> tuple[np.ndarray, np.ndarray]:
-        """(start, end) of every caplet, the first (already fixed) period excluded."""
-        n = int(round(self.maturity * self.frequency))
+        """(start, end) of every caplet, the first (already fixed) period excluded.
+
+        Periods of 1/f counted back from the maturity, t_i = T - (n - i)/f; a maturity that is not a whole number of
+        periods leaves a short first period [0, t_1], the one already fixed (2.5 years annual: caplets on 1.5-2.5,
+        not one 15-month rate)."""
+        n = max(int(np.ceil(self.maturity * self.frequency - 1e-9)), 1)
         if n < 2:
             raise ValueError("a cap needs at least two periods (the first one is already fixed)")
-        t = self.maturity * np.arange(n + 1) / n
+        t = self.maturity - (n - np.arange(n + 1)) / self.frequency
+        t[0] = 0.0
         return t[1:-1], t[2:]
 
 
-def forward_rates(curve: RateCurve, start: np.ndarray, end: np.ndarray) -> np.ndarray:
+def forward_rates(curve: CurveLike, start: np.ndarray, end: np.ndarray) -> np.ndarray:
+    curve = as_curve(curve)
     return (np.asarray(curve.discount(start)) / np.asarray(curve.discount(end)) - 1.0) / (end - start)
 
 
-def forward_swap_rate(curve: RateCurve, start: np.ndarray, end: np.ndarray) -> float:
+def forward_swap_rate(curve: CurveLike, start: np.ndarray, end: np.ndarray) -> float:
     """Par rate of the swap on the same periods: the ATM strike of the cap."""
+    curve = as_curve(curve)
     annuity = float(np.sum((end - start) * np.asarray(curve.discount(end))))
     return float((curve.discount(start[0]) - curve.discount(end[-1])) / annuity)
 
@@ -94,7 +101,8 @@ class CapFloorResult:
     caplets: list[CapletRow]
 
 
-def price_capfloor(cap: CapFloor, curve: RateCurve, vol: float, model: Model = "black") -> CapFloorResult:
+def price_capfloor(cap: CapFloor, curve: CurveLike, vol: float, model: Model = "black") -> CapFloorResult:
+    curve = as_curve(curve)
     start, end = cap.periods()
     tau = end - start
     F = forward_rates(curve, start, end)
@@ -115,7 +123,8 @@ class CapFloorGreeks:
     theta: float     # one day later, same curve and vol (calendar roll)
 
 
-def capfloor_greeks(cap: CapFloor, curve: RateCurve, vol: float, model: Model = "black") -> CapFloorGreeks:
+def capfloor_greeks(cap: CapFloor, curve: CurveLike, vol: float, model: Model = "black") -> CapFloorGreeks:
+    curve = as_curve(curve)
     bp = 1e-4
     v0 = price_capfloor(cap, curve, vol, model).price
     up = price_capfloor(cap, curve.shifted(bp), vol, model).price
@@ -129,7 +138,8 @@ def capfloor_greeks(cap: CapFloor, curve: RateCurve, vol: float, model: Model = 
     return CapFloorGreeks(v0, up - v0, up - 2 * v0 + dn, vega, later - v0)
 
 
-def _shifted_price(cap: CapFloor, curve: RateCurve, vol: float, model: Model, dt: float) -> float:
+def _shifted_price(cap: CapFloor, curve: CurveLike, vol: float, model: Model, dt: float) -> float:
+    curve = as_curve(curve)
     start, end = cap.periods()
     start, end = start - dt, end - dt
     tau = end - start
@@ -139,13 +149,14 @@ def _shifted_price(cap: CapFloor, curve: RateCurve, vol: float, model: Model, dt
     return float(np.sum(cap.notional * tau * P * v))
 
 
-def strip_value(starts, ends, strike: float, phi: int, curve: RateCurve, vol: float, model: Model,
+def strip_value(starts, ends, strike: float, phi: int, curve: CurveLike, vol: float, model: Model,
                 notional: float = 1.0) -> float:
     """Caplets / floorlets on explicit periods, some possibly already started (seasoned cap).
 
     A period whose fixing date is past (start <= 0 < end) is valued at its intrinsic value, with the
     fixing approximated by today's curve rate to the payment date (historical fixings are not stored).
     """
+    curve = as_curve(curve)
     starts, ends = np.asarray(starts, float), np.asarray(ends, float)
     keep = ends > 0
     starts, ends = starts[keep], ends[keep]
@@ -164,14 +175,16 @@ def strip_value(starts, ends, strike: float, phi: int, curve: RateCurve, vol: fl
     return total
 
 
-def implied_flat_vol(cap: CapFloor, curve: RateCurve, price: float, model: Model = "black") -> float:
+def implied_flat_vol(cap: CapFloor, curve: CurveLike, price: float, model: Model = "black") -> float:
     """Single vol that reprices the whole cap (the market 'flat' vol quote)."""
+    curve = as_curve(curve)
     lo, hi = (1e-4, 5.0) if model == "black" else (1e-6, 0.1)
     return float(brentq(lambda s: price_capfloor(cap, curve, s, model).price - price, lo, hi, xtol=1e-12))
 
 
-def swap_value(cap: CapFloor, curve: RateCurve) -> float:
+def swap_value(cap: CapFloor, curve: CurveLike) -> float:
     """Payer swap on the same periods at the cap strike: cap - floor."""
+    curve = as_curve(curve)
     start, end = cap.periods()
     F = forward_rates(curve, start, end)
     return float(np.sum(cap.notional * (end - start) * np.asarray(curve.discount(end)) * (F - cap.strike)))

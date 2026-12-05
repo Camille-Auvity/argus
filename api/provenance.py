@@ -192,7 +192,14 @@ def mc_settings(paths: int, se: Optional[float]) -> dict:
 
 
 def mc_check(price: float, se: Optional[float], ref: float, label: dict) -> dict:
-    z = (price - ref) / se if se else float("nan")
-    return check(label, "|V_{MC} − V| / SE < 3", txt("écart {0} = {1} erreur(s) type", "gap {0} = {1} standard error(s)", num(price - ref, 4), num(z, 2)),
+    gap = price - ref
+    if not se:
+        # every path pays the same (e.g. a digital deep in the money): no noise, the prices must simply agree
+        same = abs(gap) <= 1e-8 * max(1.0, abs(ref))
+        return check(label, "SE = 0 ⇒ V_{MC} = V", txt("écart {0}, erreur type nulle", "gap {0}, zero standard error", num(gap, 4)), same,
+                     txt("Toutes les trajectoires paient la même chose : pas de bruit, les deux prix doivent coïncider.",
+                         "Every path pays the same: no noise, both prices must agree."))
+    z = gap / se
+    return check(label, "|V_{MC} − V| / SE < 3", txt("écart {0} = {1} erreur(s) type", "gap {0} = {1} standard error(s)", num(gap, 4), num(z, 2)),
                  bool(np.isfinite(z) and abs(z) < 3),
                  txt("Moins de 2 à 3 erreurs types : c'est du bruit statistique.", "Below 2 to 3 standard errors: statistical noise."))

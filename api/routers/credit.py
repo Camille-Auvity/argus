@@ -85,7 +85,7 @@ def _cds(req: CDSRequest) -> dict:
         "pillars": list(hazard.pillars),
         "hazards": list(hazard.hazards),
     }
-    out["provenance"] = prov.cds(req, tenors, spreads, hazard, risk, table)
+    out["provenance"] = prov.cds(req, tenors, spreads, hazard, risk, table, curve)
     return out
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 Currency = Literal["USD", "EUR"]
 
@@ -152,6 +152,13 @@ class AutocallRequest(MarketParams):
     memory: bool = True
     mc_paths: int = Field(50_000, ge=1_000, le=500_000)
     with_greeks: bool = True
+
+    @model_validator(mode="after")
+    def whole_periods(self):
+        n = self.maturity * self.frequency
+        if abs(n - round(n)) > 1e-9:
+            raise ValueError("la maturité doit compter un nombre entier de périodes d'observation")
+        return self
 
 
 class AutocallResponse(BaseModel):

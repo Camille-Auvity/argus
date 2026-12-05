@@ -96,6 +96,8 @@ Holidays are computed by rule (Easter algorithm, "3rd Monday"…), with no exter
 
 **Where it is used**: FRAs, portfolio caps and floors (schedule rolled back, *modified following*), portfolio bonds (*following* payment, full coupon), market opening hours. Pricers quoted in years, CDS and the bootstrap keep a regular schedule. No half-days; every European exchange follows the Paris calendar.
 
+**Edge cases.** A leg with a single period keeps the requested stub side ("long at the end" stays `long_end`, and ACT/ACT ICMA uses the end-stub formula). TARGET was closed on 31 December 2001, the one-off closing day of the euro changeover.
+
 ### 2.5 Complete market conventions
 
 *Files: `qplat/core/conventions.py`, `qplat/core/calendars.py`; reference: Henrard, *Interest Rate Instruments and Market Conventions Guide*, post-LIBOR edition, chapters 4, 5, 20 and 22*
@@ -147,6 +149,8 @@ For ACT/ACT ICMA, a regular coupon is worth $1/\text{Freq}$ whatever its length 
 - The engine still values in ACT/365F only (section 2.1); these day counts serve coupon amounts and schedules.
 - The ways of compounding a spread (compounding, flat compounding) are not handled.
 - Two typos of the guide are not carried over: the ACT/ACT example from 30/12/2011 to 02/01/2012 is $2/365 + 1/366 \approx 0.00821$ (the guide prints "0.8211…"); the end-of-month example starting 29 April 2011 lands on 31 May 2011 (the guide prints 2012).
+
+**30/360 US and FRA trade date.** 30/360 US follows the SIA end-of-February rules: with the end-of-month rule, $D_1 = 30$ if the start date is the last day of February, and $D_2 = 30$ if both dates are; then $D_2 = 31 \to 30$ if $D_1 \geq 30$, and $D_1 = 31 \to 30$. A FRA trade date falling on a non-business day rolls *following*: Saturday 30 January trades on Monday 1 February, never on the Friday before, already past (as `OIS.spot_starting` and the schedule do).
 
 ---
 
@@ -206,6 +210,8 @@ c \sum_{i=1}^{n} \tau_i\, P(t_i) + P(t_n) = 1
 $$
 
 This is the condition for a bond with coupon $c$ to be worth exactly 100%.
+
+**Number of periods of a par-rate quote.** The number of coupons is the ceiling of $T \cdot f$: periods are counted back from the maturity and the first one may be short. A maturity that is not a multiple of the period is no longer rounded to a coupon count that drops one.
 
 ### 3.4 USD curve (Treasury)
 
@@ -270,6 +276,8 @@ $$
 DV01 = \frac{P_{dirty}(\text{curve} - 1\,bp) - P_{dirty}(\text{curve} + 1\,bp)}{2}
 $$
 
+**Flat rate and DV01 check.** Bond and future pricers accept a rate (float) as well as a curve (`as_curve`). The DV01 shifts the continuously compounded zero rates: to first order it equals $D_{Mac} \cdot P \cdot 10^{-4}$, the Macaulay duration, not the modified duration, smaller by a factor $1 + y/m$ (with $y_c = m \ln(1 + y/m)$, $\partial P/\partial y_c = D_{Mac} P$). The page's check therefore compares the DV01 with $D_{Mac} P \cdot 10^{-4}$; the former check failed on an annual bond as soon as $y > 5\,\%$.
+
 ### 4.2 Future on a stock or an index
 
 With deterministic rates, the price of a future equals that of a forward. By cost of carry:
@@ -287,6 +295,8 @@ F_{dirty} = \frac{P_{dirty}(0) - \sum_{t_i \le T_d} CF_i\, P(0,t_i)}{P(0,T_d)}, 
 $$
 
 where $CF$ is the conversion factor. Simplifications: a single deliverable bond (no *cheapest-to-deliver* option), no timing option, no convexity adjustment between future and forward.
+
+**Coupon on the delivery day.** A coupon paid on the delivery date (to within $10^{-12}$ year) counts among the flows already paid: the future price is continuous on both sides of a coupon date.
 
 ### 4.4 FRA
 
@@ -364,6 +374,8 @@ $$
 
 Theta assumes the zero rate stays constant as time passes.
 
+**Theta with a curve.** The rate enters through $P(0,T) = e^{-r(T) T}$, whose log-derivative is the instantaneous forward $f(T) = \partial [r(T)T]/\partial T$, not the zero rate $r(T)$: in the term $-\varphi\, r K e^{-rT} N(\varphi d_2)$, $r$ becomes $f(T)$, taken just before $T$ (time runs forward, the expiry shrinks; that derivative is the one that matters at a pillar). On a flat curve $f = r$. The price is floored at 0: never a $-0$ shown as "−0.0000".
+
 ### 5.4 Implied volatility
 
 *File: `qplat/pricers/black_scholes.py` (`implied_volatility`)*
@@ -373,6 +385,8 @@ We look for $\sigma_{imp}$ such that $V_{BS}(\sigma_{imp}) = V_{market}$, by Bre
 $$
 \max\!\big(\varphi(S e^{-qT} - K e^{-rT}),\, 0\big) < V < \begin{cases} S e^{-qT} & \text{call} \\ K e^{-rT} & \text{put} \end{cases}
 $$
+
+**No time value.** A price equal, to rounding ($10^{-12}$ of the upper bound), to the price at the minimum vol $10^{-4}$ (for instance a deep in-the-money call quoted at its discounted intrinsic value) does not determine the vol: both solvers, scalar and vectorised, return the bound $10^{-4}$; a price clearly below it returns NaN. The vectorised solver accepts the option type as text or as an `OptionType`.
 
 
 ### 5.5 The Course page: the calculation shown step by step
@@ -445,6 +459,8 @@ $$
 
 This choice of $p_i$ guarantees $\mathbb{E}[S_{i+1} \mid S_i] = S_i\, e^{-q\Delta t}/P_i$, that is growth at the forward rate. If $p_i \notin\, ]0,1[$, the tree is rejected for arbitrage.
 
+**At the bounds.** Node spots $S u^{i-2j}$ are computed in logs and clipped to $e^{\pm 700}$: at 500 % vol over 30 years $u^N$ overflows (infinite price, NaN Greeks). The clipped nodes lie more than 12 standard deviations out, even under the share measure that weights a call's payoff: their value does not reach the root.
+
 ### 6.2 Backward induction
 
 At expiry, $V_{N,j} = \text{payoff}(S_{N,j})$. Then for $i = N-1, \dots, 0$:
@@ -506,6 +522,8 @@ The error decays in $1/\sqrt{M}$: halving the error costs four times more paths.
 **Common random numbers.** Every call uses the same seed. The "bumped" prices used for the Greeks therefore share the same $Z$, and the noise cancels in the difference.
 
 For products with several dates (barriers, Asians, cliquets, autocalls), the draws are made date by date **starting from maturity**. The $k$-th $Z$ before maturity therefore does not depend on the number of dates. The one-day theta shift can make a fixing pass or remove a step of the daily grid: only that date's column disappears, every other one keeps its draws. For a continuously monitored barrier, theta also keeps today's number of steps: the two prices differ only by the length of the steps.
+
+**Call through parity.** A European call is valued as the put of the same strike plus the forward, $C = P + S e^{-qT} - K P(0,T)$ (exact parity: a control variate on $S_T$ with coefficient 1 and known mean), in two cases. If $\sigma\sqrt T > 1$, $\mathrm{Var}(S_T) = F^2(e^{\sigma^2 T} - 1)$ explodes and the sample mean of $S_T$ stays far from $F$: at 500 % vol over 30 years every path ends near 0 and the call, worth the spot, came out at 0 ± 0, with a delta above 1; the put payoff is bounded by $K$. And under importance sampling of an in-the-money call ($K < F$), where the automatic shift would aim at a strike that is not rare at all (section 7.3). The rule does not depend on the spot in plain Monte Carlo: the spot bumps of the Greeks never switch estimator.
 
 ### 7.3 Importance sampling (Girsanov)
 
@@ -605,6 +623,8 @@ If the barrier has already been crossed, an *in* is worth the Black-Scholes vani
 
 **Computing at the edges.** The reflected terms $(H/S)^{p}\,N(x)$ are computed in logarithms, $\exp\big(p\ln(H/S) + \ln N(x)\big)$: at a very low vol, $p \sim 1/\sigma^2$ overflows while $N(x)$ vanishes, and the product stays finite. $\lambda = \sqrt{\mu^2 + 2r/\sigma^2}$ only serves the rebate of an *out*. It is computed only when there is a rebate, and the formula refuses that case alone when $\mu^2 + 2r/\sigma^2 < 0$ (negative rate and carry). More generally, an arithmetic error at the edge of a form answers 422 with a message, never 500.
 
+**Limit with a steep curve.** There is no closed form for a barrier under time-dependent rates: $r = z(T)$ is an approximation. On a very steep curve (0 % at 3 months, 5 % at 3 years) it moves about a point away from the Monte Carlo, which follows the forwards, and the page's "Monte Carlo against formula" check flags it instead of hiding it.
+
 ### 8.3 Discrete monitoring: Broadie-Glasserman-Kou correction
 
 A barrier monitored $m$ times a year is approximated by a continuous barrier shifted away from the spot:
@@ -660,6 +680,8 @@ For an autocall, the initial level (reference strike) stays frozen during the sp
 ### 10.1 Parameters
 
 Notional $N$, observation dates $t_1 < \dots < t_n$, initial level $S_{init}$, coupon $c$ per period, barriers (in % of $S_{init}$): autocall $B_{ac}$, coupon $B_c$, protection $B_p$, memory effect.
+
+The maturity must be a whole number of observation periods: a 2.5-year maturity with annual observations is rejected (engine, API schema and models) instead of being silently rounded.
 
 ### 10.2 Payoff along a path
 
@@ -846,6 +868,8 @@ The VIX then interpolates linearly in time the total variances of the two expiri
 
 The listed strip stops where quotes disappear. It therefore slightly underestimates the variance compared with the SVI surface, which extrapolates the wings.
 
+The strike strip walks every listed strike, zero bids included: filtering zero bids out before the loop hid the two consecutive zero bids at which the white paper stops the strip, which then resumed further out.
+
 ### 12.4 Volatility swap and convexity
 
 $\sqrt{\cdot}$ is concave, so by Jensen's inequality $\mathbb{E}[\sigma_R] = \mathbb{E}\left[\sqrt{\sigma_R^2}\right] \le \sqrt{\mathbb{E}[\sigma_R^2]} = \sqrt{K_{var}}$. The gap, or **convexity**, depends on the variance of the realised variance: a model is needed.
@@ -929,6 +953,8 @@ $$
 \varphi_T(u) = \mathbb{E}\big[e^{iuX_T}\big] = \exp\big(C(u) + D(u)\, v_0\big)
 $$
 
+**Vanishing vol of vol.** $(a - d)/\sigma^2$ is written $A = -(iu + u^2)/(a + d)$, since $a^2 - d^2 = -\sigma^2(iu + u^2)$, and the logarithm as $\ln(1 + w)$ with $w = g(1 - e^{-dT})/(1 - g) = \sigma^2 W$, divided by $\sigma^2$ through $\ln(1+w)/w$ (series $1 - w/2 + w^2/3$ below $10^{-5}$). The direct quotient cancelled to rounding as $\sigma \to 0$ (an error of 2 on a call at $\sigma = 10^{-8}$); this form tends to Black-Scholes.
+
 ### 14.3 European price: Lewis formula
 
 $$
@@ -938,6 +964,8 @@ $$
 The integral is computed by Gauss-Legendre quadrature (400 nodes) on $[0, U]$, with $U = \sqrt{80 / (v_{min} T)}$ bounded between 100 and 3000. The integrand decays like $e^{-vTu^2/2}$. The characteristic function depends only on $T$: it is evaluated once per expiry for all strikes. Puts follow from put-call parity.
 
 **Checks**: with an almost zero vol of vol and $v_0 = \theta$, the price gives back Black-Scholes to within $10^{-5}$. It also agrees with Heston Monte Carlo simulation.
+
+**Very short expiries.** The integration bound $\sqrt{80/(v_{\min} T)}$ is no longer capped at 3,000 (the cap truncated the integral below $T \approx 10^{-5}$: +58 % on an at-the-money call at $T = 10^{-6}$). Beyond it, the integral is split into panels of 400 nodes: panels growing by a factor 4 from $[0, 2]$ (the peak of $1/(u^2 + 1/4)$), none wider than about fifty periods of $e^{iux}$ for the furthest log-moneyness. Every listed expiry keeps the single panel used for calibration.
 
 ### 14.4 Calibration
 
@@ -966,6 +994,8 @@ $$
 $$
 v_{t+\Delta} = v_t + \kappa(\theta - v_t^+)\Delta + \sigma\sqrt{v_t^+\Delta}\left(\rho Z_1 + \sqrt{1-\rho^2}\, Z_2\right)
 $$
+
+**Simulation grid.** Each interval between two observation dates is cut into $\lceil \Delta t \cdot n_{\text{year}} \rceil$ equal steps (same rule for local volatility, section 15.4). The number of steps, hence of draws, does not move when the dates shrink by a day: the theta keeps common random numbers. The former union with a uniform grid added near-duplicate dates and shifted every later draw (theta unstable from one seed to the next).
 
 ---
 
@@ -1041,6 +1071,8 @@ Each day, the last usable snapshot of the option chains (section 22) is fitted w
 The page shows these series, and the surface in 3D on a past date or its change since that date. The computation runs at each option refresh (table `vol_surface_history`). The history goes back as far as the stored option snapshots, since the refresh keeps one a day beyond a week.
 
 **Check**: on synthetic chains priced with a known smile, the ATM vol and the skew are recovered to within 0.3 point.
+
+A day whose only snapshot has no two-sided quote (pre-market download: last trades only) is not a market observation: it is skipped.
 
 ---
 
@@ -1549,6 +1581,8 @@ We start from the quoted par spreads for $T_1 < \dots < T_n$. $\lambda_j$ is sol
 
 There is no free source of CDS spreads. The platform therefore offers typical curves (A, BBB, BB, B, distressed), free input, and the curve implied by the Merton model (section 20.6).
 
+**Failure diagnosis.** When a spread finds no intensity, the message says why: survival already zero before that tenor, inverted curve (even a zero intensity gives too high a spread), or spread too high for the recovery rate (even an intensity of 20 a year falls short: too few survivors on the segment, or $1 - R$ too small).
+
 ### 20.4 Risks of a position
 
 Value for the protection buyer: $N(\text{Protection} - c \cdot \text{RPV01})$; for the seller, the opposite.
@@ -1560,6 +1594,8 @@ Value for the protection buyer: $N(\text{Protection} - c \cdot \text{RPV01})$; f
 | Recovery +1% | quoted spreads unchanged: a higher recovery implies a higher intensity |
 | Jump-to-default | $\pm N(1 - R) - V$: P&L if the issuer defaults immediately |
 | 1-day carry | $\mp N c / 360$ |
+
+The rec01 switches to a backward difference when $R + 1\,\%$ makes the bootstrap impossible (recovery close to 1 or high spreads). The page's "CS01 ≈ RPV01 × notional × 1 bp" check is made on the par contract: off par, the sensitivity of the fixed coupon adds to it and the gap is not an error.
 
 ### 20.5 Merton model (1974)
 
@@ -1711,6 +1747,8 @@ The caplet table gives, for each one, the contribution, the delta per 1 bp of fo
 **Limits.**
 - Cap vols are not published for free: they are entered by hand.
 - Forwards come from government curves (Treasury, ECB), not from SOFR / €STR swap curves.
+
+**Periods.** Caplets are on periods of $1/f$ counted back from the maturity, $t_i = T - (n - i)/f$; a maturity that is not a multiple of the period leaves a short first period $[0, t_1]$, the one already fixed (2.5 years annual: caplets on 1.5-2.5, not a single 15-month rate). The cap, swaption, CMS and Hull-White pricers accept a rate (float) as well as a curve.
 
 ### 21.2 FX options: Garman-Kohlhagen
 
@@ -1935,6 +1973,8 @@ The scheme is fully implicit: 100 time steps, 1,201 strikes from $F - 12$ to $F 
 
 **Limits.** The expansion is order 0 in $T$. The effective local vol does not exactly reproduce the stochastic dynamics at long expiries. The right tail is cut at the edge of the grid; the mass left at that edge is displayed.
 
+The "positive PDE density" check compares the minimum with $-10^{-9}$ times the density peak: the implicit scheme is arbitrage-free by construction (M-matrix), and a minimum of $-8.5 \cdot 10^{-10}$ against a peak of 141 is only rounding (the former absolute threshold of $-10^{-10}$ showed red at 0.1 year).
+
 ### 21.9 Hull-White model and Bermudan swaptions
 
 *Files: `qplat/models/hull_white.py`, `api/routers/hull_white.py`*
@@ -2010,6 +2050,8 @@ The swap is valued at the node with the closed-form bonds above. The exercise bo
 - Exercise dates are moved to the nearest tree step (at most half a step).
 - Swaption vols are typed assumptions, since they are not published for free.
 
+**Vanishing mean reversion.** $V(t,T) = \sigma^2 g(a\tau)/a^3$ with $g(x) = x - 2(1 - e^{-x}) + (1 - e^{-2x})/2 \sim x^3/3$: the closed form cancels to rounding for small $a\tau$ (at $a = 10^{-7}$ a swaption was worth 12 times its Ho-Lee limit). Below $x = 10^{-2}$, $g$ comes from its series $x^3/3 - x^4/4 + 7x^5/60 - x^6/24$ (relative error < $10^{-9}$); $B$ and the variance of $x$ go through `expm1`. The limit $a \to 0$ is Ho-Lee, $V = \sigma^2\tau^3/3$. **Option to choose the date.** Bermudan minus the dearest European, both on the same tree: the discretisation error cancels (zero premium with a single date). Against the Jamshidian formula, the tree's own bias (−0.4 % at 48 steps a year) came out as a negative premium.
+
 ### 21.10 Overnight rates after LIBOR: €STR, SOFR, OIS, futures and fallbacks
 
 *Files: `qplat/core/indices.py`, `qplat/pricers/rfr.py`, `qplat/data/market.py`, `api/routers/rfr.py`; references: Henrard (2024), chapters 6, 8, 10 and 21; ECB and New York Fed methodologies; Hull and White (1990) and Brigo and Mercurio (2006) for the convexity*
@@ -2067,6 +2109,8 @@ The futures rate is therefore above the forward. The gap grows roughly like $\tf
 - The USGS calendar of SOFR is approximated by the Fed calendar.
 - The two-business-day observation shift of the ISDA definition is not applied to the fallbacks.
 - The Hull-White vol of the futures is typed.
+
+**Edge cases.** The rate of a calendar day is that of the last business day on or before it, known or projected: valued on a Saturday, the weekend runs on Friday's fixing, already published, and a 1M future is worth the same on Friday and on Saturday. The futures' Ho-Lee check is an upper bound ($\leq \tfrac12 \sigma^2 T_s T_e$; mean reversion only lowers the convexity); the order of magnitude from below is checked only while $a T_e \leq 0.5$. An ECB publication that only has the index so far (the averages come later) no longer gives an empty row, and the fixings cache key also counts the published averages: a refresh between the index and the averages no longer freezes the view without them.
 
 ### 21.11 Callable and puttable bonds in Hull-White
 
@@ -2180,6 +2224,8 @@ Sentiment scoring only covers news less than 7 days old, at most 100 per run. An
 
 A backfill run locally over a longer period reaches the site through the versioned file `seed/news_sentiment.json.gz`: `scripts/seed_history.py export` writes it from the local database, and the workflow merges it before each refresh. The merge never replaces an existing row; it only fills gaps.
 
+**Caches.** The FX option cache key contains the spot value (not only its date); the smile key contains the curve version; model fits (market, Heston, surface, exotics, path-dependent) are dropped when a currency's curve changes.
+
 ---
 
 ## 23. AI news sentiment
@@ -2210,7 +2256,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 474 tests*
+*Folder: `tests/` — 513 tests*
 
 | Reference | Check |
 |---|---|
@@ -2255,6 +2301,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 | API | routes tested on a synthetic test database, including an option chain generated by Heston; English responses |
 | Publication | partial option snapshot (one expiry, all two-sided) set aside for the complete one, in the database and in the export; later complete snapshot kept; partial snapshot kept when it is the only one; export alerts (no chain, one-sided snapshot); restored database rejected when empty, an HTML page saved instead, or without price history |
 | English version | no French left in the provenance formulas (rfr, sabr, hull-white), decimal point in English, chart series names and FX tenors translated, arithmetic error = 422 with a translated message |
+| Edge cases (review of 4 December 2026) | credit: bootstrap that says why it fails (inverted curve, recovery, vanished survival), rec01 by backward difference, CS01 checked at par; FX, smile and model caches invalidated by the spot and the curve; autocall with a whole number of periods; rates: FRA trade date on a weekend, single-period stub, 30/360 US at the end of February, period count of a par quote, bond on a flat rate, bond future continuous across a coupon date, TARGET on 31/12/2001, 1M future equal on Friday and Saturday, DV01 and Ho-Lee checks without false alarms, fixings without an empty row and an up-to-date cache; rate vol: Hull-White continuous as a → 0, zero switch premium with one date, cap periods of the requested frequency, pricers on a flat rate, ZABR density without false alarm; vanillas: closed-form theta = derivative with a curve, Monte Carlo and tree at the page's bounds (500 %, 30 years), call delta ≤ 1, no −0, implied vol with `OptionType` and at intrinsic value, importance sampling in the money; volatility: CBOE two-zero-bid rule, Heston at T → 0 and σ → 0, day without quotes left out of the history, Heston theta stable across seeds |
 
 ---
 

@@ -24,6 +24,7 @@ from scipy.interpolate import RegularGridInterpolator
 from scipy.optimize import least_squares
 
 from qplat.curves.rate_curve import RateCurve
+from qplat.pricers.paths import observation_grid
 
 
 @dataclass(frozen=True)
@@ -237,15 +238,14 @@ class LocalVolPathModel:
         times = np.asarray(times, float)
         horizon = times[-1]
         interp = self._interpolator(horizon)
-        n_sub = max(int(math.ceil(horizon * self.steps_per_year)), len(times))
-        grid = np.union1d(np.linspace(0.0, horizon, n_sub + 1), times)
+        grid, obs = observation_grid(times, self.steps_per_year)     # fixed step count: common random numbers
         dfs = curve.discount(grid)
         fwd = spot * np.exp(-dividend_yield * grid) / dfs
         rng = np.random.default_rng(seed)
         half = (n_paths + 1) // 2 if antithetic else n_paths
         log_s = np.full(half * (2 if antithetic else 1), math.log(spot))
         out = np.empty((len(log_s), len(times)))
-        targets = {float(t): j for j, t in enumerate(times)}
+        targets = {i: j for j, i in enumerate(obs)}
         k_max = 1.0
         for i in range(1, len(grid)):
             dt = grid[i] - grid[i - 1]
@@ -257,7 +257,7 @@ class LocalVolPathModel:
                 z = np.concatenate([z, -z])
             drift = math.log(dfs[i - 1] / dfs[i]) - dividend_yield * dt
             log_s += drift - 0.5 * sig * sig * dt + sig * math.sqrt(dt) * z
-            j = targets.get(float(grid[i]))
+            j = targets.get(i)
             if j is not None:
                 out[:, j] = np.exp(log_s)
         return out[:n_paths]

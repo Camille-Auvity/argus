@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import brentq
 
-from qplat.curves.rate_curve import RateCurve
+from qplat.curves.rate_curve import CurveLike, RateCurve, as_curve
 from qplat.instruments.fixed_income import BondFuture, EquityFuture, FixedRateBond
 
 
@@ -24,8 +24,8 @@ class BondAnalytics:
 
 
 class DiscountingBondPricer:
-    def __init__(self, curve: RateCurve):
-        self.curve = curve
+    def __init__(self, curve: CurveLike):
+        self.curve = as_curve(curve)          # a float is a flat continuously compounded rate
 
     def dirty_price(self, bond: FixedRateBond, curve: RateCurve | None = None) -> float:
         times, amounts = bond.cashflows()
@@ -62,8 +62,8 @@ class DiscountingBondPricer:
 class FuturesPricer:
     """Forward-based futures pricing (deterministic rates => futures = forwards)."""
 
-    def __init__(self, curve: RateCurve):
-        self.curve = curve
+    def __init__(self, curve: CurveLike):
+        self.curve = as_curve(curve)          # a float is a flat continuously compounded rate
 
     def price(self, fut: EquityFuture | BondFuture) -> float:
         if isinstance(fut, EquityFuture):
@@ -72,7 +72,7 @@ class FuturesPricer:
             bond, td = fut.bond, fut.delivery
             times, amounts = bond.cashflows()
             dirty_now = float(np.sum(amounts * self.curve.discount(times)))
-            before = times <= td
+            before = times <= td + 1e-12          # same tolerance as accrued_interest: a coupon paid on the delivery day
             pv_coupons = float(np.sum(amounts[before] * self.curve.discount(times[before])))
             fwd_dirty = (dirty_now - pv_coupons) / self.curve.discount(td)
             fwd_clean = fwd_dirty - bond.accrued_interest(td)

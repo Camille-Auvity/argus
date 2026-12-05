@@ -145,10 +145,19 @@ def bootstrap_hazard(tenors, par_spreads, curve: RateCurve, recovery: float = 0.
         def gap(lam, j=j, cds=cds, s=s):
             return cds_legs(cds, curve_h.with_hazard(j, lam), curve).par_spread - s
 
-        try:
-            lam = brentq(gap, 1e-10, 20.0, xtol=1e-14)
-        except ValueError as exc:
-            raise ValueError(f"no hazard rate reprices {1e4 * s:.0f} bp at {T:g}y: spread curve too inverted") from exc
+        if j and curve_h.survival(tenors[j - 1]) < 1e-12:
+            # survival has already vanished: nothing is left to protect at this tenor, whatever the intensity
+            raise ValueError(f"no hazard rate reprices {1e4 * s:.0f} bp at {T:g}y: spread too high for a recovery of "
+                             f"{recovery:.0%} (survival to {tenors[j - 1]:g}y is already zero)")
+        lo, hi = gap(1e-10), gap(20.0)
+        if lo > 0:
+            # even a zero intensity on this segment leaves the spread above the quote: it would need a negative one
+            raise ValueError(f"no hazard rate reprices {1e4 * s:.0f} bp at {T:g}y: spread curve too inverted")
+        if hi < 0:
+            # even an intensity of 20 a year falls short: the survivors to this segment are too few, or 1 - R too small
+            raise ValueError(f"no hazard rate reprices {1e4 * s:.0f} bp at {T:g}y: spread too high for a recovery of "
+                             f"{recovery:.0%}")
+        lam = brentq(gap, 1e-10, 20.0, xtol=1e-14)
         curve_h = curve_h.with_hazard(j, lam)
     return curve_h
 
@@ -163,9 +172,18 @@ class CDSRisk:
     rpv01: float
     cs01: float           # value change for +1 bp on every quoted spread (re-bootstrap)
     ir01: float           # value change for +1 bp on the discount curve (spreads held, re-bootstrap)
-    rec01: float          # value change for +1% recovery (spreads held, re-bootstrap)
+    rec01: float          # value change for +1% recovery (spreads held, re-bootstrap); backward difference when the
+                          # curve cannot be bootstrapped at R + 1% (recovery near the form's maximum)
     jump_to_default: float  # P&L if the name defaults now
     carry_1d: float       # running coupon over one day
+
+
+def _rec01(value, v: float, recovery: float) -> float:
+    """+1% recovery, or the backward difference -1% when the spreads have no hazard curve at R + 1%."""
+    try:
+        return value(rec=recovery + 0.01)[0] - v
+    except ValueError:
+        return v - value(rec=recovery - 0.01)[0]
 
 
 def cds_risk(cds: CDS, tenors, par_spreads, curve: RateCurve, buyer: bool = True) -> tuple[CDSRisk, HazardCurve]:
@@ -186,7 +204,7 @@ def cds_risk(cds: CDS, tenors, par_spreads, curve: RateCurve, buyer: bool = True
         rpv01=legs.rpv01,
         cs01=value(spr=spreads + bp)[0] - v,
         ir01=value(cv=curve.shifted(bp))[0] - v,
-        rec01=value(rec=cds.recovery + 0.01)[0] - v,
+        rec01=_rec01(value, v, cds.recovery),
         jump_to_default=sign * cds.notional * (1 - cds.recovery) - v,
         carry_1d=-sign * cds.notional * cds.coupon / 360.0,
     )

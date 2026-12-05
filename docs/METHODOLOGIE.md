@@ -96,6 +96,8 @@ Les jours fériés sont calculés par règle (algorithme de Pâques, « 3e lundi
 
 **Où c'est utilisé** : FRA, caps et floors du portefeuille (échéancier à rebours, *modified following*), obligations du portefeuille (paiement *following*, coupon plein), heures d'ouverture des marchés. Les pricers par maturité en années, les CDS et le bootstrap gardent un échéancier régulier. Pas de demi-séances ; toutes les bourses européennes suivent le calendrier de Paris.
 
+**Cas limites.** Une jambe d'une seule période garde le côté de stub demandé (« longue à la fin » reste `long_end`, et ACT/ACT ICMA prend la formule du stub de fin). TARGET était fermé le 31 décembre 2001, jour de fermeture exceptionnel de la bascule vers l'euro.
+
 ### 2.5 Conventions de marché complètes
 
 *Fichiers : `qplat/core/conventions.py`, `qplat/core/calendars.py` ; référence : Henrard, *Interest Rate Instruments and Market Conventions Guide*, édition post-Libor, chapitres 4, 5, 20 et 22*
@@ -147,6 +149,8 @@ Pour ACT/ACT ICMA, un coupon régulier vaut $1/\text{Freq}$ quelle que soit sa l
 - Le moteur ne valorise toujours qu'en ACT/365F (section 2.1) ; ces bases servent aux montants de coupons et aux échéanciers.
 - Les écarts de composition d'un spread (*compounding*, *flat compounding*) ne sont pas traités.
 - Deux coquilles du guide ne sont pas reprises : l'exemple ACT/ACT du 30/12/2011 au 02/01/2012 vaut $2/365 + 1/366 \approx 0{,}00821$ (le guide imprime « 0.8211… ») ; l'exemple de fin de mois partant du 29 avril 2011 arrive au 31 mai 2011 (le guide imprime 2012).
+
+**30/360 US et date de négociation d'un FRA.** 30/360 US suit les règles SIA de fin février : avec la règle de fin de mois, $D_1 = 30$ si la date de départ est le dernier jour de février, et $D_2 = 30$ si les deux dates le sont ; puis $D_2 = 31 \to 30$ si $D_1 \geq 30$, et $D_1 = 31 \to 30$. La date de négociation d'un FRA tombée un jour non ouvré est reportée en *following* : un samedi 30 janvier se traite le lundi 1er février, jamais le vendredi précédent, déjà passé (comme `OIS.spot_starting` et l'échéancier).
 
 ---
 
@@ -206,6 +210,8 @@ c \sum_{i=1}^{n} \tau_i\, P(t_i) + P(t_n) = 1
 $$
 
 C'est la condition pour qu'une obligation de coupon $c$ vaille exactement 100 %.
+
+**Nombre de périodes d'une quote de taux pair.** Le nombre de coupons est le plafond de $T \cdot f$ : les périodes sont comptées à rebours depuis la maturité et la première peut être courte. Une maturité qui n'est pas un multiple de la période n'est plus arrondie à un nombre de coupons qui en oublie un.
 
 ### 3.4 Courbe USD (Treasury)
 
@@ -270,6 +276,8 @@ $$
 DV01 = \frac{P_{dirty}(\text{courbe} - 1\,bp) - P_{dirty}(\text{courbe} + 1\,bp)}{2}
 $$
 
+**Taux plat et contrôle du DV01.** Les pricers d'obligation et de future acceptent un taux (float) comme une courbe (`as_curve`). Le DV01 translate les taux zéro continus : au premier ordre il vaut $D_{Mac} \cdot P \cdot 10^{-4}$, la duration de Macaulay, et non la duration modifiée, plus petite d'un facteur $1 + y/m$ (avec $y_c = m \ln(1 + y/m)$, $\partial P/\partial y_c = D_{Mac} P$). Le contrôle de la page compare donc le DV01 à $D_{Mac} P \cdot 10^{-4}$ ; l'ancien contrôle échouait sur une obligation annuelle dès que $y > 5\,\%$.
+
 ### 4.2 Future sur action ou indice
 
 Avec des taux déterministes, le prix d'un future est égal à celui d'un forward. Par portage (*cost of carry*) :
@@ -287,6 +295,8 @@ F_{dirty} = \frac{P_{dirty}(0) - \sum_{t_i \le T_d} CF_i\, P(0,t_i)}{P(0,T_d)}, 
 $$
 
 où $CF$ est le facteur de conversion. Simplifications : un seul titre livrable (pas d'option *cheapest-to-deliver*), pas d'option de calendrier, pas d'ajustement de convexité entre future et forward.
+
+**Coupon le jour de la livraison.** Un coupon payé à la date de livraison (à $10^{-12}$ an près) compte parmi les flux déjà versés : le prix du future est continu de part et d'autre d'une date de coupon.
 
 ### 4.4 FRA
 
@@ -364,6 +374,8 @@ $$
 
 Le theta suppose que le taux zéro reste constant quand le temps passe.
 
+**Theta avec une courbe.** Le taux entre par $P(0,T) = e^{-r(T) T}$, dont la dérivée logarithmique est le forward instantané $f(T) = \partial [r(T)T]/\partial T$ et non le taux zéro $r(T)$ : dans le terme $-\varphi\, r K e^{-rT} N(\varphi d_2)$, $r$ devient $f(T)$, pris juste avant $T$ (le temps avance, l'échéance raccourcit ; c'est la dérivée qui compte à un pilier). Sur une courbe plate, $f = r$. Le prix est borné à 0 : jamais de $-0$ affiché « −0,0000 ».
+
 ### 5.4 Volatilité implicite
 
 *Fichier : `qplat/pricers/black_scholes.py` (`implied_volatility`)*
@@ -373,6 +385,8 @@ On cherche $\sigma_{imp}$ telle que $V_{BS}(\sigma_{imp}) = V_{marché}$, par la
 $$
 \max\!\big(\varphi(S e^{-qT} - K e^{-rT}),\, 0\big) < V < \begin{cases} S e^{-qT} & \text{call} \\ K e^{-rT} & \text{put} \end{cases}
 $$
+
+**Sans valeur temps.** Un prix égal, à l'arrondi près ($10^{-12}$ de la borne haute), au prix à la vol minimale $10^{-4}$ (par exemple un call très dans la monnaie coté à son intrinsèque actualisé) ne détermine pas la vol : les deux solveurs, scalaire et vectorisé, rendent la borne $10^{-4}$ ; un prix nettement en dessous rend NaN. Le solveur vectorisé accepte le type d'option en texte ou en `OptionType`.
 
 
 ### 5.5 La page Cours : le calcul montré pas à pas
@@ -445,6 +459,8 @@ $$
 
 Ce choix de $p_i$ garantit $\mathbb{E}[S_{i+1} \mid S_i] = S_i\, e^{-q\Delta t}/P_i$, c'est-à-dire une croissance au taux forward. Si $p_i \notin\, ]0,1[$, l'arbre est rejeté pour arbitrage.
 
+**Aux bornes.** Les spots des nœuds $S u^{i-2j}$ sont calculés en logarithmes et bornés à $e^{\pm 700}$ : à 500 % de vol sur 30 ans, $u^N$ dépasse la capacité des flottants (prix infini, grecques NaN). Les nœuds bornés sont à plus de 12 écarts-types, même sous la mesure action qui pondère le payoff d'un call : leur valeur n'atteint pas la racine.
+
 ### 6.2 Induction à rebours
 
 À l'échéance, $V_{N,j} = \text{payoff}(S_{N,j})$. Puis pour $i = N-1, \dots, 0$ :
@@ -506,6 +522,8 @@ L'erreur décroît en $1/\sqrt{M}$ : diviser l'erreur par deux coûte quatre foi
 **Nombres aléatoires communs.** Chaque appel utilise la même graine. Les prix « bumpés » qui servent aux grecques partagent donc les mêmes $Z$, et le bruit s'annule dans la différence.
 
 Pour les produits à plusieurs dates (barrières, asiatiques, cliquets, autocalls), les tirages sont faits date par date **en partant de l'échéance**. Le $k$-ième $Z$ avant l'échéance ne dépend donc pas du nombre de dates. Le décalage d'un jour du theta peut faire passer un fixing ou retirer un pas de la grille quotidienne : seule la colonne de cette date disparaît, toutes les autres gardent leurs tirages. Pour une barrière en observation continue, le theta garde en plus le nombre de pas du jour : les deux prix ne diffèrent que par la longueur des pas.
+
+**Call par la parité.** Un call européen est évalué comme le put de même strike plus le forward, $C = P + S e^{-qT} - K P(0,T)$ (parité exacte : une variable de contrôle sur $S_T$ de coefficient 1 et de moyenne connue), dans deux cas. Si $\sigma\sqrt T > 1$, $\mathrm{Var}(S_T) = F^2(e^{\sigma^2 T} - 1)$ explose et la moyenne empirique de $S_T$ reste loin de $F$ : à 500 % de vol sur 30 ans, toutes les trajectoires finissent près de 0 et le call, qui vaut le spot, sortait à 0 ± 0, avec un delta supérieur à 1 ; le payoff du put est borné par $K$. Et en échantillonnage préférentiel d'un call dans la monnaie ($K < F$), où le décalage automatique viserait un strike qui n'a rien de rare (section 7.3). La règle ne dépend pas du spot en Monte Carlo simple : les chocs de spot des grecques ne changent jamais d'estimateur.
 
 ### 7.3 Échantillonnage préférentiel (Girsanov)
 
@@ -605,6 +623,8 @@ Si la barrière est déjà franchie, une *in* vaut la vanille de Black-Scholes e
 
 **Calcul aux bornes.** Les termes réfléchis $(H/S)^{p}\,N(x)$ sont calculés en logarithmes, $\exp\big(p\ln(H/S) + \ln N(x)\big)$ : à vol très faible, $p \sim 1/\sigma^2$ déborde alors que $N(x)$ s'annule, et le produit reste fini. $\lambda = \sqrt{\mu^2 + 2r/\sigma^2}$ ne sert qu'au rebate d'une *out*. Il n'est calculé que s'il y a un rebate, et la formule refuse ce seul cas quand $\mu^2 + 2r/\sigma^2 < 0$ (taux et portage négatifs). Plus largement, une erreur arithmétique aux bornes d'un formulaire répond 422 avec un message, jamais 500.
 
+**Limite avec une courbe pentue.** Il n'existe pas de formule fermée pour une barrière sous des taux dépendant du temps : $r = z(T)$ en est une approximation. Sur une courbe très pentue (0 % à 3 mois, 5 % à 3 ans) elle s'écarte d'environ un point du Monte Carlo, qui suit les forwards, et le contrôle « Monte Carlo contre formule » de la page le signale au lieu de le masquer.
+
 ### 8.3 Observation discrète : correction de Broadie-Glasserman-Kou
 
 Une barrière observée $m$ fois par an est approchée par une barrière continue décalée en s'éloignant du spot :
@@ -660,6 +680,8 @@ Pour un autocall, le niveau initial (strike de référence) reste figé pendant 
 ### 10.1 Paramètres
 
 Nominal $N$, dates d'observation $t_1 < \dots < t_n$, niveau initial $S_{init}$, coupon $c$ par période, barrières (en % de $S_{init}$) : autocall $B_{ac}$, coupon $B_c$, protection $B_p$, effet mémoire.
+
+La maturité doit compter un nombre entier de périodes d'observation : une maturité de 2,5 ans en observations annuelles est refusée (moteur, schéma de l'API et modèles) au lieu d'être arrondie en silence.
 
 ### 10.2 Payoff sur une trajectoire
 
@@ -846,6 +868,8 @@ Le VIX interpole ensuite linéairement en temps les variances totales des deux �
 
 La bande cotée s'arrête où les cotations disparaissent. Elle sous-estime donc un peu la variance par rapport à la surface SVI, qui extrapole les ailes.
 
+La bande de strikes parcourt tous les strikes cotés, bids nuls compris : filtrer les bids nuls avant la boucle cachait les deux bids nuls consécutifs auxquels le livre blanc arrête la bande, qui reprenait plus loin.
+
 ### 12.4 Swap de volatilité et convexité
 
 $\sqrt{\cdot}$ est concave, donc par l'inégalité de Jensen $\mathbb{E}[\sigma_R] = \mathbb{E}\left[\sqrt{\sigma_R^2}\right] \le \sqrt{\mathbb{E}[\sigma_R^2]} = \sqrt{K_{var}}$. L'écart, ou **convexité**, dépend de la variance de la variance réalisée : il faut donc un modèle.
@@ -929,6 +953,8 @@ $$
 \varphi_T(u) = \mathbb{E}\big[e^{iuX_T}\big] = \exp\big(C(u) + D(u)\, v_0\big)
 $$
 
+**Vol de vol qui s'annule.** $(a - d)/\sigma^2$ est écrit $A = -(iu + u^2)/(a + d)$, puisque $a^2 - d^2 = -\sigma^2(iu + u^2)$, et le logarithme comme $\ln(1 + w)$ avec $w = g(1 - e^{-dT})/(1 - g) = \sigma^2 W$, divisé par $\sigma^2$ au moyen de $\ln(1+w)/w$ (série $1 - w/2 + w^2/3$ sous $10^{-5}$). Le quotient direct s'annulait à l'arrondi quand $\sigma \to 0$ (une erreur de 2 sur un call à $\sigma = 10^{-8}$) ; cette forme tend vers Black-Scholes.
+
 ### 14.3 Prix européen : formule de Lewis
 
 $$
@@ -938,6 +964,8 @@ $$
 L'intégrale est calculée par quadrature de Gauss-Legendre (400 nœuds) sur $[0, U]$, avec $U = \sqrt{80 / (v_{min} T)}$ borné entre 100 et 3000. L'intégrande décroît comme $e^{-vTu^2/2}$. La fonction caractéristique ne dépend que de $T$ : elle est évaluée une seule fois par échéance pour tous les strikes. Les puts s'obtiennent par parité call-put.
 
 **Vérifications** : avec une vol de vol quasi nulle et $v_0 = \theta$, le prix redonne Black-Scholes à $10^{-5}$ près. Il concorde aussi avec la simulation Monte Carlo de Heston.
+
+**Échéances très courtes.** La borne d'intégration $\sqrt{80/(v_{\min} T)}$ n'est plus plafonnée à 3 000 (le plafond tronquait l'intégrale sous $T \approx 10^{-5}$ : +58 % sur un call à la monnaie à $T = 10^{-6}$). Au-delà, l'intégrale est découpée en panneaux de 400 nœuds : des panneaux croissant d'un facteur 4 depuis $[0, 2]$ (le pic de $1/(u^2 + 1/4)$), aucun plus large qu'une cinquantaine de périodes de $e^{iux}$ pour le log-moneyness le plus éloigné. Toutes les échéances cotées gardent le panneau unique utilisé pour la calibration.
 
 ### 14.4 Calibration
 
@@ -966,6 +994,8 @@ $$
 $$
 v_{t+\Delta} = v_t + \kappa(\theta - v_t^+)\Delta + \sigma\sqrt{v_t^+\Delta}\left(\rho Z_1 + \sqrt{1-\rho^2}\, Z_2\right)
 $$
+
+**Grille de simulation.** Chaque intervalle entre deux dates d'observation est découpé en $\lceil \Delta t \cdot n_{\text{an}} \rceil$ pas égaux (même règle pour la volatilité locale, section 15.4). Le nombre de pas, donc de tirages, ne bouge pas quand les dates raccourcissent d'un jour : le theta garde des nombres aléatoires communs. L'ancienne union avec une grille uniforme ajoutait des dates quasi dupliquées et décalait tous les tirages suivants (theta instable d'une graine à l'autre).
 
 ---
 
@@ -1041,6 +1071,8 @@ Chaque jour, la dernière photo utilisable des chaînes d'options (section 22) e
 La page affiche ces séries, et la surface en 3D à une date passée ou sa variation depuis cette date. Le calcul tourne à chaque rafraîchissement des options (table `vol_surface_history`). L'historique remonte aussi loin que les photos d'options stockées, car le rafraîchissement en garde une par jour au-delà d'une semaine.
 
 **Vérification** : sur des chaînes synthétiques pricées avec un smile connu, la vol ATM et le skew sont retrouvés à 0,3 point près.
+
+Un jour dont le seul relevé n'a aucune cotation à deux côtés (téléchargement avant l'ouverture : derniers prix seulement) n'est pas une observation de marché : il est sauté.
 
 ---
 
@@ -1549,6 +1581,8 @@ On part des spreads au pair cotés pour $T_1 < \dots < T_n$. On résout séquent
 
 Il n'existe pas de source gratuite de spreads CDS. La plateforme propose donc des courbes types (A, BBB, BB, B, stressée), une saisie libre, et la courbe implicite du modèle de Merton (section 20.6).
 
+**Diagnostic d'échec.** Quand un spread ne trouve pas d'intensité, le message dit pourquoi : survie déjà nulle avant cette échéance, courbe inversée (même une intensité nulle donne un spread trop haut), ou spread trop élevé pour le taux de recouvrement (même une intensité de 20 par an ne l'atteint pas : trop peu de survivants sur le segment, ou $1 - R$ trop petit).
+
 ### 20.4 Risques d'une position
 
 Valeur pour l'acheteur de protection : $N(\text{Protection} - c \cdot \text{RPV01})$ ; pour le vendeur, l'opposé.
@@ -1560,6 +1594,8 @@ Valeur pour l'acheteur de protection : $N(\text{Protection} - c \cdot \text{RPV0
 | Recouvrement +1 % | spreads cotés inchangés : un recouvrement plus haut implique une intensité plus forte |
 | Jump-to-default | $\pm N(1 - R) - V$ : P&L si l'émetteur fait défaut immédiatement |
 | Portage 1 jour | $\mp N c / 360$ |
+
+Le rec01 passe à une différence arrière quand $R + 1\,\%$ rend le bootstrap impossible (recouvrement proche de 1 ou spreads élevés). Le contrôle « CS01 ≈ RPV01 × nominal × 1 bp » de la page est fait sur le contrat au pair : hors du pair, la sensibilité du coupon fixe s'ajoute et l'écart n'est pas une erreur.
 
 ### 20.5 Modèle de Merton (1974)
 
@@ -1711,6 +1747,8 @@ Le tableau des caplets donne pour chacun la contribution, le delta pour 1 bp de 
 **Limites.**
 - Les vols de caps ne sont pas diffusées gratuitement : elles sont saisies.
 - Les forwards sont tirés des courbes d'État (Treasury, BCE), pas des courbes swap SOFR / €STR.
+
+**Périodes.** Les caplets sont sur des périodes de $1/f$ comptées à rebours depuis la maturité, $t_i = T - (n - i)/f$ ; une maturité qui n'est pas un multiple de la période laisse une première période courte $[0, t_1]$, celle déjà fixée (2,5 ans annuel : caplets sur 1,5-2,5, et non un seul taux à 15 mois). Les pricers de caps, swaptions, CMS et Hull-White acceptent un taux (float) comme une courbe.
 
 ### 21.2 Options de change : Garman-Kohlhagen
 
@@ -1935,6 +1973,8 @@ Le schéma est entièrement implicite : 100 pas de temps, 1 201 strikes de $F - 
 
 **Limites.** Le développement est d'ordre 0 en $T$. La vol locale effective ne reproduit pas exactement la dynamique stochastique aux longues échéances. La queue droite est coupée au bord de la grille ; la masse qui reste au bord est affichée.
 
+Le contrôle « densité EDP positive » compare le minimum à $-10^{-9}$ fois le pic de la densité : le schéma implicite est sans arbitrage par construction (M-matrice), et un minimum de $-8{,}5 \cdot 10^{-10}$ contre un pic de 141 n'est que de l'arrondi (l'ancien seuil absolu de $-10^{-10}$ s'affichait en rouge à 0,1 an).
+
 ### 21.9 Modèle de Hull-White et swaptions bermudéennes
 
 *Fichiers : `qplat/models/hull_white.py`, `api/routers/hull_white.py`*
@@ -2010,6 +2050,8 @@ Le swap est valorisé au nœud par les zéro-coupons fermés ci-dessus. La front
 - Les dates d'exercice sont ramenées au pas de l'arbre le plus proche (un demi-pas au plus).
 - Les vols de swaptions sont des hypothèses saisies, car elles ne sont pas diffusées gratuitement.
 
+**Retour à la moyenne qui s'annule.** $V(t,T) = \sigma^2 g(a\tau)/a^3$ avec $g(x) = x - 2(1 - e^{-x}) + (1 - e^{-2x})/2 \sim x^3/3$ : la forme fermée s'annule à l'arrondi pour $a\tau$ petit (à $a = 10^{-7}$, une swaption valait 12 fois sa limite de Ho-Lee). Sous $x = 10^{-2}$, $g$ vient de sa série $x^3/3 - x^4/4 + 7x^5/60 - x^6/24$ (erreur relative < $10^{-9}$) ; $B$ et la variance de $x$ passent par `expm1`. La limite $a \to 0$ est Ho-Lee, $V = \sigma^2\tau^3/3$. **Prime de choix de la date.** Bermudéenne moins la plus chère des européennes, toutes deux sur le même arbre : l'erreur de discrétisation s'annule (prime nulle avec une seule date). Contre la formule de Jamshidian, le biais propre de l'arbre (−0,4 % à 48 pas par an) sortait en prime négative.
+
 ### 21.10 Taux au jour le jour après le LIBOR : €STR, SOFR, OIS, futures et fallbacks
 
 *Fichiers : `qplat/core/indices.py`, `qplat/pricers/rfr.py`, `qplat/data/market.py`, `api/routers/rfr.py` ; références : Henrard (2024), chapitres 6, 8, 10 et 21 ; méthodologies de la BCE et de la Fed de New York ; Hull et White (1990) et Brigo et Mercurio (2006) pour la convexité*
@@ -2067,6 +2109,8 @@ Le taux du future dépasse donc le forward. L'écart croît à peu près comme $
 - Le calendrier USGS du SOFR est approché par celui de la Fed.
 - Le décalage d'observation de deux jours ouvrés de la définition ISDA n'est pas appliqué aux fallbacks.
 - La vol de Hull-White des futures est saisie.
+
+**Cas limites.** Le taux d'un jour calendaire est celui du dernier jour ouvré qui le précède, connu ou projeté : valorisé un samedi, le week-end court sur le fixing du vendredi, déjà publié, et un future 1M vaut la même chose le vendredi et le samedi. Le contrôle Ho-Lee des futures est une borne haute ($\leq \tfrac12 \sigma^2 T_s T_e$, le retour à la moyenne ne fait que réduire la convexité) ; l'ordre de grandeur par en dessous n'est vérifié que tant que $a T_e \leq 0{,}5$. Une publication BCE qui n'a encore que l'index (les moyennes arrivent plus tard) ne donne plus de ligne vide, et la clé du cache des fixings compte aussi les moyennes publiées : un rafraîchissement entre l'index et les moyennes ne fige plus la vue sans elles.
 
 ### 21.11 Obligations callables et puttables dans Hull-White
 
@@ -2180,6 +2224,8 @@ Le scoring du sentiment ne porte que sur les news de moins de 7 jours, au plus 1
 
 Un rattrapage fait en local, sur une période plus longue, rejoint le site par le fichier versionné `seed/news_sentiment.json.gz` : `scripts/seed_history.py export` l'écrit depuis la base locale, et le workflow le fusionne avant chaque rafraîchissement. La fusion ne remplace jamais une ligne existante, elle comble seulement les trous.
 
+**Caches.** La clé du cache des options de change contient la valeur du spot (et pas seulement sa date) ; celle du smile contient la version de la courbe ; les ajustements de modèles (marché, Heston, surface, exotiques, dépendants du chemin) sont vidés quand la courbe d'une devise change.
+
 ---
 
 ## 23. Sentiment des news par IA
@@ -2210,7 +2256,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 474 tests*
+*Dossier : `tests/` — 513 tests*
 
 | Référence | Vérification |
 |---|---|
@@ -2255,6 +2301,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 | API | routes testées sur une base de test synthétique, dont une chaîne d'options générée par Heston ; réponses en anglais |
 | Publication | relevé d'options partiel (une échéance, tout coté des deux côtés) écarté au profit du relevé complet, en base comme à l'export ; relevé complet plus récent retenu ; relevé partiel gardé s'il est le seul ; alertes d'export (aucune chaîne, relevé coté d'un seul côté) ; base restaurée refusée si vide, page HTML à la place de la base ou sans historique de prix |
 | Version anglaise | plus de français dans les formules de provenance (rfr, sabr, hull-white), point décimal en anglais, noms de séries et échéances de change traduits, erreur arithmétique = 422 avec un message traduit |
+| Cas limites (revue du 4 décembre 2026) | crédit : bootstrap qui dit pourquoi il échoue (courbe inversée, recouvrement, survie nulle), rec01 en différence arrière, CS01 contrôlé au pair ; caches du change, du smile et des modèles invalidés par le spot et la courbe ; autocall à nombre entier de périodes ; taux : date de négociation d'un FRA un week-end, stub d'une seule période, 30/360 US en fin février, nombre de périodes d'une quote pair, obligation sur un taux plat, future obligataire continu à une date de coupon, TARGET le 31/12/2001, future 1M identique vendredi et samedi, contrôles DV01 et Ho-Lee sans fausse alerte, fixings sans ligne vide et cache à jour ; taux-vol : Hull-White continu quand a → 0, prime de choix nulle avec une date, périodes de cap de la fréquence demandée, pricers sur taux plat, densité ZABR sans fausse alerte ; vanilles : theta fermé = dérivée avec une courbe, Monte Carlo et arbre aux bornes de la page (500 %, 30 ans), delta de call ≤ 1, pas de −0, vol implicite avec `OptionType` et à l'intrinsèque, échantillonnage préférentiel dans la monnaie ; volatilité : règle CBOE des deux bids nuls, Heston à T → 0 et σ → 0, jour sans cotation hors de l'historique, theta Heston stable d'une graine à l'autre |
 
 ---
 

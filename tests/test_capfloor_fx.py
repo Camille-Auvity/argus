@@ -123,3 +123,26 @@ def test_smile_reprices_market_strangle_and_risk_reversal():
     assert sm.bf25_smile != pytest.approx(0.003, abs=1e-6)                  # smile fly differs from the broker fly
     q = risk_neutral_density(sm, np.linspace(0.95, 1.3, 15))
     assert np.all(q > 0)
+
+
+def test_fx_price_follows_an_intraday_spot_update(monkeypatch):
+    """Revue 2026-12-04: the price cache was keyed on the date of the last spot; the hourly refresh rewrites today's
+    close, so the spot value is now part of the key."""
+    from api.routers import caps_fx
+
+    spot = {"value": 1.0800}
+    closes = np.full(300, 1.08)
+    monkeypatch.setattr(caps_fx, "_fx_spot", lambda: (spot["value"], "2026-12-04", closes))
+    monkeypatch.setattr(caps_fx, "_curve", lambda currency: FlatCurve(0.045 if currency == "USD" else 0.028))
+    monkeypatch.setattr(caps_fx, "_curves_version", lambda: "test")
+    monkeypatch.setattr(caps_fx.prov, "fx", lambda *a, **k: {})
+    caps_fx._fx_cached.cache_clear()
+    try:
+        req = caps_fx.FXRequest(expiry=0.5, atm=0.056, strike_mode="strike", strike=1.10)
+        before = caps_fx.price_fx(req)["market"]["spot"]
+        spot["value"] = 1.0908                      # le cron horaire réécrit le cours du jour (même date)
+        after = caps_fx.price_fx(req)["market"]["spot"]
+    finally:
+        caps_fx._fx_cached.cache_clear()
+    assert before == pytest.approx(1.0800)
+    assert after == pytest.approx(1.0908), f"spot utilisé après la mise à jour : {after}"

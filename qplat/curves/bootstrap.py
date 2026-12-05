@@ -42,7 +42,8 @@ class ParRateQuote:
 
     def payment_times(self) -> np.ndarray:
         step = 1.0 / self.frequency
-        n = max(int(round(self.maturity * self.frequency)), 1)
+        # counted back from T every 1/m: a maturity between two periods keeps its short first period (2.5y annual: 0.5, 1.5, 2.5)
+        n = max(int(np.ceil(self.maturity * self.frequency - 1e-9)), 1)
         times = self.maturity - step * np.arange(n)[::-1]
         return times[times > 1e-10]
 

@@ -91,7 +91,9 @@ def refresh_ticker(ticker: str):
 # ----------------------------------------------------------------------------- volatility
 
 @lru_cache(maxsize=64)
-def _smile_cached(ticker: str, asof: str, rate_json: str):
+def _smile_cached(ticker: str, asof: str, rate_json: str, _curve: str = ""):
+    # _curve (source and date of the stored curve) is part of the key: a new rate curve changes the implied vols even
+    # when the option snapshot is the same
     db = services.get_db()
     chain = db.latest_option_chain(ticker)
     spec = RateSpec.model_validate_json(rate_json)
@@ -111,7 +113,9 @@ def vol_smile(ticker: str, rate_mode: str = "curve", flat_rate: float = 0.03):
                   if config.market_of(ticker).name == "EU" else "aucune chaîne d'options en base")
         raise HTTPException(404, reason)
     spec = RateSpec(mode=rate_mode, currency=services.ticker_currency(ticker), flat_rate=flat_rate)
-    smile, atm, q, spot = _smile_cached(ticker, asof, spec.model_dump_json())
+    from api.routers.pricing import _curve_version
+
+    smile, atm, q, spot = _smile_cached(ticker, asof, spec.model_dump_json(), _curve_version(spec))
     expiries = []
     for exp, g in smile.groupby("expiry"):
         expiries.append({

@@ -196,6 +196,8 @@ TEMPLATES: list[tuple[re.Pattern, callable]] = [
     (re.compile(r"paramètre manquant : (.+)"), lambda m: f"missing parameter: {m[1]}"),
     (re.compile(r"donnée de marché absente : (.+)"), lambda m: f"missing market data: {m[1]}"),
     (re.compile(r"Value error, quantité non nulle requise"), lambda m: "Value error, non-zero quantity required"),
+    (re.compile(r"Value error, la maturité doit compter un nombre entier de périodes d'observation"),
+     lambda m: "Value error, the maturity must be a whole number of observation periods"),
     (re.compile(r"Taux (\S+)"), lambda m: f"Rates {m[1]}"),
     # allocation strategies
     (re.compile(r"covariance Ledoit-Wolf, poids ≤ (.+)"), lambda m: f"Ledoit-Wolf covariance, weights ≤ {m[1]}"),

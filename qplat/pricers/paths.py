@@ -72,3 +72,19 @@ def auto_theta(spot: float, target: float, vol: float, dividend_yield: float, cu
     """Drift shift that moves the median of S_T to `target` (strike or barrier): rare payoffs become typical."""
     fwd = spot * np.exp(-dividend_yield * T) / float(curve.discount(T))
     return float((np.log(target / fwd) + 0.5 * vol * vol * T) / (vol * T))
+
+
+def observation_grid(times, steps_per_year: int) -> tuple[np.ndarray, list[int]]:
+    """Simulation grid through the observation dates, and the grid index of each date.
+
+    Each interval between two dates is cut into ceil(length x steps_per_year) equal steps: the number of steps
+    (hence the random numbers drawn) does not move when the dates shrink by a day, so a theta keeps common random
+    numbers. A union with a uniform grid added near-duplicate dates and shifted every later draw."""
+    edges = np.concatenate([[0.0], np.asarray(times, float)])
+    grid, obs = [0.0], []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        m = max(int(np.ceil((hi - lo) * steps_per_year - 1e-9)), 1)
+        grid.extend(lo + (hi - lo) * np.arange(1, m + 1) / m)
+        grid[-1] = hi
+        obs.append(len(grid) - 1)
+    return np.asarray(grid), obs

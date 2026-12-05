@@ -15,6 +15,8 @@ from qplat.pricers import BlackScholesPricer
 CURVE = FlatCurve(0.03)
 TENORS = [1, 2, 3, 5, 7, 10]
 SPREADS = np.array([40, 55, 70, 95, 110, 120]) * 1e-4
+BBB = SPREADS                                   # default profile of the CDS page (web/src/lib/credit.ts)
+BB = [120, 160, 200, 260, 290, 310]
 
 
 # ----------------------------------------------------------------------------- hazard curve and legs
@@ -197,3 +199,31 @@ def test_implied_equity_vol_round_trip():
     fit = calibrate_merton(100, 0.55, 120, T=1.0, r=0.03)
     target = merton_cds_spreads(fit, CURVE, [5.0])[0]
     assert implied_equity_vol(100, 120, CURVE, target, 5.0) == pytest.approx(0.55, abs=1e-4)
+
+
+def test_cds_risk_prices_default_profile_at_the_maximum_recovery_of_the_form():
+    """Page CDS, profil BBB par défaut, recouvrement 95 % (maximum du champ). Le bootstrap réussit à R = 95 % :
+    la valeur, le spread au pair et le CS01 existent. Seul rec01 (R + 1 %) n'a pas de solution."""
+    assert all(x > 0 for x in bootstrap_hazard(TENORS, BBB, CURVE, 0.95).hazards)      # la courbe existe
+    risk, _ = cds_risk(CDS(maturity=5.0, coupon=0.01, recovery=0.95, notional=1e7), TENORS, BBB, CURVE)
+    assert risk.par_spread == pytest.approx(0.0095, abs=1e-10)
+
+
+def test_bootstrap_does_not_blame_inversion_for_an_upward_or_flat_curve():
+    messages = []
+    for spreads, recovery in ((BBB, 0.97), ([0.5] * 6, 0.95)):
+        try:
+            bootstrap_hazard(TENORS, spreads, CURVE, recovery)
+        except ValueError as exc:
+            messages.append(str(exc))
+    assert not any("inverted" in m for m in messages), messages
+
+
+def test_cds_provenance_checks_pass_on_the_page_presets():
+    """Profil « Crossover (BB) » du menu, coupon 100 bp par défaut, courbe de taux plate pour ne pas lire la base."""
+    from api.routers import credit
+    from api.schemas import RateSpec
+
+    out = credit._cds(credit.CDSRequest(spreads_bp=BB, recovery=0.4, rate=RateSpec(mode="flat", flat_rate=0.03)))
+    failed = [(c["label"], c["values"]) for c in out["provenance"]["checks"] if not c["ok"]]
+    assert not failed, failed

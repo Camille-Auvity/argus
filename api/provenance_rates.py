@@ -35,7 +35,9 @@ def bond(req, a, times, amounts, dfs) -> dict:
              step(txt("Rendement actuariel", "Yield to maturity"), "Σ CF_i (1 + y/m)^{−m·t_i} = P_{dirty}", pct(y, 3)),
              step(txt("Duration modifiée", "Modified duration"), "D_{Mac} / (1 + y/m)", num(a.modified_duration, 3)),
              step(raw("DV01"), "[P(r − 1 bp) − P(r + 1 bp)] / 2", num(a.dv01, 4))]
-    approx = a.modified_duration * a.dirty_price * 1e-4
+    # the DV01 shifts the continuously compounded zero rates: its first-order match is the Macaulay duration
+    # (dP/dy_c = D_Mac·P with y_c = m ln(1 + y/m)), not the modified one, which is (1 + y/m) smaller
+    approx = a.macaulay_duration * a.dirty_price * 1e-4
     return panel(
         inputs=[curve_input(ccy, float(times[-1])), inp(raw("Coupon"), pct(req.coupon_rate, 3), "contract", txt("Payé {0} fois par an.", "Paid {0} times a year.", num(f, 0))),
                 inp(txt("Maturité", "Maturity"), num(req.maturity, 3), "contract", txt("Échéancier régulier calculé à rebours depuis la maturité.", "Regular schedule computed backwards from maturity.")),
@@ -49,8 +51,8 @@ def bond(req, a, times, amounts, dfs) -> dict:
                         value=num(a.dirty_price, 4), greeks=BUMP_CURVE, doc="4.1")],
         checks=[check(txt("Le rendement redonne le prix", "The yield gives back the price"), "Σ CF_i (1 + y/m)^{−m·t_i}", txt("{0} = {1}", "{0} = {1}", num(at_ytm, 6), num(a.dirty_price, 6)),
                       abs(at_ytm - a.dirty_price) < 1e-6, txt("Le rendement est le taux unique qui reproduit le prix de la courbe.", "The yield is the single rate that reproduces the curve price.")),
-                check(txt("DV01 ≈ duration × prix × 1 bp", "DV01 ≈ duration × price × 1 bp"), "D_{mod}·P·10^{−4}", txt("{0} contre {1}", "{0} against {1}", num(a.dv01, 4), num(approx, 4)),
-                      abs(a.dv01 - approx) < 0.05 * abs(approx) + 1e-6, txt("Égaux au premier ordre ; l'écart vient de la forme de la courbe et de la composition.", "Equal to first order; the gap comes from the curve shape and compounding."))],
+                check(txt("DV01 ≈ duration × prix × 1 bp", "DV01 ≈ duration × price × 1 bp"), "D_{Mac}·P·10^{−4}", txt("{0} contre {1}", "{0} against {1}", num(a.dv01, 4), num(approx, 4)),
+                      abs(a.dv01 - approx) < 0.05 * abs(approx) + 1e-6, txt("Le DV01 déplace les taux zéro continus : au premier ordre il vaut la duration de Macaulay (et non la modifiée, plus petite d'un facteur 1 + y/m) × prix × 1 bp ; l'écart restant vient de la forme de la courbe.", "The DV01 shifts the continuous zero rates: to first order it equals the Macaulay duration (not the modified one, smaller by a factor 1 + y/m) × price × 1 bp; the remaining gap comes from the curve shape."))],
         doc="4.1")
 
 

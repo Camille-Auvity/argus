@@ -282,6 +282,9 @@ def _zabr(req: ZabrRequest) -> dict:
     mean = lower * q.strikes[0] + float(np.sum(q.density[1:-1] * q.strikes[1:-1]) * h) + upper * q.strikes[-1]
     step_d = max(1, len(kd) // 200)
     pd_min = float(q.density[1:-1].min())
+    # the implicit scheme is arbitrage-free by construction (M-matrix): a negative minimum below 1e-9 of the peak is
+    # rounding, not arbitrage (-8.5e-10 against a peak of 141 at 0.1 year)
+    pd_floor = -1e-9 * float(q.density.max())
     g1 = zabr.ZabrParams(a_exp, req.beta, req.rho, req.nu, 1.0, s)
     closed_gap = float(np.max(np.abs(zabr.expansion(F, k, g1)[0] - zabr.sabr_order0(F, k, g1))))
     prov = panel(
@@ -308,7 +311,7 @@ def _zabr(req: ZabrRequest) -> dict:
                         txt("Chaque pas est une M-matrice : prix convexes, masse et moyenne conservées.", "Each step is an M-matrix: convex prices, mass and mean conserved."), doc="21.8")],
         checks=[check(txt("γ = 1 : formule fermée SABR retrouvée", "γ = 1: SABR closed form recovered"), "max |σ_N^{rayons} − σ_N^{fermée}|",
                       txt("{0} bp", "{0} bp", num(closed_gap * 1e4, 3)), closed_gap < 5e-6),
-                check(txt("Densité EDP positive", "Positive PDE density"), "∂²C/∂K² ≥ 0", txt("minimum {0}", "minimum {0}", num(pd_min, 4)), pd_min >= -1e-10),
+                check(txt("Densité EDP positive", "Positive PDE density"), "∂²C/∂K² ≥ 0", txt("minimum {0}", "minimum {0}", num(pd_min, 4)), pd_min >= pd_floor),
                 check(txt("Masse totale et martingale", "Total mass and martingale"), "∫p = 1,  ∫K p = F",
                       txt("{0} et {1}", "{0} and {1}", num(mass, 8), pct(mean, 4)), abs(mass - 1) < 1e-8 and abs(mean - F) < 1e-9),
                 *([check(txt("Densité de Hagan positive", "Positive Hagan density"), "∂²C^{Hagan}/∂K² ≥ 0", txt("minimum {0}", "minimum {0}", num(h_min, 2)), h_min > -1e-6,

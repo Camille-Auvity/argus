@@ -117,7 +117,7 @@ def _price(req: HWRequest) -> dict:
                 b2 = bermudan(h2, und, 12)
                 by_a["a"].append(aa)
                 by_a["bermudan"].append(b2.price)
-                by_a["max_european"].append(float(max(c2.model_prices)))
+                by_a["max_european"].append(float(max(b2.europeans_tree)))   # same tree as the Bermudan
             except ValueError:
                 continue
 
@@ -125,7 +125,7 @@ def _price(req: HWRequest) -> dict:
     ccy = req.currency
     out = {
         "a": a, "sigma": sigma, "rmse_bp": rmse, "strike": K, "strip": strip, "bermudan": berm.price,
-        "max_european": float(jam[best]), "best_expiry": ks[best], "switch_premium": berm.price - float(jam[best]),
+        "max_european": float(jam[best]), "best_expiry": ks[best], "switch_premium": berm.switch_premium,
         "boundary": {"expiry": [float(sw.expiry) for sw in und], "rate": boundary}, "caps": caps, "by_a": by_a,
         "tree": {"steps": len(grid.times) - 1, "dt": grid.dt, "jmax": grid.jmax, "dx": grid.dx, "curve_error": max(Q_check)},
     }

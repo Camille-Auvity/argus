@@ -180,3 +180,43 @@ def test_barrier_closed_form_with_negative_rate_and_dividend_keeps_in_out_parity
     knock_in = ANALYTIC.price(BarrierOption(barrier=90, barrier_type="down-and-in", **market))
     assert knock_in + knock_out == pytest.approx(vanilla, abs=1e-8)
     assert knock_out == pytest.approx(4.2196, abs=0.06)
+
+
+def test_autocall_regular_honours_or_rejects_the_requested_maturity():
+    def maturity(years):
+        try:
+            return Autocallable.regular(years, 1, spot=100, vol=0.2).maturity
+        except ValueError:
+            return "rejected"
+
+    for years in (1.5, 2.5, 3.5):
+        assert maturity(years) in (years, "rejected")
+
+
+def test_mc_check_does_not_fail_when_monte_carlo_equals_the_formula():
+    from api.provenance import mc_check, txt
+
+    # digitale très dans la monnaie : toutes les trajectoires paient, SE = 0, prix MC = formule à 1e-9 près
+    check = mc_check(97.789947, 0.0, 97.789947 - 1e-9, txt("Monte Carlo contre formule", "Monte Carlo against formula"))
+    assert check["ok"] is True
+
+
+def test_barrier_closed_form_under_a_steep_curve_is_a_flagged_limit():
+    """Known limit (methodology 8.2): with a rate curve, Reiner-Rubinstein uses r = z(T); no closed form exists for a
+    barrier under time-dependent rates. On a steep curve (0 % at 3 months, 5 % at 3 years) it leaves the Monte Carlo,
+    which follows the forward rates, by about a point, and the page's "Monte Carlo against formula" check shows it."""
+    from qplat.curves import FlatCurve
+    from qplat.curves.rate_curve import InterpolatedCurve
+
+    from api.provenance import mc_check, txt
+
+    t = np.array([0.25, 0.5, 1.0, 2.0, 3.0, 5.0])
+    z = np.array([0.0, 0.005, 0.015, 0.035, 0.05, 0.06])
+    steep = InterpolatedCurve(t, np.exp(-z * t))
+    terms = dict(spot=100, strike=100, expiry=3, barrier=85, barrier_type="down-and-out", vol=0.2)
+    opt = BarrierOption(rate=steep, **terms)
+    closed = ANALYTIC.price(opt)
+    assert closed == pytest.approx(ANALYTIC.price(BarrierOption(rate=FlatCurve(float(steep.zero_rate(3.0))), **terms)), rel=1e-12)
+    price, se = MonteCarloBarrierPricer(n_paths=40_000, steps_per_year=100).price_with_error(opt)
+    assert closed - price > 6 * se                                   # the limit is real, not noise
+    assert mc_check(price, se, closed, txt("Monte Carlo contre formule", "Monte Carlo against formula"))["ok"] is False

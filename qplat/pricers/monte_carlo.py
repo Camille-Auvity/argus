@@ -71,13 +71,41 @@ class MonteCarloPricer(FiniteDifferencePricer):
             return auto_theta(opt.spot, opt.strike, opt.vol, opt.dividend_yield, opt.curve, opt.expiry)
         return float(self.importance)
 
-    def _european_pathwise(self, opt: VanillaOption) -> np.ndarray:
+    def via_parity(self, opt: VanillaOption) -> bool:
+        """Price a European call as the put of the same strike plus the forward, S e^{-qT} - K P(0,T) (put-call
+        parity, exact: a control variate on S_T with coefficient 1 and known mean).
+
+        - sigma sqrt(T) > 1: Var(S_T) = F^2 (e^{sigma^2 T} - 1) explodes and the sample mean of S_T stays far below F
+          (at 500 % and 30 years every path ends near 0: a call worth the spot priced 0 +/- 0, a delta above 1).
+          The put payoff is bounded by K.
+        - importance sampling of a call in the money (K < F): the "auto" shift aims the median at the strike, where
+          nothing is rare, and the Girsanov weights explode; the put is then out of the money, the case it is made for.
+        The rule does not depend on the spot for plain Monte Carlo, so the spot bumps of the Greeks never switch
+        estimator."""
+        if opt.option_type.phi < 0 or type(opt).payoff is not VanillaOption.payoff:
+            return False
+        if opt.vol * np.sqrt(opt.expiry) > 1.0:
+            return True
         if self.importance is None:
-            return opt.curve.discount(opt.expiry) * opt.payoff(self.terminal_spots(opt))
+            return False
+        fwd = opt.spot * np.exp(-opt.dividend_yield * opt.expiry) / float(opt.curve.discount(opt.expiry))
+        return opt.strike < fwd
+
+    def _european_pathwise(self, opt: VanillaOption) -> np.ndarray:
+        df = float(opt.curve.discount(opt.expiry))
+        parity = self.via_parity(opt)
+        if parity:      # call = put + S e^{-qT} - K P(0,T)
+            payoff = lambda s: np.maximum(opt.strike - s, 0.0)  # noqa: E731
+            forward_leg = opt.spot * np.exp(-opt.dividend_yield * opt.expiry) - opt.strike * df
+        else:
+            payoff, forward_leg = opt.payoff, 0.0
+        if self.importance is None:
+            return df * payoff(self.terminal_spots(opt)) + forward_leg
         times = np.array([opt.expiry])
-        z, weight = importance_shift(standard_normals(self.n_paths, 1, self.seed, self.antithetic), times, self.drift_shift(opt))
+        theta = self.drift_shift(opt)
+        z, weight = importance_shift(standard_normals(self.n_paths, 1, self.seed, self.antithetic), times, theta)
         s_T = gbm_paths(opt.spot, opt.vol, opt.dividend_yield, opt.curve, times, z)[:, 0]
-        return opt.curve.discount(opt.expiry) * opt.payoff(s_T) * weight
+        return df * payoff(s_T) * weight + forward_leg
 
     def lsm_diagnostics(self, opt: VanillaOption, snapshot_step: int | None = None) -> dict:
         """Run Longstaff-Schwartz and return the exercise boundary and one regression snapshot."""

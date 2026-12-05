@@ -120,7 +120,15 @@ class BinomialTreePricer(FiniteDifferencePricer):
         u, p, step_disc = prm.u, prm.p, prm.step_disc
         american = opt.exercise is ExerciseStyle.AMERICAN
         j = np.arange(n + 1)
-        spots_n = opt.spot * u ** (n - 2 * j)
+
+        def node_spots(level: int) -> np.ndarray:
+            # S u^(i - 2j) in logs, clipped to e^{+-700}: at 500 % vol over 30 years u^N overflows (inf price, NaN
+            # Greeks). The clipped nodes lie more than 12 standard deviations out, even under the share measure that
+            # weights a call's payoff, so their value does not reach the root
+            x = np.log(opt.spot) + (level - 2 * j[: level + 1]) * np.log(u)
+            return np.exp(np.clip(x, -700.0, 700.0))
+
+        spots_n = node_spots(n)
         values = opt.payoff(spots_n)
         if keep:
             spots, vals, conts, exs = [spots_n], [values], [values], [np.zeros(n + 1, dtype=bool)]
@@ -128,7 +136,7 @@ class BinomialTreePricer(FiniteDifferencePricer):
             cont = step_disc[i] * (p[i] * values[:-1] + (1 - p[i]) * values[1:])
             values = cont
             if american or keep:
-                s_i = opt.spot * u ** (i - 2 * j[: i + 1])
+                s_i = node_spots(i)
             if american:
                 exercise = opt.payoff(s_i)
                 values = np.maximum(cont, exercise)

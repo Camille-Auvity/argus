@@ -6,8 +6,8 @@
   EURONEXT  Euronext Paris sessions (same full-day holidays as TARGET)
   WEEKEND   weekends only (the examples of Henrard's conventions guide, ch. 5)
 
-Rules are the ones in force today, valid from 2000 (Juneteenth: 2021 FED, 2022 NYSE); exceptional NYSE closures are
-listed explicitly. Half-days are not modelled.
+Rules are the ones in force today, valid from 2000 (Juneteenth: 2021 FED, 2022 NYSE); exceptional closures are
+listed explicitly (NYSE; TARGET on 31 December 2001). Half-days are not modelled.
 """
 
 from __future__ import annotations
@@ -95,6 +95,8 @@ def holidays(name: str, year: int) -> dict[date, str]:
         return {}
     if name in ("TARGET", "EURONEXT"):
         days = _euro(year)
+        if name == "TARGET" and year == 2001:
+            days[date(2001, 12, 31)] = "special"     # euro cash changeover (ECB; QuantLib's TARGET: 1998, 1999 and 2001)
     elif name == "FED":
         days = {**_us_fixed(year, False), **_us_floating(year), nth_weekday(year, 10, 0, 2): "columbus_day"}
     elif name == "NYSE":
@@ -231,8 +233,13 @@ def leg_schedule(start: date, months: int, period: int, name: str, roll: Roll = 
     raw = [start] + [shift(m) for m in marks[1:]]
     adj = [adjust(x, name, roll) for x in raw]
     out = []
+    at_end = stub.endswith("_end")
+    last = len(raw) - 2
     for i in range(len(raw) - 1):
         length = marks[i + 1] - marks[i]
-        kind = "none" if length == period else (("short" if length < period else "long") + ("_start" if i == 0 else "_end"))
+        # the irregular period is the first one for a stub at the start, the last one for a stub at the end; with a
+        # single period both are the same, so the requested side decides (ACT/ACT ICMA uses a different formula)
+        side = "_end" if (i == last and (at_end or i > 0)) else "_start"
+        kind = "none" if length == period else ("short" if length < period else "long") + side
         out.append(LegPeriod(adj[i], adj[i + 1], raw[i], raw[i + 1], kind))
     return out

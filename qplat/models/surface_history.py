@@ -81,6 +81,11 @@ def update(db, ticker: str) -> dict:
         if done.get(date) == asof:
             continue
         chain = db.query("SELECT * FROM option_quotes WHERE ticker=? AND asof=?", (ticker, asof))
+        # a snapshot without a single two-sided quote (pre-market download: last trades only) is not a market
+        # observation of the day: the surface would be fitted on stale prices
+        if chain.empty or not ((chain["bid"] > 0) & (chain["ask"] >= chain["bid"])).any():
+            skipped += 1
+            continue
         curve = _curve_on(db, ccy, date)
         # a partial download (too few expiries, or none beyond 3 months) is not a surface; checked before the costly fit
         horizon = (pd.Timestamp(chain["expiry"].max()) - pd.Timestamp(date)).days if not chain.empty else 0

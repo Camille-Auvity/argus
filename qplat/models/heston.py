@@ -26,6 +26,7 @@ from qplat.curves.rate_curve import RateCurve
 from qplat.instruments.options import ExerciseStyle, VanillaOption
 from qplat.pricers.base import FiniteDifferencePricer
 from qplat.pricers.black_scholes import implied_volatility_vec
+from qplat.pricers.paths import observation_grid
 
 
 @dataclass(frozen=True)
@@ -55,22 +56,46 @@ def heston_cf(u: np.ndarray, t: float, p: HestonParams) -> np.ndarray:
     iu = 1j * u
     a = p.kappa - p.rho * p.sigma * iu
     d = np.sqrt(a * a + p.sigma**2 * (iu + u * u))
-    g = (a - d) / (a + d)
+    # (a - d)/sigma^2 written as -(iu + u^2)/(a + d) (a^2 - d^2 = -sigma^2 (iu + u^2)): the direct quotient cancels
+    # to rounding as sigma -> 0 (an error of 2 on a call at sigma = 1e-8), this form tends to the Black-Scholes limit
+    A = -(iu + u * u) / (a + d)
+    g = p.sigma**2 * A / (a + d)
     edt = np.exp(-d * t)
-    c = p.kappa * p.theta / p.sigma**2 * ((a - d) * t - 2.0 * np.log((1 - g * edt) / (1 - g)))
-    dd = (a - d) / p.sigma**2 * (1 - edt) / (1 - g * edt)
+    # log((1 - g e)/(1 - g)) = log1p(w), w = g (1 - e)/(1 - g) = sigma^2 W: divided by sigma^2 through log1p(w)/w
+    W = A * (1 - edt) / ((a + d) * (1 - g))
+    w = p.sigma**2 * W
+    small = np.abs(w) < 1e-5
+    ws = np.where(small, w, 0.0)
+    wl = np.where(small, 1.0, w)
+    ratio = np.where(small, 1 - ws / 2 + ws * ws / 3, np.log(1 + wl) / wl)
+    c = p.kappa * p.theta * (A * t - 2.0 * W * ratio)
+    dd = A * (1 - edt) / (1 - g * edt)
     return np.exp(c + dd * p.v0)
 
 
 _GL_NODES, _GL_WEIGHTS = roots_legendre(400)
 
 
-def _lewis_grid(t: float, p: HestonParams) -> tuple[np.ndarray, np.ndarray]:
-    # the integrand decays like exp(-v T u^2 / 2): pick the cut-off from the smallest plausible variance
+def _lewis_grid(t: float, p: HestonParams, x_max: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+    """Gauss-Legendre nodes on [0, upper]. The integrand decays like exp(-v T u^2 / 2): the cut-off comes from the
+    smallest plausible variance, with no cap (a cap of 3000 truncated the integral below T ~ 1e-5, +58 % on an
+    at-the-money call at T = 1e-6). It oscillates like e^{i u x}: past 400 nodes, about 8 nodes per period of the
+    furthest log-moneyness x_max (composite rule, 400 nodes per panel)."""
     v_min = max(min(p.v0, p.theta), 1e-4)
-    upper = float(np.clip(math.sqrt(2 * 40 / (v_min * t)), 100.0, 3000.0))
-    u = 0.5 * upper * (_GL_NODES + 1)
-    w = 0.5 * upper * _GL_WEIGHTS
+    upper = max(math.sqrt(2 * 40 / (v_min * t)), 100.0)
+    panels = math.ceil(8 * upper * x_max / (2 * math.pi) / len(_GL_NODES))
+    if upper <= 3000 and panels <= 1:
+        edges = np.array([0.0, upper])                    # every listed expiry: one panel, as calibrated
+    else:
+        # very short expiry: panels growing by 4 from [0, 2] (the 1/(u^2 + 1/4) peak), then cut to the oscillation
+        # and no panel wider than ~50 periods of e^{i u x_max} (8 nodes per period)
+        geo = [0.0] + [2.0 * 4**k for k in range(12) if 2.0 * 4**k < upper] + [upper]
+        width = upper / max(panels, 1)
+        edges = np.unique(np.concatenate([np.linspace(lo, hi, max(math.ceil((hi - lo) / width), 1) + 1)
+                                          for lo, hi in zip(geo[:-1], geo[1:])]))
+    half = 0.5 * np.diff(edges)
+    u = (edges[:-1, None] + half[:, None] * (_GL_NODES + 1)).ravel()
+    w = (half[:, None] * _GL_WEIGHTS).ravel()
     return u, w
 
 
@@ -81,9 +106,9 @@ def heston_call_prices(spot: float, strikes, t: float, r: float, q: float, p: He
     x = ln(S/K) + (r - q) T.
     """
     strikes = np.atleast_1d(np.asarray(strikes, dtype=float))
-    u, w = _lewis_grid(t, p)
-    phi = heston_cf(u - 0.5j, t, p)                      # depends on T only: computed once per maturity
     x = np.log(spot / strikes) + (r - q) * t
+    u, w = _lewis_grid(t, p, float(np.max(np.abs(x))))
+    phi = heston_cf(u - 0.5j, t, p)                      # depends on T only: computed once per maturity
     integrand = np.real(np.exp(1j * np.outer(x, u)) * phi) / (u * u + 0.25)
     integral = integrand @ w
     calls = spot * math.exp(-q * t) - np.sqrt(spot * strikes) * math.exp(-0.5 * (r + q) * t) / math.pi * integral
@@ -235,16 +260,14 @@ class HestonPathModel:
         """Spot at `times` (excluding 0), shape (n_paths, len(times)). Full-truncation Euler on (ln S, v)."""
         p = self.params
         times = np.asarray(times, float)
-        horizon = times[-1]
-        n_sub = max(int(math.ceil(horizon * self.steps_per_year)), len(times))
-        grid = np.union1d(np.linspace(0.0, horizon, n_sub + 1), times)
+        grid, obs = observation_grid(times, self.steps_per_year)
         rng = np.random.default_rng(seed)
         half = (n_paths + 1) // 2 if antithetic else n_paths
         dfs = curve.discount(grid)
         log_s = np.full(half * (2 if antithetic else 1), math.log(spot))
         v = np.full_like(log_s, p.v0)
         out = np.empty((len(log_s), len(times)))
-        targets = {float(t): j for j, t in enumerate(times)}
+        targets = {i: j for j, i in enumerate(obs)}
         rho_c = math.sqrt(1 - p.rho**2)
         for i in range(1, len(grid)):
             dt = grid[i] - grid[i - 1]
@@ -257,7 +280,7 @@ class HestonPathModel:
             drift = math.log(dfs[i - 1] / dfs[i]) - dividend_yield * dt   # int (f - q) dt
             log_s += drift - 0.5 * vp * dt + sq * z1
             v += p.kappa * (p.theta - vp) * dt + p.sigma * sq * (p.rho * z1 + rho_c * z2)
-            j = targets.get(float(grid[i]))
+            j = targets.get(i)
             if j is not None:
                 out[:, j] = np.exp(log_s)
         return out[:n_paths]
