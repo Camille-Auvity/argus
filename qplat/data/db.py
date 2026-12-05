@@ -21,13 +21,24 @@ from qplat import config
 # cannot be priced from (no mid, no implied vol). A snapshot is usable when at least half of its quotes are two-sided.
 MIN_TWO_SIDED = 0.5
 TWO_SIDED_SHARE = "AVG(CASE WHEN bid > 0 AND ask > 0 THEN 1.0 ELSE 0.0 END)"
-# per (ticker, group): the latest usable snapshot, or the latest one when none is usable
-USABLE_SNAPSHOT = f"COALESCE(MAX(CASE WHEN two >= {MIN_TWO_SIDED} THEN asof END), MAX(asof))"
+# A download cut short (one expiry, a few strikes) can be fully two-sided: a snapshot must also be complete, with at
+# least half the expiries and a quarter of the quotes of the largest snapshot of the same ticker in the window read.
+# Stored chains have 8 or 9 expiries; their smallest snapshot holds 42 % of the quotes of the largest.
+MIN_EXPIRY_SHARE = 0.5
+MIN_QUOTE_SHARE = 0.25
+_COMPLETE = f"(n_expiries >= {MIN_EXPIRY_SHARE} * max_expiries AND n_quotes >= {MIN_QUOTE_SHARE} * max_quotes)"
+# per (ticker, group): the latest usable and complete snapshot; else the latest complete one; else the latest one
+USABLE_SNAPSHOT = (f"COALESCE(MAX(CASE WHEN two >= {MIN_TWO_SIDED} AND {_COMPLETE} THEN asof END), "
+                   f"MAX(CASE WHEN {_COMPLETE} THEN asof END), MAX(asof))")
 
 
 def snapshots_sql(where: str = "1") -> str:
-    """One row per option snapshot (ticker, asof) with its share of two-sided quotes, as a subquery."""
-    return f"SELECT ticker, asof, {TWO_SIDED_SHARE} AS two FROM option_quotes WHERE {where} GROUP BY ticker, asof"
+    """One row per option snapshot (ticker, asof) with its share of two-sided quotes, its size, and the size of the
+    ticker's largest snapshot among those selected by `where`, as a subquery."""
+    per_snapshot = (f"SELECT ticker, asof, {TWO_SIDED_SHARE} AS two, COUNT(DISTINCT expiry) AS n_expiries, "
+                    f"COUNT(*) AS n_quotes FROM option_quotes WHERE {where} GROUP BY ticker, asof")
+    return (f"SELECT *, MAX(n_expiries) OVER (PARTITION BY ticker) AS max_expiries, "
+            f"MAX(n_quotes) OVER (PARTITION BY ticker) AS max_quotes FROM ({per_snapshot})")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tickers (
@@ -363,7 +374,7 @@ class Database:
                           (currency, source))
 
     def latest_option_asof(self, ticker: str) -> str | None:
-        """Time of the latest usable option snapshot (see MIN_TWO_SIDED); the latest one if none is usable."""
+        """Time of the latest usable option snapshot (two-sided and complete, see USABLE_SNAPSHOT)."""
         d = self.query(f"SELECT {USABLE_SNAPSHOT} AS asof FROM ({snapshots_sql('ticker=?')})", (ticker,))
         return None if d.empty else d["asof"].iloc[0]
 

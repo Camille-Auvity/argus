@@ -6,7 +6,7 @@
 
 Conçu et développé par **Camille Auvity**, étudiant à l'EDHEC Business School ([GitHub](https://github.com/Camille-Auvity) · [LinkedIn](https://www.linkedin.com/in/camille-auvity/)).
 
-Argus price des dérivés actions, de taux, de change et de crédit, mesure le risque d'un portefeuille et reproduit des résultats de recherche publiés, sur des données de marché réelles (US et Europe) rafraîchies toutes les heures en semaine. Le moteur est en Python (numpy, scipy) ; la version en ligne n'a pas de serveur : tout le moteur tourne dans le navigateur grâce à Pyodide. Chaque modèle est documenté avec ses formules et testé contre une référence publiée : **454 tests**.
+Argus price des dérivés actions, de taux, de change et de crédit, mesure le risque d'un portefeuille et reproduit des résultats de recherche publiés, sur des données de marché réelles (US et Europe) rafraîchies toutes les heures en semaine. Le moteur est en Python (numpy, scipy) ; la version en ligne n'a pas de serveur : tout le moteur tourne dans le navigateur grâce à Pyodide. Chaque modèle est documenté avec ses formules et testé contre une référence publiée : **464 tests**.
 
 ## Résultats publiés reproduits
 
@@ -70,7 +70,8 @@ Le site public fonctionne **sans serveur** : l'application FastAPI et tout le mo
 |---|---|
 | `.github/workflows/pages.yml` | Chaque heure en semaine : récupère la base déjà publiée, rafraîchit marchés, taux et news, score le sentiment avec Claude (clé dans le secret `ANTHROPIC_API_KEY`), exporte, construit et déploie le site. |
 | `scripts/seed_history.py` | `export` écrit dans `seed/` l'historique construit en local : news notées (par exemple après un rattrapage) et surfaces de volatilité quotidiennes ; `import`, lancé par le workflow, les ajoute à la base publiée sans rien remplacer. |
-| `scripts/export_static.py` | Copie allégée de la base (dernier snapshot d'options, 90 jours de news, aucune position personnelle) et archive du code Python, dans `web/public/engine/`. |
+| `scripts/export_static.py` | Copie allégée de la base (dernier snapshot d'options utilisable et complet, 90 jours de news, aucune position personnelle) et archive du code Python, dans `web/public/engine/` ; signale un site sans options ou un snapshot incomplet (`warnings` du manifeste). |
+| `scripts/check_database.py` | Contrôle la base publiée que le workflow télécharge (SQLite intact, historique de prix) : sinon la publication s'arrête et le site en ligne reste tel quel. |
 | `web/src/engine/` | Web worker qui charge Pyodide, numpy, scipy, pandas et FastAPI, puis sert les appels de l'interface. |
 | `api/browser.py` | Passe chaque requête à l'application FastAPI sans réseau ni threads. |
 
@@ -116,7 +117,7 @@ web/                      frontend React + TypeScript (Vite, ECharts, TanStack Q
 docs/                     documentation technique (formules) ; DONNEES_BLOOMBERG.md : données à récupérer sur un terminal
 run.py                    lanceur (build du frontend + serveur)
 scripts/refresh.py        point d'entrée du scheduler (cron)
-tests/                    454 tests (moteur, modèles, risques, données, API)
+tests/                    464 tests (moteur, modèles, risques, données, API)
 ```
 
 1. **Moteur** (`instruments`, `pricers`, `curves`) : numpy/scipy uniquement. Aucune dépendance à l'affichage ni au stockage.

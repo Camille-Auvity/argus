@@ -2137,7 +2137,9 @@ Quand les taux baissent, le prix d'une callable bute sur le prix de call : sa co
 | Facteurs Fama-French quotidiens depuis 1926 (marché, SMB, HML, RMW, CMA, momentum, taux sans risque) | bibliothèque de Kenneth French | une fois par semaine |
 | News | flux RSS Yahoo Finance (édition FR pour l'Europe), Alpha Vantage en option | chaque passage |
 
-Marché américain fermé, Yahoo Finance renvoie des chaînes d'options sans bid ni ask (0 des deux côtés). Une photo des chaînes n'est donc utilisable que si au moins la moitié de ses cotations sont des deux côtés. Les pages, la conservation d'une photo par jour, l'historique de la surface et l'export du site prennent la dernière photo utilisable (la dernière tout court si aucune ne l'est).
+Marché américain fermé, Yahoo Finance renvoie des chaînes d'options sans bid ni ask (0 des deux côtés). Une photo des chaînes n'est donc utilisable que si au moins la moitié de ses cotations sont des deux côtés. Elle doit aussi être complète : un téléchargement interrompu peut ne contenir qu'une échéance, toute cotée des deux côtés. Une photo doit donc avoir au moins la moitié des échéances et le quart des cotations de la plus grosse photo du même sous-jacent. Les chaînes stockées ont 8 ou 9 échéances ; la plus petite photo compte 42 % des cotations de la plus grosse.
+
+Les pages, la conservation d'une photo par jour, l'historique de la surface, le contrôle du VIX et l'export du site appliquent la même règle (`USABLE_SNAPSHOT`, `qplat/data/db.py`). Ils prennent la dernière photo utilisable et complète, à défaut la dernière complète, à défaut la dernière tout court.
 
 ### 22.2 Volatilité réalisée
 
@@ -2160,7 +2162,11 @@ Une tâche cron s'exécute toutes les 15 minutes en semaine. Le script ne rafra�
 
 Chaque tâche est journalisée dans la table `refresh_log`. Une erreur sur un sous-jacent n'interrompt pas les autres.
 
-Pour la version en ligne, GitHub Actions exécute la même tâche toutes les heures en semaine (de 7h à 21h UTC), puis republie le site.
+Pour la version en ligne, GitHub Actions exécute la même tâche toutes les heures en semaine (de 7h à 21h UTC), puis republie le site. Le workflow suit quatre règles :
+- **Tests d'abord.** La suite de tests tourne en premier : un échec arrête tout avant la publication.
+- **Base publiée.** Le workflow repart de la base déjà en ligne, téléchargée avec quatre nouvelles tentatives. Un 404 (rien de publié encore) part d'une base vide. Tout autre échec arrête la publication, et le site en ligne reste tel quel au lieu d'être remplacé par un site sans historique.
+- **Contrôle de la base.** `scripts/check_database.py` vérifie la base téléchargée : fichier SQLite, `PRAGMA quick_check`, tables présentes, historique de prix non vide.
+- **Données.** Une source qui échoue au rafraîchissement ne bloque jamais la publication. L'export signale ce qui manquera au site, sans s'arrêter : aucune chaîne d'options, ou une photo gardée cotée d'un seul côté ou incomplète. Ces alertes sont des annotations GitHub, reprises dans `manifest.json` (`warnings`).
 
 Le scoring du sentiment ne porte que sur les news de moins de 7 jours, au plus 100 par passage. Ainsi, une interruption, comme un crédit épuisé, ne se transforme jamais en grosse facture de rattrapage.
 
@@ -2196,7 +2202,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 454 tests*
+*Dossier : `tests/` — 464 tests*
 
 | Référence | Vérification |
 |---|---|
@@ -2239,6 +2245,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 | Obligations callables | arbre sans option = actualisation sur la courbe, une seule date de call = obligation − call de Jamshidian (et puttable = obligation + put) sur trois dates et strikes, parité call − put des options sur obligation, callable < européenne < sans option, prix de call inaccessible → obligation classique, prix décroissant en σ, limite sans volatilité = rachat optimal déterministe, convergence, OAS aller-retour et égal au z-spread sans option, duration effective = duration de la courbe, callable plus courte et de convexité négative, convexité effective par défaut (choc de 25 bp) à 5 % de celle d'un choc de 50 bp, rendement au pire |
 | €STR, SOFR et OIS | moyennes composées 1M et 3M de la BCE et 30 et 90 jours de la Fed de New York recalculées à partir des fixings réels (à l'arrondi de publication près), rapports d'index €STR et SOFR, composition sur un week-end et départ hors jour ouvré, tables 6.1, 21.1, 8.3 et 8.4, OIS : jambe variable = Σ (P(s)/P(e) − 1) P(p), valeur nulle au pair, taux pair d'une période en formule fermée, swap en vie sur fixings, futures : dates IMM et mois civil, contrats échus = fixings, convexité nulle sans vol, positive, croissante et de l'ordre de Ho-Lee, espérance de Hull-White contre Monte Carlo, taux de fallback et dates d'effet |
 | API | routes testées sur une base de test synthétique, dont une chaîne d'options générée par Heston ; réponses en anglais |
+| Publication | relevé d'options partiel (une échéance, tout coté des deux côtés) écarté au profit du relevé complet, en base comme à l'export ; relevé complet plus récent retenu ; relevé partiel gardé s'il est le seul ; alertes d'export (aucune chaîne, relevé coté d'un seul côté) ; base restaurée refusée si vide, page HTML à la place de la base ou sans historique de prix |
 
 ---
 

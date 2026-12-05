@@ -42,11 +42,22 @@ jobs:
         run: python -m pytest -q
 
       - name: Restore the published database
-        # keeps price history, news and already-scored sentiment between runs
+        # keeps price history, news and already-scored sentiment between runs.
+        # Only a 404 (nothing published yet) starts from scratch. Any other failure, after retries, stops the run:
+        # the site already online stays as it is, rather than being replaced by one that has lost its history.
         run: |
           mkdir -p data
-          curl -fsSL "https://camille-auvity.github.io/argus/engine/qplat.db" -o data/qplat.db \
-            || echo "No published database yet: building one from scratch."
+          url="https://camille-auvity.github.io/argus/engine/qplat.db"
+          code=$(curl -sSL --retry 4 --retry-delay 15 --retry-all-errors -o data/qplat.db -w "%{http_code}" "$url" || true)
+          if [ "$code" = "404" ]; then
+            rm -f data/qplat.db
+            echo "::warning::No published database yet: building one from scratch."
+          elif [ "$code" != "200" ]; then
+            echo "::error::Could not download the published database (HTTP ${code:-none}): publication stopped, the site online is unchanged."
+            exit 1
+          else
+            python scripts/check_database.py data/qplat.db
+          fi
 
       - name: Merge the history built locally (scored news, daily volatility surfaces)
         # seed/*.json.gz are written by `scripts/seed_history.py export`;

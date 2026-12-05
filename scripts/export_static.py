@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from qplat import config  # noqa: E402
-from qplat.data.db import USABLE_SNAPSHOT, snapshots_sql  # noqa: E402
+from qplat.data.db import MIN_EXPIRY_SHARE, MIN_QUOTE_SHARE, MIN_TWO_SIDED, USABLE_SNAPSHOT, snapshots_sql  # noqa: E402
 
 NEWS_DAYS = 90
 LOG_ROWS = 500
@@ -42,7 +42,8 @@ def trimmed_database(source: Path, target: Path) -> dict:
     con = sqlite3.connect(tmp)
     cutoff = (datetime.now(timezone.utc) - timedelta(days=NEWS_DAYS)).isoformat()
     con.executescript(f"""
-        CREATE TEMP TABLE keep_snapshot AS SELECT ticker, {USABLE_SNAPSHOT} AS asof FROM ({snapshots_sql()}) GROUP BY ticker;
+        CREATE TEMP TABLE snapshot_stats AS {snapshots_sql()};
+        CREATE TEMP TABLE keep_snapshot AS SELECT ticker, {USABLE_SNAPSHOT} AS asof FROM snapshot_stats GROUP BY ticker;
         DELETE FROM option_quotes WHERE NOT EXISTS (
             SELECT 1 FROM keep_snapshot k WHERE k.ticker = option_quotes.ticker AND k.asof = option_quotes.asof);
         DELETE FROM sentiment WHERE news_id IN (SELECT id FROM news WHERE published < '{cutoff}');
@@ -55,10 +56,28 @@ def trimmed_database(source: Path, target: Path) -> dict:
              for t in ("tickers", "spot_prices", "rate_quotes", "option_quotes", "news", "sentiment")}
     stats["data_asof"] = con.execute("SELECT MAX(date) FROM spot_prices").fetchone()[0]
     stats["last_refresh"] = con.execute("SELECT MAX(ts) FROM refresh_log WHERE status='ok' AND job != 'retention'").fetchone()[0]
+    stats["warnings"] = option_warnings(con)
     con.execute("VACUUM")
     con.close()
     tmp.replace(target)
     return stats
+
+
+def option_warnings(con: sqlite3.Connection) -> list[str]:
+    """What the published site will lack on options: no chain at all, or a kept snapshot that is one-sided (market
+    closed) or incomplete. Printed as GitHub annotations by main(); the build goes on (the site keeps its other pages)."""
+    if con.execute("SELECT COUNT(*) FROM option_quotes").fetchone()[0] == 0:
+        return ["no option chain in the database: smile, Heston, surface, variance and lesson 1 will answer 404"]
+    rows = con.execute("""SELECT s.ticker, s.asof, s.two, s.n_expiries, s.max_expiries, s.n_quotes, s.max_quotes
+                          FROM snapshot_stats s JOIN keep_snapshot k ON k.ticker = s.ticker AND k.asof = s.asof
+                          ORDER BY s.ticker""").fetchall()
+    out = []
+    for ticker, asof, two, n_exp, max_exp, n_q, max_q in rows:
+        if two < MIN_TWO_SIDED:
+            out.append(f"{ticker}: latest option snapshot {asof} has {two:.0%} two-sided quotes (market closed?)")
+        if n_exp < MIN_EXPIRY_SHARE * max_exp or n_q < MIN_QUOTE_SHARE * max_q:
+            out.append(f"{ticker}: option snapshot {asof} is incomplete ({n_exp}/{max_exp} expiries, {n_q}/{max_q} quotes)")
+    return out
 
 
 def python_sources(target: Path) -> int:
@@ -94,6 +113,8 @@ def main() -> None:
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2))
     print(json.dumps(manifest, indent=2))
+    for w in manifest["warnings"]:
+        print(f"::warning::{w}")
 
 
 if __name__ == "__main__":

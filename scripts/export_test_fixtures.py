@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT))
 
 from api import services  # noqa: E402
 from api.routers import variance  # noqa: E402
-from qplat.data.db import MIN_TWO_SIDED  # noqa: E402
+from qplat.data.db import USABLE_SNAPSHOT, snapshots_sql  # noqa: E402
 from qplat.data.market import VOL_INDEX_TICKERS  # noqa: E402
 from qplat.research.vol_managed import monthly_panel  # noqa: E402
 
@@ -46,10 +46,8 @@ def vix() -> None:
     official = variance._history(VOL_INDEX_TICKERS["VIX"])
     official = official[~official.index.duplicated(keep="last")]
     # same snapshot per day as /api/variance/vix-check
-    q["two"] = ((q["bid"] > 0) & (q["ask"] > 0)).astype(float)
-    share = q.groupby(["day", "asof"])["two"].mean().reset_index()
-    last = share.groupby("day")["asof"].max()
-    last.update(share[share["two"] >= MIN_TWO_SIDED].groupby("day")["asof"].max())
+    last = db.query(f"""SELECT substr(asof, 1, 10) AS day, {USABLE_SNAPSHOT} AS asof
+                        FROM ({snapshots_sql("ticker='SPY'")}) GROUP BY day ORDER BY day""").set_index("day")["asof"]
     days = []
     for day, asof in last.items():
         if day not in official.index:
