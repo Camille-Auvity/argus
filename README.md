@@ -6,7 +6,7 @@
 
 Conçu et développé par **Camille Auvity**, étudiant à l'EDHEC Business School ([GitHub](https://github.com/Camille-Auvity) · [LinkedIn](https://www.linkedin.com/in/camille-auvity/)).
 
-Argus price des dérivés actions, de taux, de change et de crédit, mesure le risque d'un portefeuille et reproduit des résultats de recherche publiés, sur des données de marché réelles (US et Europe) rafraîchies toutes les heures en semaine. Le moteur est en Python (numpy, scipy) ; la version en ligne n'a pas de serveur : tout le moteur tourne dans le navigateur grâce à Pyodide. Chaque modèle est documenté avec ses formules et testé contre une référence publiée : **434 tests**.
+Argus price des dérivés actions, de taux, de change et de crédit, mesure le risque d'un portefeuille et reproduit des résultats de recherche publiés, sur des données de marché réelles (US et Europe) rafraîchies toutes les heures en semaine. Le moteur est en Python (numpy, scipy) ; la version en ligne n'a pas de serveur : tout le moteur tourne dans le navigateur grâce à Pyodide. Chaque modèle est documenté avec ses formules et testé contre une référence publiée : **446 tests**.
 
 ## Résultats publiés reproduits
 
@@ -116,7 +116,7 @@ web/                      frontend React + TypeScript (Vite, ECharts, TanStack Q
 docs/                     documentation technique (formules) ; DONNEES_BLOOMBERG.md : données à récupérer sur un terminal
 run.py                    lanceur (build du frontend + serveur)
 scripts/refresh.py        point d'entrée du scheduler (cron)
-tests/                    434 tests (moteur, modèles, risques, données, API)
+tests/                    446 tests (moteur, modèles, risques, données, API)
 ```
 
 1. **Moteur** (`instruments`, `pricers`, `curves`) : numpy/scipy uniquement. Aucune dépendance à l'affichage ni au stockage.

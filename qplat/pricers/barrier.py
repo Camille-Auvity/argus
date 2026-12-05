@@ -20,7 +20,7 @@ from qplat.instruments.options import EuropeanOption
 from qplat.instruments.structured import BarrierOption, BarrierType
 from qplat.pricers.base import FiniteDifferencePricer
 from qplat.pricers.black_scholes import BlackScholesPricer
-from qplat.pricers.paths import gbm_paths, standard_normals
+from qplat.pricers.paths import antithetic_pairs, gbm_paths, standard_normals
 
 BGK_BETA = 0.5825971579390106  # -zeta(1/2)/sqrt(2*pi)
 
@@ -30,7 +30,29 @@ def _vanilla_of(opt: BarrierOption) -> EuropeanOption:
                           strike=opt.strike, expiry=opt.expiry, option_type=opt.option_type)
 
 
-class AnalyticBarrierPricer(FiniteDifferencePricer):
+def _breached(opt: BarrierOption, spot: float) -> bool:
+    return spot >= opt.barrier if opt.barrier_type.is_up else spot <= opt.barrier
+
+
+class _BarrierSpotStep:
+    """Spot step of the delta and gamma of a live barrier option: at most half the distance to the barrier, so that
+    S + h and S - h stay on the live side. A centred difference across the barrier mixes the live option and the
+    knocked-out (or knocked-in) one, and gives the delta of neither."""
+
+    spot_bump: float
+
+    def _spot_prices(self, opt):
+        h = opt.spot * self.spot_bump
+        gap = abs(opt.spot - opt.barrier)
+        if not _breached(opt, opt.spot) and gap > 0:
+            h = min(h, 0.5 * gap)
+        up = self.price(opt.with_spot(opt.spot + h))
+        mid = self.price(opt)
+        down = self.price(opt.with_spot(opt.spot - h))
+        return up, mid, down, h
+
+
+class AnalyticBarrierPricer(_BarrierSpotStep, FiniteDifferencePricer):
     name = "Barrier closed form"
 
     def price(self, opt: BarrierOption) -> float:
@@ -91,7 +113,10 @@ class AnalyticBarrierPricer(FiniteDifferencePricer):
         return float(above if k_above else below)
 
 
-class MonteCarloBarrierPricer(FiniteDifferencePricer):
+class MonteCarloBarrierPricer(_BarrierSpotStep, FiniteDifferencePricer):
+    """Barrier by simulation. The draws are made from the last date backwards (`standard_normals(from_end=True)`):
+    the one-day theta shift removes a step of the daily grid without changing the other draws."""
+
     name = "Barrier Monte Carlo"
 
     def __init__(self, n_paths: int = 50_000, steps_per_year: int = 252, seed: int = 7,
@@ -103,19 +128,44 @@ class MonteCarloBarrierPricer(FiniteDifferencePricer):
         self.seed = seed
         self.antithetic = antithetic
         self.model = model
+        self._steps: int | None = None       # number of steps held fixed while computing theta
         if model is not None:
             self.name = f"Barrier MC ({model.name})"
+
+    def _n_steps(self, opt: BarrierOption) -> int:
+        freq = self.steps_per_year if opt.monitoring_per_year is None else opt.monitoring_per_year
+        return max(int(math.ceil(opt.expiry * freq)), 1)
+
+    def _fixed_grid(self, opt: BarrierOption, fn):
+        """Theta: the option one day later is simulated on as many steps as today's (continuous monitoring only,
+        where the step count is a discretisation choice), so that both prices use the same draws on paths that
+        differ only by the length of their steps."""
+        if opt.monitoring_per_year is not None or self._steps is not None:
+            return fn()
+        self._steps = self._n_steps(opt)
+        try:
+            return fn()
+        finally:
+            self._steps = None
+
+    def theta(self, opt):
+        return self._fixed_grid(opt, lambda: super(MonteCarloBarrierPricer, self).theta(opt))
+
+    def greeks(self, opt):
+        return self._fixed_grid(opt, lambda: super(MonteCarloBarrierPricer, self).greeks(opt))
+
+    def greek_breakdown(self, opt):
+        return self._fixed_grid(opt, lambda: super(MonteCarloBarrierPricer, self).greek_breakdown(opt))
 
     def price(self, opt: BarrierOption) -> float:
         return self.price_with_error(opt)[0]
 
     def price_with_error(self, opt: BarrierOption) -> tuple[float, float]:
         continuous = opt.monitoring_per_year is None
-        freq = self.steps_per_year if continuous else opt.monitoring_per_year
-        n = max(int(math.ceil(opt.expiry * freq)), 1)
+        n = self._steps or self._n_steps(opt)
         times = opt.expiry * np.arange(1, n + 1) / n
         if self.model is None:
-            z = standard_normals(self.n_paths, n, self.seed, self.antithetic)
+            z = standard_normals(self.n_paths, n, self.seed, self.antithetic, from_end=True)
             paths = gbm_paths(opt.spot, opt.vol, opt.dividend_yield, opt.curve, times, z)
         else:
             paths = self.model.simulate(opt.spot, opt.dividend_yield, opt.curve, times, self.n_paths, self.seed,
@@ -123,6 +173,12 @@ class MonteCarloBarrierPricer(FiniteDifferencePricer):
         df_t = opt.curve.discount(opt.expiry)
         vanilla = opt.vanilla_payoff(paths[:, -1])
         bt = opt.barrier_type
+
+        if _breached(opt, opt.spot):
+            # already on the other side of the barrier: knocked out (rebate paid now) or knocked in (a vanilla)
+            if bt.is_knock_in:
+                return self._estimate(df_t * vanilla)
+            return float(opt.rebate), 0.0
 
         # the Brownian-bridge correction needs a constant vol: other models are monitored on the daily grid
         if continuous and self.model is None:
@@ -146,10 +202,8 @@ class MonteCarloBarrierPricer(FiniteDifferencePricer):
                 rebate_pv = opt.rebate * opt.curve.discount(times[first])
                 pv = np.where(ever, rebate_pv, df_t * vanilla)
 
-        half = len(pv) // 2
-        if self.antithetic:
-            pairs = 0.5 * (pv[:half] + pv[half:2 * half])
-            err = pairs.std(ddof=1) / np.sqrt(len(pairs))
-        else:
-            err = pv.std(ddof=1) / np.sqrt(len(pv))
-        return float(pv.mean()), float(err)
+        return self._estimate(pv)
+
+    def _estimate(self, pv: np.ndarray) -> tuple[float, float]:
+        x = antithetic_pairs(pv) if self.antithetic else pv
+        return float(pv.mean()), float(x.std(ddof=1) / np.sqrt(len(x)))

@@ -489,7 +489,7 @@ $$
 \hat V = P(0,T)\, \frac{1}{M} \sum_{m=1}^{M} \text{payoff}\big(S_T^{(m)}\big)
 $$
 
-**Antithetic variables.** Draws come in pairs $(Z, -Z)$. The standard error is computed on the $M/2$ pair averages $\bar Y_k = \tfrac{1}{2}\big(Y(Z_k) + Y(-Z_k)\big)$:
+**Antithetic variables.** Draws come in pairs $(Z, -Z)$. The standard error is computed on the $\lfloor M/2 \rfloor$ pair averages $\bar Y_k = \tfrac{1}{2}\big(Y(Z_k) + Y(-Z_k)\big)$; with an odd number of paths, the last $Z$, which has no partner, is left out of this computation:
 
 $$
 SE = \frac{\text{std}(\bar Y)}{\sqrt{M/2}}, \qquad CI_{95\%} = \hat V \pm 1.96 \cdot SE
@@ -498,6 +498,8 @@ $$
 The error decays in $1/\sqrt{M}$: halving the error costs four times more paths.
 
 **Common random numbers.** Every call uses the same seed. The "bumped" prices used for the Greeks therefore share the same $Z$, and the noise cancels in the difference.
+
+For products with several dates (barriers, Asians, cliquets, autocalls), the draws are made date by date **starting from maturity**. The $k$-th $Z$ before maturity therefore does not depend on the number of dates. The one-day theta shift can make a fixing pass or remove a step of the daily grid: only that date's column disappears, every other one keeps its draws. For a continuously monitored barrier, theta also keeps today's number of steps: the two prices differ only by the length of the steps.
 
 ### 7.3 Importance sampling (Girsanov)
 
@@ -521,6 +523,10 @@ Default: 50 exercise dates, degree-3 polynomial regression on $x = S/K$.
 3. Price $= P(0, t_1) \cdot \overline{CF}$, or the immediate exercise value if it is higher.
 
 Using the same paths for the regression and the valuation creates a slight bias. The estimated exercise boundary is approximate, but the price stays accurate: a wrong decision near the boundary, where exercising and continuing are worth almost the same, costs almost nothing.
+
+**European floor.** A live American option is worth at least the European option with the same strike over the remaining period. The estimated continuation is therefore replaced by $\max\big(\hat C(x),\ V^{BS}(S_{t_k}, T - t_k)\big)$, with the curve's forward rate between $t_k$ and $T$. Regression noise can no longer trigger an exercise that is never optimal: a call without dividend is never exercised and is worth the European call (Merton, 1973), whereas the regression alone put it 0.7% below on average.
+
+**Greeks with a frozen policy.** The Greeks reuse the exercise policy (regression coefficients at every date, decision at $t = 0$) estimated on the unbumped option (Glasserman, *Monte Carlo Methods in Financial Engineering*, section 8.6). Re-estimating the regression at every bump changed the exercise rule between two prices: a rho of +0.59 instead of −0.16, a call gamma from 0.029 to 0.064 instead of 0.0157. With a frozen policy, the change of rule has no first-order effect (envelope theorem). The spot step of delta and gamma is $h = S \max(1\%,\ 0.2\,\sigma\sqrt{T})$: the paths that cross the boundary between two bumps add noise in $1/h^2$ to the gamma, which a step on the scale of the spread of $S_T$ keeps small, at the cost of a bias in $h^2$ of a few percent. On the Longstaff-Schwartz put ($S = 36$), delta, gamma, vega and rho stay within 3, 10, 6 and 12% of the 1,000-step tree; theta, within 25%, is the least accurate (50 exercise dates against continuous exercise).
 
 ---
 
@@ -612,6 +618,8 @@ $$
 
 From it, the *out* value $= P(0,T) \cdot \mathbb{E}\big[\text{payoff} \cdot \prod_k (1 - p_k)\big]$, then the *in* value $=$ vanilla − *out*.
 
+- **Barrier already crossed**: if the spot is already beyond the barrier, an *out* is worth its rebate paid at once and an *in* is worth the vanilla, as in the closed form.
+
 ---
 
 ## 9. Greeks by finite differences
@@ -629,6 +637,11 @@ Every numerical method (tree, Monte Carlo, barrier, autocall) inherits a single 
 | Rho | $\dfrac{V(r+h) - V(r-h)}{2h}$ | $h = 1$ bp, parallel shift of the curve |
 
 For an autocall, the initial level (reference strike) stays frozen during the spot bump: the underlying moves, not the barriers.
+
+**Exceptions to the 1% spot step.**
+
+- **Live barrier** (closed form and Monte Carlo): $h = \min(1\%\, S,\ \tfrac12 |S - H|)$, so that $S \pm h$ stay on the live side. A centred difference across the barrier mixes the live option and the knocked-out one, and gives the delta of neither: at 0.5% from the barrier, the Monte Carlo delta of an up-and-out came out positive (+0.48) instead of −0.04.
+- **American option by Monte Carlo**: $h = S \max(1\%,\ 0.2\,\sigma\sqrt{T})$ and a frozen exercise policy (section 7.4).
 
 ---
 
@@ -2178,7 +2191,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 434 tests*
+*Folder: `tests/` — 446 tests*
 
 | Reference | Check |
 |---|---|
@@ -2187,10 +2200,10 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 | Arbitrage relations | put-call parity; in/out parity of barriers; par bond equal to 100 |
 | Greeks | closed forms compared with finite differences |
 | Convergence | tree and Monte Carlo towards Black-Scholes, including with a non-flat curve |
-| Longstaff-Schwartz (2001) | American put S = 36, K = 40, r = 6%, σ = 20%, T = 1: 4.487 by the tree (exercise at any time, 2,000 steps) and 4.478 ± 0.01 by LSM (50 exercise dates a year), against 4.478 in table 1 of the paper |
-| Haug, table 4-13 | the 24 barrier values recovered within $10^{-4}$ |
+| Longstaff-Schwartz (2001) | American put S = 36, K = 40, r = 6%, σ = 20%, T = 1: 4.487 by the tree (exercise at any time, 2,000 steps) and 4.478 ± 0.01 by LSM (50 exercise dates a year), against 4.478 in table 1 of the paper; call without dividend never exercised (equal to the European); Greeks with a frozen policy: rho and gamma stable from one seed to the next, five Greeks close to the tree |
+| Haug, table 4-13 | the 24 barrier values recovered within $10^{-4}$; Monte Carlo: theta with common random numbers (same number of steps), barrier already crossed knocked out, delta of the right sign and of the live option near the barrier |
 | Digitals | Haug's values (cash and asset-or-nothing), parities, call-spread limit, closed-form delta and vega, Monte Carlo |
-| Asians | one fixing = European; Kemna-Vorst limit; closed-form geometric vs Monte Carlo; control variate (reduction > 50); Lévy within 1% of Monte Carlo |
+| Asians | one fixing = European; Kemna-Vorst limit; closed-form geometric vs Monte Carlo; control variate (reduction > 50); Lévy within 1% of Monte Carlo; Monte Carlo theta when a fixing passes during the one-day shift; antithetic standard error with an odd number of paths |
 | Cliquets | closed form vs Monte Carlo; sum of forward returns; zero delta; global floor; payoff recomputed by hand |
 | Bootstrap | each quote repriced within $10^{-10}$ |
 | Autocall | degenerate cases (zero-coupon, prepaid forward, certain call) |

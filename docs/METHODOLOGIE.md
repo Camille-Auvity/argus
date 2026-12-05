@@ -489,7 +489,7 @@ $$
 \hat V = P(0,T)\, \frac{1}{M} \sum_{m=1}^{M} \text{payoff}\big(S_T^{(m)}\big)
 $$
 
-**Variables antithétiques.** Les tirages sont faits par paires $(Z, -Z)$. L'erreur standard est calculée sur les $M/2$ moyennes de paires $\bar Y_k = \tfrac{1}{2}\big(Y(Z_k) + Y(-Z_k)\big)$ :
+**Variables antithétiques.** Les tirages sont faits par paires $(Z, -Z)$. L'erreur standard est calculée sur les $\lfloor M/2 \rfloor$ moyennes de paires $\bar Y_k = \tfrac{1}{2}\big(Y(Z_k) + Y(-Z_k)\big)$ ; avec un nombre impair de trajectoires, le dernier $Z$, sans partenaire, est écarté de ce calcul :
 
 $$
 SE = \frac{\text{écart-type}(\bar Y)}{\sqrt{M/2}}, \qquad IC_{95\%} = \hat V \pm 1{,}96 \cdot SE
@@ -498,6 +498,8 @@ $$
 L'erreur décroît en $1/\sqrt{M}$ : diviser l'erreur par deux coûte quatre fois plus de trajectoires.
 
 **Nombres aléatoires communs.** Chaque appel utilise la même graine. Les prix « bumpés » qui servent aux grecques partagent donc les mêmes $Z$, et le bruit s'annule dans la différence.
+
+Pour les produits à plusieurs dates (barrières, asiatiques, cliquets, autocalls), les tirages sont faits date par date **en partant de l'échéance**. Le $k$-ième $Z$ avant l'échéance ne dépend donc pas du nombre de dates. Le décalage d'un jour du theta peut faire passer un fixing ou retirer un pas de la grille quotidienne : seule la colonne de cette date disparaît, toutes les autres gardent leurs tirages. Pour une barrière en observation continue, le theta garde en plus le nombre de pas du jour : les deux prix ne diffèrent que par la longueur des pas.
 
 ### 7.3 Échantillonnage préférentiel (Girsanov)
 
@@ -521,6 +523,10 @@ Défaut : 50 dates d'exercice, régression polynomiale de degré 3 sur $x = S/K$
 3. Prix $= P(0, t_1) \cdot \overline{CF}$, ou la valeur d'exercice immédiat si elle est supérieure.
 
 Utiliser les mêmes trajectoires pour la régression et la valorisation crée un léger biais. La frontière d'exercice estimée est approximative, mais le prix reste précis : se tromper de décision près de la frontière, là où exercer et continuer valent presque autant, ne coûte presque rien.
+
+**Plancher européen.** Une option américaine vivante vaut au moins l'option européenne de même strike sur la durée restante. La continuation estimée est donc remplacée par $\max\big(\hat C(x),\ V^{BS}(S_{t_k}, T - t_k)\big)$, avec le taux forward de la courbe entre $t_k$ et $T$. Le bruit de régression ne peut plus déclencher un exercice qui n'est jamais optimal : un call sans dividende n'est jamais exercé et vaut le call européen (Merton, 1973), alors que la régression seule le plaçait en moyenne 0,7 % en dessous.
+
+**Grecques à politique figée.** Les grecques réutilisent la politique d'exercice (coefficients de régression à chaque date, décision à $t = 0$) estimée sur l'option non bumpée (Glasserman, *Monte Carlo Methods in Financial Engineering*, section 8.6). Réestimer la régression à chaque bump changeait la règle d'exercice entre deux prix : un rho de +0,59 au lieu de −0,16, un gamma de call de 0,029 à 0,064 au lieu de 0,0157. À politique figée, le changement de règle n'a pas d'effet au premier ordre (théorème de l'enveloppe). Le pas de spot du delta et du gamma vaut $h = S \max(1\,\%,\ 0{,}2\,\sigma\sqrt{T})$ : les trajectoires qui franchissent la frontière entre deux bumps ajoutent au gamma un bruit en $1/h^2$, qu'un pas à l'échelle de la dispersion de $S_T$ garde petit, au prix d'un biais en $h^2$ de quelques pour cent. Sur le put de Longstaff-Schwartz ($S = 36$), delta, gamma, vega et rho restent à 3, 10, 6 et 12 % de l'arbre à 1 000 pas ; le theta, à 25 %, est le moins précis (50 dates d'exercice contre un exercice continu).
 
 ---
 
@@ -612,6 +618,8 @@ $$
 
 On en déduit la valeur *out* = $P(0,T) \cdot \mathbb{E}\big[\text{payoff} \cdot \prod_k (1 - p_k)\big]$, puis la valeur *in* = vanille − *out*.
 
+- **Barrière déjà franchie** : si le spot est déjà au-delà de la barrière, une *out* vaut son rebate payé tout de suite et une *in* vaut la vanille, comme dans la formule fermée.
+
 ---
 
 ## 9. Grecques par différences finies
@@ -629,6 +637,11 @@ Toutes les méthodes numériques (arbre, Monte Carlo, barrière, autocall) héri
 | Rho | $\dfrac{V(r+h) - V(r-h)}{2h}$ | $h = 1$ bp, shift parallèle de la courbe |
 
 Pour un autocall, le niveau initial (strike de référence) reste figé pendant le bump de spot : c'est le sous-jacent qui bouge, pas les barrières.
+
+**Exceptions au pas de spot de 1 %.**
+
+- **Barrière vivante** (formule fermée et Monte Carlo) : $h = \min(1\,\%\, S,\ \tfrac12 |S - H|)$, pour que $S \pm h$ restent du côté vivant. Une différence centrée à travers la barrière mélange l'option vivante et l'option désactivée, et ne donne le delta d'aucune des deux : à 0,5 % de la barrière, le delta Monte Carlo d'un up-and-out sortait positif (+0,48) au lieu de −0,04.
+- **Option américaine en Monte Carlo** : $h = S \max(1\,\%,\ 0{,}2\,\sigma\sqrt{T})$ et politique d'exercice figée (section 7.4).
 
 ---
 
@@ -2178,7 +2191,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 434 tests*
+*Dossier : `tests/` — 446 tests*
 
 | Référence | Vérification |
 |---|---|
@@ -2187,10 +2200,10 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 | Relations d'arbitrage | parité call-put ; parité in/out des barrières ; obligation au pair égale à 100 |
 | Grecques | formules fermées comparées aux différences finies |
 | Convergence | arbre et Monte Carlo vers Black-Scholes, y compris avec une courbe non plate |
-| Longstaff-Schwartz (2001) | put américain S = 36, K = 40, r = 6 %, σ = 20 %, T = 1 : 4,487 par l'arbre (exercice à tout instant, 2 000 pas) et 4,478 ± 0,01 par LSM (50 dates d'exercice par an), contre 4,478 dans le tableau 1 de l'article |
-| Haug, table 4-13 | les 24 valeurs de barrières retrouvées à $10^{-4}$ près |
+| Longstaff-Schwartz (2001) | put américain S = 36, K = 40, r = 6 %, σ = 20 %, T = 1 : 4,487 par l'arbre (exercice à tout instant, 2 000 pas) et 4,478 ± 0,01 par LSM (50 dates d'exercice par an), contre 4,478 dans le tableau 1 de l'article ; call sans dividende jamais exercé (égal à l'européen) ; grecques à politique figée : rho et gamma stables d'une graine à l'autre, cinq grecques proches de l'arbre |
+| Haug, table 4-13 | les 24 valeurs de barrières retrouvées à $10^{-4}$ près ; Monte Carlo : theta à nombres aléatoires communs (même nombre de pas), barrière déjà franchie désactivée, delta du bon signe et de l'option vivante près de la barrière |
 | Digitales | valeurs de Haug (cash et asset-or-nothing), parités, limite du call spread, delta et vega en formule fermée, Monte Carlo |
-| Asiatiques | un fixing = européenne ; limite de Kemna-Vorst ; géométrique fermée vs Monte Carlo ; variable de contrôle (réduction > 50) ; Lévy à 1 % du Monte Carlo |
+| Asiatiques | un fixing = européenne ; limite de Kemna-Vorst ; géométrique fermée vs Monte Carlo ; variable de contrôle (réduction > 50) ; Lévy à 1 % du Monte Carlo ; theta Monte Carlo quand un fixing passe pendant le décalage d'un jour ; erreur standard antithétique avec un nombre impair de trajectoires |
 | Cliquets | formule fermée vs Monte Carlo ; somme des rendements forward ; delta nul ; floor global ; payoff recalculé à la main |
 | Bootstrap | chaque quote repricée à $10^{-10}$ près |
 | Autocall | cas dégénérés (zéro-coupon, forward prépayé, rappel certain) |

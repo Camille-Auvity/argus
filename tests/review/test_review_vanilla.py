@@ -23,30 +23,7 @@ REASON = "revue 2026-12-04 : "
 
 # ----------------------------------------------------------------------------- 2. rho de Longstaff-Schwartz
 
-@pytest.mark.xfail(strict=True, reason=REASON + "rho LSM avec un bump de 1 pb : la règle d'exercice change d'un bump à l'autre, le résultat est du bruit")
-def test_lsm_rho_is_stable_and_close_to_tree():
-    """Put américain à la monnaie, 3 mois, vol 50 %, r = 4,5 % : le rho Monte Carlo (100 000 trajectoires, nombres
-    aléatoires communs) doit avoir le bon signe et rester à 30 % du rho de l'arbre, quelle que soit la graine."""
-    am = AmericanOption(spot=100, strike=100, expiry=0.25, vol=0.5, rate=0.045, option_type="put")
-    tree = BinomialTreePricer(steps=1000).rho(am)
-    rhos = {seed: MonteCarloPricer(n_paths=100_000, seed=seed).rho(am) for seed in (42, 1, 2, 3, 4)}
-    assert all(abs(r / tree - 1) < 0.30 for r in rhos.values()), f"rho arbre {tree:.2f}, rho LSM par graine {rhos}"
-
-
 # ----------------------------------------------------------------------------- 3. call américain LSM sous l'européen
-
-@pytest.mark.xfail(strict=True, reason=REASON + "LSM exerce à tort des calls sans dividende : prix américain inférieur au prix européen")
-def test_lsm_american_call_not_below_european():
-    """Call américain sans dividende = call européen (Merton). Sur 8 graines, la moyenne LSM doit rester dans
-    3 erreurs standard de Black-Scholes ; elle est en dessous de 0,7 %."""
-    kw = dict(spot=100, strike=100, expiry=0.25, vol=0.25, rate=0.045, option_type="call")
-    european = BS.price(EuropeanOption(**kw))
-    prices = np.array([MonteCarloPricer(n_paths=100_000, seed=s).price(AmericanOption(**kw)) for s in (42, 1, 2, 3, 4, 5, 6, 7)])
-    se_mean = prices.std(ddof=1) / math.sqrt(len(prices))
-    assert prices.mean() > european - 3 * se_mean, (
-        f"LSM moyen {prices.mean():.4f} < européen {european:.4f} ({(prices.mean() - european) / se_mean:+.1f} erreurs standard, "
-        f"{(prices < european).mean():.0%} des graines sous l'européen)")
-
 
 # ----------------------------------------------------------------------------- 4. theta fermé avec une courbe
 
@@ -67,14 +44,6 @@ def test_black_scholes_theta_is_the_time_derivative_with_a_curve():
 
 
 # ----------------------------------------------------------------------------- 5. erreur standard, nombre impair
-
-@pytest.mark.xfail(strict=True, reason=REASON + "_std_error apparie mal les trajectoires antithétiques quand n_paths est impair")
-def test_antithetic_standard_error_with_odd_number_of_paths():
-    opt = EuropeanOption(spot=100, strike=100, expiry=1.0, vol=0.2, rate=0.03)
-    se_even = MonteCarloPricer(n_paths=100_000).price_with_error(opt)[1]
-    se_odd = MonteCarloPricer(n_paths=100_001).price_with_error(opt)[1]
-    assert se_odd == pytest.approx(se_even, rel=0.02), f"erreur standard : {se_even:.5f} (100 000) contre {se_odd:.5f} (100 001)"
-
 
 # ----------------------------------------------------------------------------- 6. Monte Carlo, queue lourde
 
@@ -140,16 +109,6 @@ def test_importance_sampling_auto_stays_within_its_error_bar_in_the_money():
 
 
 # ----------------------------------------------------------------------------- 12. gamma de Longstaff-Schwartz
-
-@pytest.mark.xfail(strict=True, reason=REASON + "gamma LSM par bump de 1 % : la règle d'exercice change entre S-h, S et S+h, la différence seconde amplifie ce saut")
-def test_lsm_gamma_of_american_call_close_to_black_scholes():
-    """Call américain sans dividende = call européen (Merton, 1973) : son gamma est celui de Black-Scholes.
-    Le gamma Monte Carlo (100 000 trajectoires, nombres aléatoires communs) doit rester à 30 % de cette valeur."""
-    kw = dict(spot=100, strike=100, expiry=0.25, vol=0.5, rate=0.045, option_type="call")
-    exact = BS.gamma(EuropeanOption(**kw))
-    gammas = {seed: MonteCarloPricer(n_paths=100_000, seed=seed).gamma(AmericanOption(**kw)) for seed in (42, 1, 2)}
-    assert all(abs(g / exact - 1) < 0.30 for g in gammas.values()), f"gamma Black-Scholes {exact:.5f}, gamma LSM par graine {gammas}"
-
 
 # ----------------------------------------------------------------------------- 13 à 15 : troisième passage de la revue
 

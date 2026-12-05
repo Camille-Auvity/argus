@@ -20,7 +20,7 @@ from scipy.stats import norm
 
 from qplat.instruments.exotics import AsianOption, Averaging, CliquetOption, DigitalKind, DigitalOption
 from qplat.pricers.base import FiniteDifferencePricer
-from qplat.pricers.paths import auto_theta, gbm_paths, importance_shift, standard_normals
+from qplat.pricers.paths import antithetic_pairs, auto_theta, gbm_paths, importance_shift, standard_normals
 
 
 # ----------------------------------------------------------------------------- digital
@@ -181,7 +181,9 @@ class MonteCarloExoticPricer(FiniteDifferencePricer):
         path (ones without importance sampling)."""
         times = np.asarray(inst.observation_times)
         if self.model is None:
-            z = standard_normals(self.n_paths, len(times), self.seed, self.antithetic)
+            # drawn from the last date backwards: a fixing that passes during the theta shift drops its own column
+            # and leaves the draws of every other date unchanged (common random numbers)
+            z = standard_normals(self.n_paths, len(times), self.seed, self.antithetic, from_end=True)
             theta = self.drift_shift(inst)
             weights = np.ones(len(z))
             if theta:
@@ -195,10 +197,7 @@ class MonteCarloExoticPricer(FiniteDifferencePricer):
 
     def _pairs(self, x: np.ndarray) -> np.ndarray:
         """Antithetic pairs averaged: i.i.d. samples for the error estimate."""
-        if not self.antithetic:
-            return x
-        half = len(x) // 2
-        return 0.5 * (x[:half] + x[half:2 * half])
+        return antithetic_pairs(x) if self.antithetic else x
 
     def analyze(self, inst) -> dict:
         paths, weights = self.simulate(inst, with_weights=True)

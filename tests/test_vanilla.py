@@ -212,3 +212,64 @@ def test_tree_gamma_is_not_zero_one_percent_from_the_money():
         ratios[strike] = round(BinomialTreePricer(steps=500).gamma(opt) / BS.gamma(opt), 3)
     assert all(abs(r - 1) < 0.25 for r in ratios.values()), f"gamma arbre / gamma Black-Scholes par strike : {ratios}"
 
+
+# ----------------------------------------------------------------------------- Longstaff-Schwartz Greeks (revue du 2026-12-04, bugs 5 et 6)
+
+def test_lsm_rho_is_stable_and_close_to_tree():
+    """Put américain à la monnaie, 3 mois, vol 50 %, r = 4,5 % : le rho Monte Carlo (100 000 trajectoires, nombres
+    aléatoires communs) doit avoir le bon signe et rester à 30 % du rho de l'arbre, quelle que soit la graine."""
+    am = AmericanOption(spot=100, strike=100, expiry=0.25, vol=0.5, rate=0.045, option_type="put")
+    tree = BinomialTreePricer(steps=1000).rho(am)
+    rhos = {seed: MonteCarloPricer(n_paths=100_000, seed=seed).rho(am) for seed in (42, 1, 2, 3, 4)}
+    assert all(abs(r / tree - 1) < 0.30 for r in rhos.values()), f"rho arbre {tree:.2f}, rho LSM par graine {rhos}"
+
+
+def test_lsm_american_call_not_below_european():
+    """Call américain sans dividende = call européen (Merton). Sur 8 graines, la moyenne LSM doit rester dans
+    3 erreurs standard de Black-Scholes ; elle est en dessous de 0,7 %."""
+    kw = dict(spot=100, strike=100, expiry=0.25, vol=0.25, rate=0.045, option_type="call")
+    european = BS.price(EuropeanOption(**kw))
+    prices = np.array([MonteCarloPricer(n_paths=100_000, seed=s).price(AmericanOption(**kw)) for s in (42, 1, 2, 3, 4, 5, 6, 7)])
+    se_mean = prices.std(ddof=1) / math.sqrt(len(prices))
+    assert prices.mean() > european - 3 * se_mean, (
+        f"LSM moyen {prices.mean():.4f} < européen {european:.4f} ({(prices.mean() - european) / se_mean:+.1f} erreurs standard, "
+        f"{(prices < european).mean():.0%} des graines sous l'européen)")
+
+
+def test_lsm_gamma_of_american_call_close_to_black_scholes():
+    """Call américain sans dividende = call européen (Merton, 1973) : son gamma est celui de Black-Scholes.
+    Le gamma Monte Carlo (100 000 trajectoires, nombres aléatoires communs) doit rester à 30 % de cette valeur."""
+    kw = dict(spot=100, strike=100, expiry=0.25, vol=0.5, rate=0.045, option_type="call")
+    exact = BS.gamma(EuropeanOption(**kw))
+    gammas = {seed: MonteCarloPricer(n_paths=100_000, seed=seed).gamma(AmericanOption(**kw)) for seed in (42, 1, 2)}
+    assert all(abs(g / exact - 1) < 0.30 for g in gammas.values()), f"gamma Black-Scholes {exact:.5f}, gamma LSM par graine {gammas}"
+
+
+def test_antithetic_standard_error_with_odd_number_of_paths():
+    opt = EuropeanOption(spot=100, strike=100, expiry=1.0, vol=0.2, rate=0.03)
+    se_even = MonteCarloPricer(n_paths=100_000).price_with_error(opt)[1]
+    se_odd = MonteCarloPricer(n_paths=100_001).price_with_error(opt)[1]
+    assert se_odd == pytest.approx(se_even, rel=0.02), f"erreur standard : {se_even:.5f} (100 000) contre {se_odd:.5f} (100 001)"
+
+
+def test_lsm_greeks_of_the_american_put_match_the_tree():
+    """Frozen exercise policy and a spot step of 0.2 sigma sqrt(T): the five Greeks of the Longstaff-Schwartz put
+    (S = 36, K = 40, r = 6 %, vol 20 %, 1 year: the first line of their Table 1) stay close to the 1000-step tree."""
+    am = AmericanOption(spot=36, strike=40, expiry=1, vol=0.2, rate=0.06, option_type="put")
+    tree = BinomialTreePricer(steps=1000).greeks(am)
+    lsm = MonteCarloPricer(n_paths=100_000).greeks(am)
+    assert lsm.delta == pytest.approx(tree.delta, rel=0.03)
+    assert lsm.gamma == pytest.approx(tree.gamma, rel=0.10)
+    assert lsm.vega == pytest.approx(tree.vega, rel=0.06)
+    assert lsm.rho == pytest.approx(tree.rho, rel=0.12)
+    # theta is the loosest: 50 exercise dates a year against continuous exercise in the tree, and a one-day shift
+    # of a Monte Carlo price (seeds 42, 1, 2 give -0.40, -0.36, -0.43 against -0.47)
+    assert lsm.theta == pytest.approx(tree.theta, rel=0.25) and lsm.theta < 0
+
+
+def test_draws_from_the_end_do_not_depend_on_the_number_of_dates():
+    from qplat.pricers.paths import standard_normals
+
+    long = standard_normals(1000, 76, 7, True, from_end=True)
+    short = standard_normals(1000, 75, 7, True, from_end=True)
+    assert np.array_equal(long[:, 1:], short)          # the first date dropped, every other draw unchanged

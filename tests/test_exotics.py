@@ -163,3 +163,22 @@ def test_cliquet_payoff_on_a_known_path():
                         global_floor=0.0, notional=100)
     paths = np.array([[110.0, 99.0, 100.0]])  # returns +10%, -10%, +1.01% -> 3% - 2% + 1.0101%
     assert opt.path_payoff(paths)[0] == pytest.approx(100 * (0.03 - 0.02 + 1 / 99))
+
+
+# ----------------------------------------------------------------------------- common random numbers, standard error (revue du 2026-12-04)
+
+def test_mc_asian_theta_keeps_common_random_numbers():
+    # 252 fixings sur 6 mois : le premier fixing (0,00198 an) passe pendant le bump de 1/365 an,
+    # la grille perd une colonne et les tirages ne sont plus les mêmes.
+    opt = AsianOption.regular(0.5, 252, spot=100, strike=100, vol=0.2, rate=0.03, dividend_yield=0.01,
+                              averaging="geometric")
+    theta_mc = MonteCarloExoticPricer(n_paths=50_000).theta(opt)
+    theta_cf = GeometricAsianPricer().theta(opt)
+    assert theta_mc == pytest.approx(theta_cf, rel=0.30)
+
+
+def test_antithetic_standard_error_with_an_odd_number_of_paths():
+    opt = DigitalOption(spot=100, strike=100, expiry=1, vol=0.2, rate=0.03, cash=100)
+    _, se_even = MonteCarloExoticPricer(n_paths=100_000).price_with_error(opt)
+    _, se_odd = MonteCarloExoticPricer(n_paths=100_001).price_with_error(opt)
+    assert se_odd == pytest.approx(se_even, rel=0.05)

@@ -545,12 +545,14 @@ export function GreeksTab() {
           (« bump ») et on applique une différence finie centrée. Ce code est écrit une seule fois dans la classe parente commune.
           En Monte Carlo, chaque repricing réutilise les mêmes nombres aléatoires, sans quoi le bruit écraserait la différence.
           Exception : l'arbre lit son delta et son gamma sur les trois nœuds du pas 2, car un bump de 1 % est plus petit que l'écart entre nœuds quand la vol est forte.
+          Pour une américaine en Monte Carlo (Longstaff-Schwartz), les bumps réutilisent la règle d'exercice estimée sans bump, et le pas de spot vaut au moins 0,2 σ√T : réestimer la régression à chaque bump changerait la règle entre deux prix.
           Les valeurs sont des dérivées brutes (vega et rho pour 1,00 de vol ou de taux, theta par an).
         </>, <>
           Numerical methods have no formula for the Greeks: we <b>reprice the option with a slightly shifted parameter</b>{" "}
           (a "bump") and apply a central finite difference. This code is written once, in the common parent class.
           In Monte Carlo every repricing reuses the same random numbers, otherwise the noise would swamp the difference.
           Exception: the tree reads its delta and gamma on the three nodes of step 2, since a 1% bump is smaller than the node spacing when vol is high.
+          For an American option by Monte Carlo (Longstaff-Schwartz), the bumps reuse the exercise rule estimated without a bump, and the spot step is at least 0.2 σ√T: re-estimating the regression at every bump would change the rule between two prices.
           Values are raw derivatives (vega and rho per 1.00 of vol or rate, theta per year).
         </>)}
       </Explainer>

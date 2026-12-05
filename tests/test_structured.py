@@ -115,3 +115,42 @@ def test_autocall_greeks_signs():
 def test_initial_level_frozen_under_spot_bump():
     inst = autocall()
     assert inst.with_spot(110).initial_level == 100
+
+
+# ----------------------------------------------------------------------------- Monte Carlo Greeks near the barrier (revue du 2026-12-04, bugs 8 et 9)
+
+HAUG_MARKET = dict(strike=100, rate=0.08, dividend_yield=0.04, vol=0.25)   # table 4-13 de Haug
+
+
+def test_mc_barrier_theta_keeps_common_random_numbers():
+    # T = 0,3 an : 76 pas avant le bump, 75 après. Le theta garde 76 pas et les mêmes tirages des deux côtés.
+    opt = BarrierOption(spot=100, expiry=0.3, barrier=80, barrier_type="down-and-out", **HAUG_MARKET)
+    theta_mc = MonteCarloBarrierPricer(n_paths=50_000).theta(opt)   # réglages de l'API (graine 7)
+    theta_cf = ANALYTIC.theta(opt)
+    assert theta_mc == pytest.approx(theta_cf, rel=0.03)
+
+
+def test_mc_barrier_already_breached_is_knocked_out():
+    # up-and-out, spot 110 au-dessus de la barrière 105 : l'option est morte (formule fermée : 0).
+    # C'est le cas rencontré par le bump de spot +1 % quand la barrière est à moins de 1 % du spot.
+    opt = BarrierOption(spot=110, expiry=0.5, barrier=105, barrier_type="up-and-out", **HAUG_MARKET)
+    assert ANALYTIC.price(opt) == 0.0
+    assert MonteCarloBarrierPricer(n_paths=20_000).price(opt) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_delta_near_the_barrier_is_the_delta_of_the_live_option():
+    opt = BarrierOption(spot=100, strike=100, expiry=1, barrier=99.5, barrier_type="down-and-out",
+                        vol=0.2, rate=0.03, dividend_yield=0.01)
+    eps = 1e-4   # dérivée de la fonction de prix du côté vivant
+    true_delta = (ANALYTIC.price(opt.with_spot(100 + eps)) - ANALYTIC.price(opt.with_spot(100 - eps))) / (2 * eps)
+    assert ANALYTIC.delta(opt) == pytest.approx(true_delta, rel=0.05)
+
+
+def test_mc_barrier_delta_has_the_right_sign_within_one_percent_of_the_barrier():
+    # up-and-out call K=90, barrière 100,5, spot 100 : la valeur tombe à 0 sur la barrière, le delta est négatif.
+    opt = BarrierOption(spot=100, strike=90, expiry=1, barrier=100.5, barrier_type="up-and-out",
+                        vol=0.15, rate=0.045, dividend_yield=0.01)
+    eps = 1e-4
+    true_delta = (ANALYTIC.price(opt.with_spot(100 + eps)) - ANALYTIC.price(opt.with_spot(100 - eps))) / (2 * eps)
+    assert true_delta < 0
+    assert MonteCarloBarrierPricer(n_paths=20_000).delta(opt) < 0

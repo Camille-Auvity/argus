@@ -7,14 +7,31 @@ import numpy as np
 from qplat.curves.rate_curve import RateCurve
 
 
-def standard_normals(n_paths: int, n_steps: int, seed: int | None, antithetic: bool) -> np.ndarray:
-    """(n_paths, n_steps) N(0,1) draws; antithetic pairs stacked as [Z, -Z]."""
+def standard_normals(n_paths: int, n_steps: int, seed: int | None, antithetic: bool,
+                     from_end: bool = False) -> np.ndarray:
+    """(n_paths, n_steps) N(0,1) draws; antithetic pairs stacked as [Z, -Z].
+
+    `from_end`: the draws are made date by date from the last one backwards, so that the column of the k-th date
+    before maturity does not depend on the number of dates. A product that loses its first date (a fixing passed
+    during the one-day theta shift, one step fewer on a daily grid) then keeps the same draws on every other date:
+    the theta keeps its common random numbers."""
     rng = np.random.default_rng(seed)
+    rows = (n_paths + 1) // 2 if antithetic else n_paths
+    if from_end:
+        z = rng.standard_normal((n_steps, rows))[::-1].T
+    else:
+        z = rng.standard_normal((rows, n_steps))
     if antithetic:
-        half = (n_paths + 1) // 2
-        z = rng.standard_normal((half, n_steps))
         return np.vstack([z, -z])[:n_paths]
-    return rng.standard_normal((n_paths, n_steps))
+    return z
+
+
+def antithetic_pairs(x: np.ndarray) -> np.ndarray:
+    """Average of each antithetic pair, i.i.d. samples for the standard error. `standard_normals` stacks
+    [Z, -Z][:n]: path i pairs with path i + ceil(n/2); with an odd n the last Z has no partner and is dropped."""
+    first = (len(x) + 1) // 2
+    k = len(x) - first
+    return 0.5 * (x[:k] + x[first:first + k])
 
 
 def gbm_paths(spot: float, vol: float, dividend_yield: float, curve: RateCurve,
