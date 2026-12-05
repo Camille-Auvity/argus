@@ -10,7 +10,7 @@ import { Surface3D } from "../components/Surface3D";
 import { Card, Check, ErrorBox, InfoBox, NumberField, Segmented, SelectField, Skeleton, Stat } from "../components/ui";
 import { num, pct } from "../lib/format";
 import { useTicker } from "../lib/hooks";
-import { useTheme, type ChartPalette, type ThemeMode } from "../lib/theme";
+import type { ChartPalette } from "../lib/theme";
 import { locale, tr } from "../lib/i18n";
 import { ProvenancePanel } from "../components/ProvenancePanel";
 
@@ -51,12 +51,6 @@ function NotAvailable({ error }: { error: unknown }) {
   }
   return <ErrorBox error={error} />;
 }
-
-// sequential ramp (blue), stepped per mode so the low end recedes into the surface
-const RAMP: Record<ThemeMode, string[]> = {
-  light: ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"],
-  dark: ["#0d366b", "#184f95", "#256abf", "#3987e5", "#6da7ec", "#9ec5f4", "#cde2fb"],
-};
 
 /** Dot plot of one product's price per model: prices are close, so a free scale with dots shows the gaps honestly. */
 const modelDotPlot = (rows: ModelRow[], digits = 3) => (p: ChartPalette) => ({
@@ -183,7 +177,6 @@ export function HestonPage() {
 
 export function SurfacePage() {
   const { ticker } = useTicker();
-  const { mode } = useTheme();
   const { data, error, isLoading } = useQuery({ queryKey: ["surface", ticker], queryFn: () => modelsApi.surface(ticker), retry: false });
   const [kind, setKind] = useState<"implied" | "local">("implied");
   const [view, setView] = useState<"map" | "3d">("map");
@@ -205,10 +198,10 @@ export function SurfacePage() {
       xAxis: { type: "category", data: g.k.map((k) => num(k, 2)), name: "k = ln(K/F)", nameLocation: "middle", nameGap: 26, splitLine: { show: false } },
       yAxis: { type: "category", data: g.T.map((t) => `${num(t * 365, 0)} ${tr("j", "d")}`), splitLine: { show: false } },
       visualMap: { min: lo, max: hi, calculable: true, orient: "vertical", right: 0, top: "middle", itemHeight: 220,
-        inRange: { color: RAMP[mode] }, textStyle: { color: p.textSecondary }, formatter: (v: number) => pct(v, 0) },
+        inRange: { color: p.ramp }, textStyle: { color: p.textSecondary }, formatter: (v: number) => pct(v, 0) },
       series: [{ type: "heatmap", data: cells, progressive: 0, emphasis: { itemStyle: { borderColor: p.text, borderWidth: 1 } } }],
     };
-  }, [data, kind, mode]);
+  }, [data, kind]);
 
   const sliceOption = useCallback((s: SurfaceResponse["slices"][number]) => (p: ChartPalette) => ({
     legend: {},

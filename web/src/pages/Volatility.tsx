@@ -39,7 +39,7 @@ export default function Volatility() {
     xAxis: { type: "value", scale: true, },
     yAxis: { type: "value", scale: true, axisLabel: { formatter: (v: number) => pct(v, 0) } },
     series: (data?.expiries ?? []).filter((e) => selected.includes(e.expiry)).map((e) => ({
-      type: "line", name: `${e.expiry} (${e.days} j)`, smooth: false, symbolSize: 6, lineStyle: { width: 2 },
+      type: "line", name: `${e.expiry} (${e.days} ${tr("j", "d")})`, smooth: false, symbolSize: 6, lineStyle: { width: 2 },
       color: colorOf(e.expiry, p),
       itemStyle: { borderColor: p.surface, borderWidth: 1 },
       data: e.points.map((pt) => [axis === "moneyness" ? pt.moneyness : pt.strike, pt.iv]),

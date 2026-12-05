@@ -6,8 +6,11 @@ const PYODIDE_VERSION = "0.26.4";
 const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
 // packages shipped by Pyodide itself
 const PYODIDE_PACKAGES = ["numpy", "scipy", "pandas", "pydantic", "sqlite3", "ssl", "micropip"];
-// pure-Python wheels from PyPI, pinned to versions compatible with Pyodide's typing-extensions / pydantic
-const PYPI_PACKAGES = ["fastapi==0.115.6", "starlette==0.41.3", "anyio==4.6.2.post1", "sniffio==1.3.1", "idna==3.10", "tzdata==2024.2"];
+// pure-Python wheels, pinned to versions compatible with Pyodide's typing-extensions / pydantic. The static build copies
+// them to engine/wheels/ (scripts/export_static.py reads this same list); PyPI is only the fallback.
+import PYPI_PACKAGES from "./pypi-packages.json";
+// engine files of the site: past this delay, the boot screen shows an error and a Retry button rather than waiting forever
+const FETCH_TIMEOUT_MS = 120_000;
 
 export type WorkerIn =
   | { type: "init"; base: string; positions: string | null }
@@ -27,8 +30,42 @@ const post = (msg: WorkerOut) => (self as unknown as Worker).postMessage(msg);
 let pyodide: Pyodide = null;
 let queue: Promise<unknown> = Promise.resolve();
 
+/** fetch that fails loudly: an HTTP error (a 404 page would otherwise reach SQLite as a database) or no answer. */
+async function fetchOk(url: string, init: RequestInit = {}, timeoutMs = FETCH_TIMEOUT_MS): Promise<Response> {
+  const name = url.replace(/^.*\/engine\//, "engine/").replace(/\?.*$/, "");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const r = await fetch(url, { ...init, signal: controller.signal });
+    if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
+    return r;
+  } catch (e) {
+    if (controller.signal.aborted) throw new Error(`${name}: no answer after ${timeoutMs / 1000} s`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+type Manifest = Record<string, unknown> & { built_at?: string; zip_hash?: string; db_hash?: string; wheels?: string[] };
+
 async function init(base: string, positions: string | null) {
   const total = 5;
+  // The engine files download while Python starts. GitHub Pages lets browsers keep them 10 minutes, while the page's
+  // own scripts change name at each build: the manifest is always re-read, and the hash of each file versions it, so
+  // a deploy that leaves the code unchanged (the hourly data refresh) does not make visitors download it again.
+  const manifestP: Promise<Manifest> = fetchOk(`${base}engine/manifest.json`, { cache: "no-store" }, 30_000).then((r) => r.json());
+  const filesP = manifestP.then((m) => {
+    const fallback = encodeURIComponent(String(m.built_at ?? Date.now()));
+    return Promise.all([
+      fetchOk(`${base}engine/argus.zip?v=${m.zip_hash ?? fallback}`).then((r) => r.arrayBuffer()),
+      fetchOk(`${base}engine/qplat.db?v=${m.db_hash ?? fallback}`).then((r) => r.arrayBuffer()),
+    ]);
+  });
+  // awaited below; until then, no unhandled rejection while Python is still loading
+  manifestP.catch(() => undefined);
+  filesP.catch(() => undefined);
+
   post({ type: "progress", step: "Chargement de Python (WebAssembly)", done: 0, total });
   const { loadPyodide } = await import(/* @vite-ignore */ `${PYODIDE_URL}pyodide.mjs`);
   pyodide = await loadPyodide({ indexURL: PYODIDE_URL });
@@ -37,19 +74,16 @@ async function init(base: string, positions: string | null) {
   await pyodide.loadPackage(PYODIDE_PACKAGES);
 
   post({ type: "progress", step: "Serveur d'API (FastAPI)", done: 2, total });
+  const manifest = await manifestP;
   const micropip = pyodide.pyimport("micropip");
-  await micropip.install(PYPI_PACKAGES, { deps: false });
+  // wheels served by the site itself when the build could copy them; otherwise the same pinned versions from PyPI
+  const wheels = Array.isArray(manifest.wheels) && manifest.wheels.length === PYPI_PACKAGES.length
+    ? manifest.wheels.map((f) => new URL(`${base}engine/wheels/${f}`, self.location.origin).href)
+    : PYPI_PACKAGES;
+  await micropip.install(wheels, { deps: false });
 
   post({ type: "progress", step: "Moteur de pricing et données de marché", done: 3, total });
-  // GitHub Pages lets browsers keep these files 10 minutes, while the page's own scripts change name at each build:
-  // right after a deploy, a new interface could run on the previous Python code (an endpoint "Not Found").
-  // The manifest is always re-read, and its build time versions the two other files.
-  const manifest = await fetch(`${base}engine/manifest.json`, { cache: "no-store" }).then((r) => r.json());
-  const v = encodeURIComponent(String(manifest.built_at ?? Date.now()));
-  const [code, db] = await Promise.all([
-    fetch(`${base}engine/argus.zip?v=${v}`).then((r) => r.arrayBuffer()),
-    fetch(`${base}engine/qplat.db?v=${v}`).then((r) => r.arrayBuffer()),
-  ]);
+  const [code, db] = await filesP;
   pyodide.unpackArchive(code, "zip", { extractDir: "/home/pyodide/argus" });
   pyodide.FS.writeFile("/home/pyodide/qplat.db", new Uint8Array(db));
 

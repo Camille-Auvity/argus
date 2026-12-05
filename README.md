@@ -6,7 +6,7 @@
 
 Conçu et développé par **Camille Auvity**, étudiant à l'EDHEC Business School ([GitHub](https://github.com/Camille-Auvity) · [LinkedIn](https://www.linkedin.com/in/camille-auvity/)).
 
-Argus price des dérivés actions, de taux, de change et de crédit, mesure le risque d'un portefeuille et reproduit des résultats de recherche publiés, sur des données de marché réelles (US et Europe) rafraîchies toutes les heures en semaine. Le moteur est en Python (numpy, scipy) ; la version en ligne n'a pas de serveur : tout le moteur tourne dans le navigateur grâce à Pyodide. Chaque modèle est documenté avec ses formules et testé contre une référence publiée : **513 tests**.
+Argus price des dérivés actions, de taux, de change et de crédit, mesure le risque d'un portefeuille et reproduit des résultats de recherche publiés, sur des données de marché réelles (US et Europe) rafraîchies toutes les heures en semaine. Le moteur est en Python (numpy, scipy) ; la version en ligne n'a pas de serveur : tout le moteur tourne dans le navigateur grâce à Pyodide. Chaque modèle est documenté avec ses formules et testé contre une référence publiée : **516 tests**.
 
 ## Résultats publiés reproduits
 
@@ -70,9 +70,9 @@ Le site public fonctionne **sans serveur** : l'application FastAPI et tout le mo
 |---|---|
 | `.github/workflows/pages.yml` | Chaque heure en semaine : récupère la base déjà publiée, rafraîchit marchés, taux et news, score le sentiment avec Claude (clé dans le secret `ANTHROPIC_API_KEY`), exporte, construit et déploie le site. |
 | `scripts/seed_history.py` | `export` écrit dans `seed/` l'historique construit en local : news notées (par exemple après un rattrapage) et surfaces de volatilité quotidiennes ; `import`, lancé par le workflow, les ajoute à la base publiée sans rien remplacer. |
-| `scripts/export_static.py` | Copie allégée de la base (dernier snapshot d'options utilisable et complet, 90 jours de news, aucune position personnelle) et archive du code Python, dans `web/public/engine/` ; signale un site sans options ou un snapshot incomplet (`warnings` du manifeste). |
+| `scripts/export_static.py` | Copie allégée de la base (dernier snapshot d'options utilisable et complet, 90 jours de news, aucune position personnelle) archive du code Python (octet pour octet identique tant que le code ne change pas) et roues FastAPI/Starlette copiées depuis PyPI au moment du build, dans `web/public/engine/` ; signale un site sans options ou un snapshot incomplet (`warnings` du manifeste). |
 | `scripts/check_database.py` | Contrôle la base publiée que le workflow télécharge (SQLite intact, historique de prix) : sinon la publication s'arrête et le site en ligne reste tel quel. |
-| `web/src/engine/` | Web worker qui charge Pyodide, numpy, scipy, pandas et FastAPI, puis sert les appels de l'interface. |
+| `web/src/engine/` | Web worker qui charge Pyodide, numpy, scipy, pandas et FastAPI (roues servies par le site, PyPI en secours ; liste épinglée dans `pypi-packages.json`), puis sert les appels de l'interface. Un fichier qui répond en erreur ou ne répond pas affiche un message et un bouton « Réessayer ». |
 | `api/browser.py` | Passe chaque requête à l'application FastAPI sans réseau ni threads. |
 
 **Différences avec la version locale** :
@@ -80,7 +80,9 @@ Le site public fonctionne **sans serveur** : l'application FastAPI et tout le mo
 - le scoring du sentiment se fait dans le workflow ;
 - le portefeuille de chaque visiteur est enregistré dans son propre navigateur.
 
-Le premier chargement transfère environ 35 Mo (mesuré le 5 décembre 2026, compression comprise), dont 28 Mo pour Python, numpy, scipy et pandas servis par le CDN de Pyodide et 4 Mo pour la base de données ; le tout est mis en cache ensuite.
+Le premier chargement transfère environ 35 Mo (mesuré le 5 décembre 2026, compression comprise), dont 28 Mo pour Python, numpy, scipy et pandas servis par le CDN de Pyodide et 4 Mo pour la base de données ; le tout est mis en cache ensuite. La base et le code sont versionnés par leur hash : après une publication horaire, seul ce qui a changé est retéléchargé (la base, 4 Mo ; le code seulement s'il a changé).
+
+La CI lance la suite deux fois : avec les dernières versions des bibliothèques, et avec celles que le site exécute dans le navigateur (`constraints-pyodide.txt` : numpy 1.26, scipy 1.12, pandas 2.2).
 
 Pour tester la version statique en local :
 
@@ -117,7 +119,7 @@ web/                      frontend React + TypeScript (Vite, ECharts, TanStack Q
 docs/                     documentation technique (formules) ; DONNEES_BLOOMBERG.md : données à récupérer sur un terminal
 run.py                    lanceur (build du frontend + serveur)
 scripts/refresh.py        point d'entrée du scheduler (cron)
-tests/                    513 tests (moteur, modèles, risques, données, API)
+tests/                    516 tests (moteur, modèles, risques, données, API)
 ```
 
 1. **Moteur** (`instruments`, `pricers`, `curves`) : numpy/scipy uniquement. Aucune dépendance à l'affichage ni au stockage.

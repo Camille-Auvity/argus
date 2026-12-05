@@ -3,6 +3,7 @@ import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { EngineGate } from "./components/EngineGate";
+import { RouteErrorBoundary } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
 import { Skeleton } from "./components/ui";
 import { TickerProvider } from "./lib/hooks";
@@ -30,6 +31,7 @@ const Rates = lazy(() => import("./pages/Rates"));
 const Sentiment = lazy(() => import("./pages/Sentiment"));
 const Documentation = lazy(() => import("./pages/Documentation"));
 const About = lazy(() => import("./pages/About"));
+const NotFound = lazy(() => import("./pages/NotFound"));
 const Models = lazy(() => import("./pages/Models"));
 const Exotics = lazy(() => import("./pages/Exotics"));
 const exoticPage = (name: "DigitalPage" | "AsianPage" | "CliquetPage") =>
@@ -102,6 +104,7 @@ createRoot(document.getElementById("root")!).render(
           <LangKeyed>
           <TickerProvider>
             <Layout>
+              <RouteErrorBoundary>
               <Suspense fallback={<Skeleton height={400} />}>
                 <Routes>
                   <Route path="/" element={<Overview />} />
@@ -190,9 +193,10 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="/sentiment" element={<Sentiment />} />
                   <Route path="/documentation" element={<Documentation />} />
                   <Route path="/about" element={<About />} />
-                  <Route path="*" element={<Overview />} />
+                  <Route path="*" element={<NotFound />} />
                 </Routes>
               </Suspense>
+              </RouteErrorBoundary>
             </Layout>
           </TickerProvider>
           </LangKeyed>

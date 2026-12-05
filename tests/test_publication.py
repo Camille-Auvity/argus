@@ -130,3 +130,58 @@ def test_check_database_rejects_a_database_without_prices(tmp_path):
     Database(tmp_path / "qplat.db")
     with pytest.raises(ValueError, match="no price history"):
         check(tmp_path / "qplat.db")
+
+
+# ----------------------------------------------------------------------------- engine files (revue 2026-12-04, partie 5)
+
+def test_python_sources_zip_is_byte_identical_when_the_code_is_unchanged(tmp_path):
+    """The browser versions argus.zip by its hash: an hourly data refresh must not change it (R4)."""
+    import os
+    import time
+
+    from scripts.export_static import ROOT, file_hash, python_sources
+
+    python_sources(tmp_path / "a.zip")
+    some_file = ROOT / "qplat" / "__init__.py"
+    stat = some_file.stat()
+    os.utime(some_file, (stat.st_atime, time.time()))   # a fresh checkout: new mtimes, same code
+    try:
+        python_sources(tmp_path / "b.zip")
+    finally:
+        os.utime(some_file, (stat.st_atime, stat.st_mtime))
+    assert file_hash(tmp_path / "a.zip") == file_hash(tmp_path / "b.zip")
+
+
+def test_wheel_copy_failure_falls_back_to_pypi_without_stopping_the_build(tmp_path, monkeypatch):
+    """No network at build time: no wheels in the manifest (the browser then uses PyPI) and a warning, not a crash."""
+    import subprocess
+
+    import scripts.export_static as export
+
+    def offline(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, args[0])
+
+    monkeypatch.setattr(export.subprocess, "run", offline)
+    files, warning = export.copy_wheels(tmp_path / "wheels")
+    assert files == [] and "PyPI" in warning
+    assert not (tmp_path / "wheels").exists()
+
+
+def test_wheel_copy_lists_one_file_per_pin_in_the_pinned_order(tmp_path, monkeypatch):
+    """The worker installs manifest.wheels only if there is exactly one wheel per pinned package."""
+    import json
+
+    import scripts.export_static as export
+
+    pins = json.loads(export.PYPI_PACKAGES.read_text())
+
+    def fake_download(cmd, **kwargs):
+        dest = Path(cmd[cmd.index("--dest") + 1])
+        for pin in reversed(pins):
+            name, version = pin.split("==")
+            (dest / f"{name.replace('-', '_')}-{version}-py3-none-any.whl").write_bytes(b"")
+
+    monkeypatch.setattr(export.subprocess, "run", fake_download)
+    files, warning = export.copy_wheels(tmp_path / "wheels")
+    assert warning is None
+    assert [f.split("-")[0] for f in files] == [p.split("==")[0].replace("-", "_") for p in pins]

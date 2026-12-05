@@ -13,8 +13,20 @@ const STEPS: [string, string][] = [
 ];
 
 /** Static build only: shows the engine boot sequence until Python is ready in the browser. */
+// one step taking longer than this: say so, and offer a retry (the boot goes on meanwhile: a slow line still gets there)
+const SLOW_STEP_MS = 45_000;
+
 export function EngineGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<EngineState | null>(null);
+  const [slow, setSlow] = useState(false);
+  const step = state?.status === "loading" ? state.progress.done : -1;
+
+  useEffect(() => {
+    setSlow(false);
+    if (!STATIC_MODE || step < 0) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_STEP_MS);
+    return () => clearTimeout(timer);
+  }, [step]);
 
   useEffect(() => {
     if (!STATIC_MODE) return;
@@ -82,6 +94,13 @@ export function EngineGate({ children }: { children: ReactNode }) {
               </li>
             ))}
           </ol>
+          {slow && (
+            <div className="error-box" role="status" style={{ marginBottom: 12 }}>
+              {tr("Cette étape prend plus de temps que prévu : connexion lente, ou un serveur (jsDelivr, GitHub Pages) qui ne répond pas.",
+                "This step is taking longer than expected: a slow connection, or a server (jsDelivr, GitHub Pages) that does not answer.")}
+              <div style={{ marginTop: 8 }}><button className="btn" onClick={() => window.location.reload()}>{tr("Réessayer", "Retry")}</button></div>
+            </div>
+          )}
           <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>
             {tr("Première visite : environ 35 Mo à télécharger, dont 28 Mo pour Python, numpy, scipy et pandas. Les visites suivantes utilisent le cache du navigateur.",
               "First visit: about 35 MB to download, 28 MB of it for Python, numpy, scipy and pandas. Later visits use the browser cache.")}

@@ -310,11 +310,13 @@ Each world is a complete, self-contained set of roles. Pages and components only
 
 ### Chart series (8 per palette, in order)
 - Classique dark: `#3987e5 #d95926 #199e70 #c98500 #d55181 #008300 #9085e9 #e66767`. Diverging: `#e66767 / #383835 / #3987e5`.
-- Classique light: `#2a78d6 #eb6834 #1baf7a #eda100 #e87ba4 #008300 #4a3aa7 #e34948`. Diverging: `#d03b3b / #f0efec / #2a78d6`.
-- Eyes: cobalt, gold, emerald, violet, garnet, peacock teal, `#8c6a2b` bronze, muted. Diverging: garnet / `#e3ebe8` / cobalt.
+- Classique light: `#2a78d6 #eb6834 #19a472 #c48500 #e46595 #008300 #4a3aa7 #e34948`. Diverging: `#d03b3b / #f0efec / #2a78d6`.
+- Eyes: cobalt, `#b88d2a` chart gold (Ocellus Gold deepened for 3:1 on white), emerald, violet, garnet, peacock teal, `#8c6a2b` bronze, muted. Diverging: garnet / `#e3ebe8` / cobalt.
 - Metro: cobalt, scarlet, amber, green, violet, teal, porcelain, muted. Diverging: scarlet / `#34447a` / cobalt.
-- Billets: 20 blue, 10 red, 50 orange, 100 green, 500 violet, 200 yellow, 5 grey, ink. Diverging: red / `#e4e7eb` / blue.
+- Billets: 20 blue, 10 red, `#d67d26` (50 orange, deepened), 100 green, 500 violet, `#b28f22` (200 yellow, deepened), 5 grey, ink. Diverging: red / `#e4e7eb` / blue.
 - Paper: navy, burgundy, `#5e7f3e` olive, `#b8860b` dark gold, `#6b4e9b` violet, secondary ink, `#a0522d` sienna, `#8a8f98` grey. Diverging: `#9b1c1c` / `#e8e6e0` / navy.
+
+Every series holds at least 3:1 against its chart surface (WCAG 1.4.11): a hue that does not is deepened in the chart palette only, the world's token keeps its value. Each palette also carries a 7-step sequential `ramp` (heatmaps, 3D surfaces; built from the world's accent, its low end receding into the surface) and a 5-step `divergingRamp` (accent for lower, critical for higher, the diverging midpoint between). Classique keeps its original blue ramps. Chart tooltips take the world's `--shadow` and `--radius-sm`, so paper's are flat and square. With `prefers-reduced-motion: reduce`, charts render without animation.
 
 ## Typography
 
@@ -363,7 +365,7 @@ Depth is one token, `--shadow`, applied to `.card`. Each world chooses how much 
 
 ## Shapes
 
-Corners are a per-world pair, `--radius` for cards and `--radius-sm` for controls and nav links: Classique 10/6, eyes 8/5, metro 6/4, billets 3/2, paper 0/2. Badges and chips stay pill-shaped (999px) in every world, and segmented buttons keep 4px. World-specific forms: the eyes brand mark becomes a circle with a concentric gradient (pupil, cobalt, emerald, gold); the metro brand mark is a scarlet roundel; billets and paper brand marks are near-square blocks in ink and rubric. Paper replaces the card box with a 1.5px ink top rule and a 0.5px hairline under the head (0.5px for stat tiles). Tables in paper are booktabs: 1.5px ink rules above and below and a 0.75px rule under the header.
+Corners are a per-world pair, `--radius` for cards and `--radius-sm` for controls and nav links: Classique 10/6, eyes 8/5, metro 6/4, billets 3/2, paper 0/2. Badges and chips stay pill-shaped (999px) in every world, and segmented buttons keep 4px. World-specific forms: the eyes brand mark becomes a circle with a concentric gradient (pupil, cobalt, emerald, gold); the metro brand mark is a scarlet roundel; billets and paper brand marks are near-square blocks in ink and rubric. Paper replaces the card box with a 1.5px ink top rule and a 0.5px hairline under the head (0.5px for stat tiles). Tables in paper are booktabs: 1.5px ink rules above and below and a 0.75px rule under the header. Callouts (`.info-box`, `.error-box`) become a 1.5px left rule in ink (critical ink for errors) with no fill; the Learn contract and quiz take a 1.5px top rule, the takeaways a 1.5px accent left rule.
 
 ## Components
 
@@ -384,7 +386,7 @@ The shared contract lives in `app.css` and is never forked per world. Worlds res
 ### Inputs / Fields
 - **Style:** `.input-wrap` on `--surface-2`, 1px `--border`, `--radius-sm`, 7px 10px padding, tabular numerals, optional muted suffix.
 - **Focus:** the border turns `--accent` with a 3px `--accent-soft` ring (0.12s border transition).
-- **Segmented control:** a `--surface-2` track. The active segment is `--surface-1` with a 1px `--border-strong` ring.
+- **Segmented control:** a `--surface-2` track. The active segment is `--surface-1` with a 1px `--border-strong` ring. A label is never cut: a single word keeps its full width, a longer label wraps onto two lines, and the control wraps onto a second row before it widens a form (`a11y.css`). In a page head above 720px it keeps its natural width on one line.
 - **Tabs and sub-navigation:** a 2px bottom bar in `--accent`. Eyes paints it rail teal; billets paints it the section `--line`.
 
 ### Navigation

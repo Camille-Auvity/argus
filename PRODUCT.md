@@ -19,7 +19,7 @@ Argus is a quant pricing, risk and research platform. A Python engine (`qplat/`)
 
 ## Positioning
 
-Every model is tested against a published reference (Haug, Kemna-Vorst, Derman-Kamal, DeMiguel 1/N, Moreira-Muir Table I, CBOE VIX), runs on real market data refreshed hourly, and the full Python engine runs in the visitor's browser through Pyodide: no server, nothing faked. Each block ships with formulas (`docs/METHODOLOGIE.md`), tests (513) and a French explainer page.
+Every model is tested against a published reference (Haug, Kemna-Vorst, Derman-Kamal, DeMiguel 1/N, Moreira-Muir Table I, CBOE VIX), runs on real market data refreshed hourly, and the full Python engine runs in the visitor's browser through Pyodide: no server, nothing faked. Each block ships with formulas (`docs/METHODOLOGIE.md`), tests (516) and a French explainer page.
 
 ## Operating Context
 
@@ -43,7 +43,7 @@ Every model is tested against a published reference (Haug, Kemna-Vorst, Derman-K
 ## Evidence on Hand
 
 - Replicated results: Moreira-Muir Table I (market alpha 4.9 %, beta 0.60, appraisal ratio 0.33 on 1926-2015), DeMiguel et al. 1/N, Derman-Kamal hedging error, course binomial example (10.714 / 11.820), VIX recomputation (median gap 0.43 pt vs official), Heston smile replication = Heston expected variance to 1e-4.
-- 513 automated tests; methodology document with 26 sections.
+- 516 automated tests; methodology document with 26 sections.
 - No testimonials, users, press or employer endorsements exist; never invent them.
 
 ## Product Principles

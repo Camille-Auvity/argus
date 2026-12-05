@@ -2256,7 +2256,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 513 tests*
+*Folder: `tests/` — 516 tests*
 
 | Reference | Check |
 |---|---|

@@ -22,19 +22,25 @@
     <meta name="twitter:card" content="summary_large_image" />
     <script>
       // apply the saved theme before first paint (no flash)
-      try {
-        const t = localStorage.getItem("qplat-theme");
+      // storage can be blocked (cookies refused, some private modes): every read and write is guarded on its own,
+      // so that ?design= and ?lang= still apply to this page
+      (function () {
+        var store = function (k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
+        var params = new URLSearchParams(location.search);
+        var t = store("qplat-theme");
         if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
         // ?design=eyes|metro|billets|paper|classic opens (and remembers) a design: shareable links
-        const q = new URLSearchParams(location.search).get("design");
-        if (q && /^(classic|eyes|metro|billets|paper)$/.test(q)) localStorage.setItem("argus-design", q);
+        var q = params.get("design");
+        var design = q && /^(classic|eyes|metro|billets|paper)$/.test(q) ? q : null;
+        if (design) store("argus-design", design);
         // language: ?lang=en|fr, then the saved choice, else English (keep in sync with DEFAULT_LANG in src/lib/i18n.tsx)
-        const ql = new URLSearchParams(location.search).get("lang");
-        if (ql === "en" || ql === "fr") localStorage.setItem("argus-lang", ql);
-        document.documentElement.lang = localStorage.getItem("argus-lang") === "fr" ? "fr" : "en";
+        var ql = params.get("lang");
+        var lang = ql === "en" || ql === "fr" ? ql : null;
+        if (lang) store("argus-lang", lang);
+        document.documentElement.lang = (lang || store("argus-lang")) === "fr" ? "fr" : "en";
         // default design for a first visit: « Les cent yeux » (keep in sync with DEFAULT_DESIGN in src/lib/theme.tsx)
-        document.documentElement.dataset.design = localStorage.getItem("argus-design") || "eyes";
-      } catch (e) {}
+        document.documentElement.dataset.design = design || store("argus-design") || "eyes";
+      })();
     </script>
   </head>
   <body>

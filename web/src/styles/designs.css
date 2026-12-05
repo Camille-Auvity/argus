@@ -253,6 +253,32 @@
   border-bottom: 0.75px solid var(--text-primary);
 }
 :root[data-design="paper"] table.data tbody tr:hover td { background: var(--surface-2); }
+/* no boxes on paper (revue 2026-12-04, partie 5, U2): callouts become rules, as in a printed working paper */
+:root[data-design="paper"] .info-box,
+:root[data-design="paper"] .error-box {
+  border: 0;
+  border-left: 1.5px solid var(--text-primary);
+  border-radius: 0;
+  background: transparent;
+  padding: 2px 0 2px 14px;
+}
+:root[data-design="paper"] .error-box { border-left-color: var(--critical-ink); }
+:root[data-design="paper"] .lesson-contract,
+:root[data-design="paper"] .lesson-quiz {
+  border: 0;
+  border-top: 1.5px solid var(--text-primary);
+  border-radius: 0;
+  background: transparent;
+  padding-left: 0;
+  padding-right: 0;
+}
+:root[data-design="paper"] .lesson-takeaways {
+  border: 0;
+  border-left: 1.5px solid var(--accent);
+  border-radius: 0;
+  background: transparent;
+  padding: 4px 0 4px 18px;
+}
 
 /* collapsed icon rail (same breakpoint as app.css): section labels stay hidden in every design */
 @media (max-width: 1080px) {

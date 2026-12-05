@@ -2256,7 +2256,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 513 tests*
+*Dossier : `tests/` — 516 tests*
 
 | Référence | Vérification |
 |---|---|

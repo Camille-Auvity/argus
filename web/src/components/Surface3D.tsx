@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { pct } from "../lib/format";
 import { tr } from "../lib/i18n";
-import { useTheme, type ChartPalette, type ThemeMode } from "../lib/theme";
+import type { ChartPalette } from "../lib/theme";
 import { EChart } from "./EChart";
 import { Skeleton } from "./ui";
 
@@ -9,13 +9,6 @@ import { Skeleton } from "./ui";
 
 let glLoaded: Promise<unknown> | null = null;
 const loadGl = () => (glLoaded ??= import("echarts-gl"));
-
-const RAMP: Record<ThemeMode, string[]> = {
-  light: ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"],
-  dark: ["#0d366b", "#184f95", "#256abf", "#3987e5", "#6da7ec", "#9ec5f4", "#cde2fb"],
-};
-// diverging ramp for a change of surface: blue = lower vol, red = higher vol
-const DIVERGING = ["#184f95", "#6da7ec", "#e8e8e8", "#f08a6c", "#b3261e"];
 
 interface Props {
   moneyness: number[];             // x: K/F
@@ -29,7 +22,6 @@ interface Props {
 
 export function Surface3D({ moneyness, days, z, height = 480, diverging = false, zName, ariaLabel }: Props) {
   const [ready, setReady] = useState(false);
-  const { mode } = useTheme();
   useEffect(() => {
     let live = true;
     loadGl().then(() => live && setReady(true));
@@ -70,7 +62,7 @@ export function Surface3D({ moneyness, days, z, height = 480, diverging = false,
       },
       visualMap: {
         show: true, dimension: 2, min: lo, max: hi, calculable: true, right: 0, top: "middle", itemHeight: 200,
-        inRange: { color: diverging ? DIVERGING : RAMP[mode] }, textStyle: { color: p.textSecondary },
+        inRange: { color: diverging ? p.divergingRamp : p.ramp }, textStyle: { color: p.textSecondary },
         formatter: (v: number) => fmtZ(v),
       },
       xAxis3D: { type: "value", min: moneyness[0], max: moneyness[moneyness.length - 1], ...axis("K/F", (v) => v.toFixed(2)) },
@@ -87,7 +79,7 @@ export function Surface3D({ moneyness, days, z, height = 480, diverging = false,
         itemStyle: { opacity: 0.95 },
       }],
     };
-  }, [moneyness, days, z, diverging, mode, zName]);
+  }, [moneyness, days, z, diverging, zName]);
 
   if (!ready) return <Skeleton height={height} />;
   return <EChart option={option} height={height} ariaLabel={ariaLabel} />;

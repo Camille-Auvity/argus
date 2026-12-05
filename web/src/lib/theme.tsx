@@ -28,7 +28,15 @@ export interface ChartPalette {
   diverging: [string, string, string];
   /** chart typography (mirrors the design's --font) */
   font: string;
+  /** sequential ramp (7 steps) for heatmaps and surfaces, its low end receding into the surface */
+  ramp: string[];
+  /** diverging ramp (5 steps) for a change of surface: accent = lower, critical = higher */
+  divergingRamp: string[];
 }
+
+// Classique's ramps (blue), as they were drawn before the worlds existed
+const CLASSIC_RAMP = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"];
+const CLASSIC_DIVERGING = ["#184f95", "#6da7ec", "#e8e8e8", "#f08a6c", "#b3261e"];
 
 const PALETTES: Record<ThemeMode, ChartPalette> = {
   dark: {
@@ -43,46 +51,58 @@ const PALETTES: Record<ThemeMode, ChartPalette> = {
     critical: "#e66767",
     diverging: ["#e66767", "#383835", "#3987e5"],
     font: "Inter Variable, system-ui, sans-serif",
+    ramp: [...CLASSIC_RAMP].reverse(),
+    divergingRamp: CLASSIC_DIVERGING,
   },
   light: {
     surface: "#fcfcfb",
     text: "#0b0b0b",
     textSecondary: "#52514e",
-    muted: "#898781",
+    muted: "#6f6d68",
     grid: "#e1e0d9",
     axis: "#c3c2b7",
-    series: ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948"],
+    series: ["#2a78d6", "#eb6834", "#19a472", "#c48500", "#e46595", "#008300", "#4a3aa7", "#e34948"],
     good: "#0ca30c",
     critical: "#d03b3b",
     diverging: ["#d03b3b", "#f0efec", "#2a78d6"],
     font: "Inter Variable, system-ui, sans-serif",
+    ramp: CLASSIC_RAMP,
+    divergingRamp: CLASSIC_DIVERGING,
   },
 };
 
 const DESIGN_PALETTES: Record<Exclude<Design, "classic">, ChartPalette> = {
   eyes: {
     surface: "#ffffff", text: "#0b1f24", textSecondary: "#3a5157", muted: "#546a6f", grid: "#e3ebe8", axis: "#b9c9c4",
-    series: ["#1f4fd1", "#c99a2e", "#1e8a5a", "#5b3fa8", "#b23a48", "#0e7c86", "#8c6a2b", "#546a6f"],
+    series: ["#1f4fd1", "#b88d2a", "#1e8a5a", "#5b3fa8", "#b23a48", "#0e7c86", "#8c6a2b", "#546a6f"],
     good: "#1e8a5a", critical: "#b23a48", diverging: ["#b23a48", "#e3ebe8", "#1f4fd1"],
     font: "Hanken Grotesk Variable, system-ui, sans-serif",
+    ramp: ["#d7dff7", "#aec0ee", "#829ce5", "#5076db", "#1f4fd1", "#183ea3", "#122e79"],
+    divergingRamp: ["#1a43b2", "#819ddc", "#e3ebe8", "#ca9298", "#a03441"],
   },
   metro: {
     surface: "#16234a", text: "#f4f1e8", textSecondary: "#c9c6bc", muted: "#9aa3bd", grid: "#223163", axis: "#34447a",
     series: ["#4d8bf0", "#e5484d", "#f2a541", "#2ba84a", "#a78bfa", "#35c2c1", "#f4f1e8", "#9aa3bd"],
     good: "#2ba84a", critical: "#e5484d", diverging: ["#e5484d", "#34447a", "#4d8bf0"],
     font: "Red Hat Text Variable, system-ui, sans-serif",
+    ramp: ["#26427c", "#32579d", "#3e6ec2", "#4d8bf0", "#82aef4", "#afcbf8", "#d8e5fc"],
+    divergingRamp: ["#8bb4f5", "#4d8bf0", "#34447a", "#e5484d", "#ee888b"],
   },
   billets: {
-    surface: "#ffffff", text: "#1c2230", textSecondary: "#454b57", muted: "#6a6f78", grid: "#e4e7eb", axis: "#c0c7ce",
-    series: ["#2f5da8", "#c8423b", "#d9812b", "#2e8b57", "#7b4b94", "#c9a227", "#8a8d91", "#1c2230"],
+    surface: "#ffffff", text: "#1c2230", textSecondary: "#454b57", muted: "#6a6f78", grid: "#e4e7eb", axis: "#c4c8c1",
+    series: ["#2f5da8", "#c8423b", "#d67d26", "#2e8b57", "#7b4b94", "#b28f22", "#8a8d91", "#1c2230"],
     good: "#2e8b57", critical: "#c8423b", diverging: ["#c8423b", "#e4e7eb", "#2f5da8"],
     font: "Public Sans Variable, system-ui, sans-serif",
+    ramp: ["#dae2ef", "#b4c5e0", "#8ba4ce", "#5d81bb", "#2f5da8", "#254983", "#1b3661"],
+    divergingRamp: ["#284f8f", "#8aa2ca", "#e4e7eb", "#d69493", "#b43b35"],
   },
   paper: {
     surface: "#fcfcfa", text: "#16181d", textSecondary: "#3f434c", muted: "#6b6f78", grid: "#e8e6e0", axis: "#16181d",
     series: ["#2b4c7e", "#7a1f2b", "#5e7f3e", "#b8860b", "#6b4e9b", "#3f434c", "#a0522d", "#8a8f98"],
     good: "#2f6b3f", critical: "#9b1c1c", diverging: ["#9b1c1c", "#e8e6e0", "#2b4c7e"],
     font: "Source Serif 4 Variable, Georgia, serif",
+    ramp: ["#d9dfe8", "#b3bfd1", "#889bb7", "#5a739a", "#2b4c7e", "#223b62", "#192c49"],
+    divergingRamp: ["#25416b", "#8a99af", "#e8e6e0", "#c2817e", "#8c1919"],
   },
 };
 

@@ -57,7 +57,10 @@ function withBase(opt: EOption, p: ChartPalette): EOption {
   };
   const merge = (axis: unknown) =>
     Array.isArray(axis) ? axis.map((a) => deepMerge(axisStyle, a)) : axis ? deepMerge(axisStyle, axis) : axis;
+  const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   return {
+    // reduced motion: charts appear without their entry and update animations
+    animation: !still,
     animationDuration: 300,
     textStyle: { fontFamily: p.font, color: p.textSecondary },
     grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
@@ -71,7 +74,8 @@ function withBase(opt: EOption, p: ChartPalette): EOption {
         borderColor: p.axis,
         borderWidth: 1,
         textStyle: { color: p.text, fontSize: 12 },
-        extraCssText: "box-shadow: 0 6px 20px rgba(0,0,0,.25); border-radius: 8px;",
+        // the world's own depth and corners (One Shadow Rule): paper gets neither a shadow nor a rounded box
+        extraCssText: "box-shadow: var(--shadow); border-radius: var(--radius-sm);",
         axisPointer: { lineStyle: { color: p.muted, type: "dashed" }, crossStyle: { color: p.muted } },
       },
       (opt as Record<string, unknown>).tooltip ?? { trigger: "axis" },

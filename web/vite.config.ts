@@ -28,10 +28,10 @@ const spaFallback = (): Plugin => ({
     copyFileSync(index, resolve(dist, "404.html"));
     const routes = appRoutes(readFileSync(resolve(__dirname, "src/main.tsx"), "utf8"));
     for (const route of routes) {
-      // a route that is also a folder (models/ holds models/heston.html) gets models/index.html too, whichever of
-      // models.html and models/index.html the host resolves first
-      const parent = routes.some((r) => r.startsWith(`${route}/`));
-      for (const file of parent ? [`${route}.html`, `${route}/index.html`] : [`${route}.html`]) {
+      // route.html serves /route; route/index.html serves /route/ (a trailing slash, as some sites and mail clients
+      // add), which would otherwise be answered by 404.html with an HTTP 404. A route that is also a folder
+      // (models/ holds models/heston.html) needs both anyway, whichever the host resolves first.
+      for (const file of [`${route}.html`, `${route}/index.html`]) {
         const target = resolve(dist, file);
         mkdirSync(dirname(target), { recursive: true });
         copyFileSync(index, target);

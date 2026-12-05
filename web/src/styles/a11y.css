@@ -53,3 +53,40 @@ summary:focus-visible,
     text-overflow: clip;
   }
 }
+
+/* every width: a segmented label is never cut (revue 2026-12-04, partie 5, U1). Buttons keep equal shares when there
+   is room; a single word keeps its full width and a label of several words wraps onto two lines. If even that does
+   not fit, the control wraps onto a second row rather than widening the form. */
+.segmented {
+  flex-wrap: wrap;
+}
+.segmented button {
+  min-width: min-content;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+/* reduced motion, shared by every world (U7): loaders and progress bars stop moving; a static fill or icon remains */
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .spin {
+    animation: none;
+  }
+  .busy,
+  .boot-bar span {
+    transition: none;
+  }
+}
+/* in a page head there is room (above 720px): the toggle takes its natural width on one line, the subtitle beside it
+   wraps instead */
+@media (min-width: 721px) {
+  .page-head > .segmented {
+    flex-shrink: 0;
+  }
+  .page-head > .segmented button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}
