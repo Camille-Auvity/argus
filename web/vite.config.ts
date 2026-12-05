@@ -1,14 +1,42 @@
-import { copyFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
-// GitHub Pages serves 404.html for unknown paths: make it the app so deep links work.
+/** Every route of the app, read from the <Route path=...> elements of main.tsx (nested routes included). */
+export function appRoutes(source: string): string[] {
+  const routes: string[] = [];
+  const parents: string[] = [];
+  for (const line of source.split("\n")) {
+    if (/<\/Route>/.test(line)) parents.pop();
+    const m = line.match(/<Route\s+path="([^"]+)"/);
+    if (!m || m[1] === "*") continue;
+    const path = m[1].startsWith("/") ? m[1] : `${parents[parents.length - 1] ?? ""}/${m[1]}`;
+    if (path !== "/") routes.push(path.replace(/^\//, ""));
+    if (!/\/>\s*$/.test(line)) parents.push(path);         // an opening <Route ...> holds child routes
+  }
+  return routes;
+}
+
+// GitHub Pages: the app at every route, so that a deep link answers 200 (models/heston.html serves /models/heston),
+// and at 404.html for any other path.
 const spaFallback = (): Plugin => ({
-  name: "spa-404-fallback",
+  name: "spa-routes",
   closeBundle() {
     const dist = resolve(__dirname, "dist");
-    copyFileSync(resolve(dist, "index.html"), resolve(dist, "404.html"));
+    const index = resolve(dist, "index.html");
+    copyFileSync(index, resolve(dist, "404.html"));
+    const routes = appRoutes(readFileSync(resolve(__dirname, "src/main.tsx"), "utf8"));
+    for (const route of routes) {
+      // a route that is also a folder (models/ holds models/heston.html) gets models/index.html too, whichever of
+      // models.html and models/index.html the host resolves first
+      const parent = routes.some((r) => r.startsWith(`${route}/`));
+      for (const file of parent ? [`${route}.html`, `${route}/index.html`] : [`${route}.html`]) {
+        const target = resolve(dist, file);
+        mkdirSync(dirname(target), { recursive: true });
+        copyFileSync(index, target);
+      }
+    }
   },
 });
 

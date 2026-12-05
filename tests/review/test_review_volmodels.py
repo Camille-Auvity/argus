@@ -16,7 +16,7 @@ import pytest
 from scipy.stats import norm
 
 from qplat.curves import FlatCurve
-from qplat.models.heston import BOUNDS_HI, BOUNDS_LO, HestonParams, calibrate_heston, heston_call_prices, heston_implied_vols
+from qplat.models.heston import HestonParams, heston_call_prices
 from qplat.models.svi import LocalVolPathModel, SviSlice, VolSurface, durrleman_g, fit_svi_slice
 from qplat.pricers.black_scholes import bs_price, implied_volatility_vec
 from qplat.pricers.variance import listed_variance, replicate_variance
@@ -50,28 +50,6 @@ def test_cboe_strip_stops_after_two_consecutive_zero_bids():
     # no puts with lower strikes are considered for inclusion" (same for calls)
     assert lr.strikes.min() == 80.0
     assert lr.strikes.max() == 120.0
-
-
-# --------------------------------------------------------------------------- 4. Heston : calibration en butée
-
-@pytest.mark.xfail(strict=True, reason="revue 2026-12-04 : une calibration dont un paramètre finit sur sa borne est "
-                                       "rendue avec success=True, sans aucun indicateur de butée")
-def test_heston_calibration_flags_parameters_stuck_on_a_bound():
-    true = HestonParams(0.05, 4.0, 0.06, 4.5, -0.6)          # vol of vol beyond the calibration box (sigma <= 3)
-    strikes, ts, types, ivs = [], [], [], []
-    for t in (0.1, 0.25, 0.5, 1.0, 1.5):
-        ks = 100 * np.exp(np.linspace(-0.3, 0.2, 12) * np.sqrt(t) * 1.5)
-        v = heston_implied_vols(100, ks, t, 0.03, 0.01, true)
-        ok = np.isfinite(v)
-        strikes += list(ks[ok])
-        ts += [t] * int(ok.sum())
-        types += ["put" if k < 100 else "call" for k in ks[ok]]
-        ivs += list(v[ok])
-    res = calibrate_heston(100, strikes, ts, types, ivs, [0.03] * len(strikes), 0.01)
-    x = res.params.as_array()
-    on_bound = bool(np.any((x - BOUNDS_LO) < 1e-6) or np.any((BOUNDS_HI - x) < 1e-6))
-    assert on_bound                                          # the optimiser is pinned on the box...
-    assert not res.success or getattr(res, "at_bounds", None)  # ...and the result must say so
 
 
 # --------------------------------------------------------------------------- 5. Heston : limites numériques

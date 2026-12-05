@@ -75,7 +75,8 @@ def heston(ticker: str):
                     "demi_vie_ans": 0.6931 / p.kappa},
         "quality": {"rmse_vol": fit.result.rmse_vol, "max_error_vol": fit.result.max_error_vol,
                     "n_points": fit.result.n_points, "n_evaluations": fit.result.n_evaluations,
-                    "elapsed_s": fit.elapsed_s, "success": fit.result.success},
+                    "elapsed_s": fit.elapsed_s, "success": fit.result.success,
+                    "at_bounds": list(fit.result.at_bounds)},
         "curves": fit.curves,
     }
     out["provenance"] = prov.heston(ticker, asof, spot, q, fit)

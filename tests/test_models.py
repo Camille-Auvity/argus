@@ -4,7 +4,7 @@ import pytest
 from qplat.curves import FlatCurve
 from qplat.instruments import Autocallable, BarrierOption, EuropeanOption
 from qplat.models.heston import (
-    HestonParams, HestonPathModel, HestonPricer, calibrate_heston, heston_call_prices, heston_implied_vols,
+    BOUNDS_HI, BOUNDS_LO, HestonParams, HestonPathModel, HestonPricer, calibrate_heston, heston_call_prices, heston_implied_vols,
     heston_prices,
 )
 from qplat.models.svi import LocalVolPathModel, SviSlice, VolSurface, durrleman_g, fit_svi_slice
@@ -293,3 +293,20 @@ def test_local_vol_mc_reprices_atm_vanilla_on_a_skewed_surface():
     # docs/METHODOLOGIE.md §15.4: 1.5 % in implied vol (3.7 % before the review of 2026-12-04, bug 7, with a coarse k grid)
     assert iv_mc == pytest.approx(iv_surface, rel=0.02)
 
+
+def test_heston_calibration_flags_parameters_stuck_on_a_bound():
+    true = HestonParams(0.05, 4.0, 0.06, 4.5, -0.6)          # vol of vol beyond the calibration box (sigma <= 3)
+    strikes, ts, types, ivs = [], [], [], []
+    for t in (0.1, 0.25, 0.5, 1.0, 1.5):
+        ks = 100 * np.exp(np.linspace(-0.3, 0.2, 12) * np.sqrt(t) * 1.5)
+        v = heston_implied_vols(100, ks, t, 0.03, 0.01, true)
+        ok = np.isfinite(v)
+        strikes += list(ks[ok])
+        ts += [t] * int(ok.sum())
+        types += ["put" if k < 100 else "call" for k in ks[ok]]
+        ivs += list(v[ok])
+    res = calibrate_heston(100, strikes, ts, types, ivs, [0.03] * len(strikes), 0.01)
+    x = res.params.as_array()
+    on_bound = bool(np.any((x - BOUNDS_LO) < 1e-6) or np.any((BOUNDS_HI - x) < 1e-6))
+    assert on_bound                                          # the optimiser is pinned on the box...
+    assert res.at_bounds and "sigma" in res.at_bounds        # ...and the result says so (revue du 2026-12-04)

@@ -930,6 +930,8 @@ $$
 
 Bornes : $v_0, \theta \in [10^{-4}, 1{,}5]$, $\kappa \in [0{,}05, 15]$, $\sigma \in [0{,}01, 3]$, $\rho \in [-0{,}99, 0{,}99]$. Point de départ : $v_0$ et $\theta$ tirés des vols implicites de la plus courte et de la plus longue échéance, $\kappa = 2$, $\sigma = 0{,}6$, $\rho = -0{,}6$.
 
+**Paramètres en butée.** Un paramètre qui finit à moins de $10^{-4}$ fois la largeur de son intervalle d'une borne est signalé. L'optimiseur s'est alors arrêté sur la contrainte et non sur un optimum intérieur : le marché demande une valeur hors du domaine retenu (par exemple $\kappa = 15$ ou $\sigma = 3$ sur un titre très volatil), et le paramètre affiché vaut la borne. La page le dit à côté du paramètre et dans les contrôles ; la calibration n'est pas pour autant déclarée en échec, puisque l'erreur de volatilité reste mesurée et affichée.
+
 La qualité affichée (RMSE et erreur maximale) est l'écart **exact** de volatilité implicite après inversion des prix du modèle. Sur des données synthétiques, la calibration retrouve les paramètres à $10^{-3}$ près en relatif.
 
 ### 14.5 Simulation (exotiques sous Heston)
@@ -1056,6 +1058,8 @@ Chaque position est valorisée avec le pricer adapté :
 
 Pour le theta, un fixing qui tombe pendant le décalage d'un jour est fixé au spot du jour.
 
+**Échéance et flux du jour.** Une option, digitale, barrière ou option de change qui expire à la date de valorisation vaut son payoff au spot du jour (valeur intrinsèque, delta de 0 ou ±1) ; pour une barrière, l'état activé ou désactivé est lu sur le spot du jour, comme le fait la formule fermée avant l'échéance. Une option expirée la veille ou avant ne vaut plus rien dans le book (elle est réglée). Une obligation ne compte plus dans son prix un flux payé à la date de valorisation : ce flux est encaissé, et l'explication du P&L le compte comme tel (section 16.5).
+
 **Caps déjà lancés.** L'échéancier est construit sur les dates du contrat. Les caplets dont le paiement est passé sont ignorés. Le caplet de la période en cours a déjà été fixé, mais les fixings SOFR / Euribor ne sont pas stockés : il est valorisé à sa valeur intrinsèque, avec un fixing approché par le taux de la courbe jusqu'à sa date de paiement.
 
 **Options de change.** Le risque de change est tenu à part du risque actions. Le delta EUR/USD des options de change est affiché séparément du delta cash (qui reste l'exposition actions équivalente), EUR/USD n'entre pas dans la VaR historique et ne subit pas les chocs de spot actions. Il a ses propres chocs de ±2, 5 et 10 %, qui revalorisent les options de change et, de façon cohérente, la conversion en euros de toutes les positions en dollars : un choc $x$ multiplie EUR/USD par $1 + x$ et le taux de conversion USD → EUR par $1/(1 + x)$. Le choc de vol des stress tests translate la vol ATM du smile coté de la position. Le rho additionne les sensibilités aux taux USD et EUR, puisque les chocs de taux translatent les deux courbes. Le vega des caps est exprimé pour 1 % de vol log-normale ou 1 bp de vol normale, selon le modèle.
@@ -1065,7 +1069,8 @@ Pour le theta, un fixing qui tombe pendant le décalage d'un jour est fixé au s
 - **Delta** : nul.
 - **Gamma** : chaque rendement quotidien $r$ ajoute $10^4 r^2 / T$ points de variance. Le P&L d'un mouvement de 1 % vaut donc $N_{var}/T$ (actualisé), un terme exactement quadratique qui entre dans la VaR historique comme un gamma.
 - **Vega** : pour un point de vol implicite sur la durée restante. Le choc de vol des stress tests translate la vol implicite restante ; le choc de spot ne réévalue pas le swap (surface figée), son effet de variance réalisée passe par le gamma.
-- **Theta** : la perte d'une journée sans mouvement. La variance implicite de cette journée n'est pas réalisée : l'acheteur de variance paie ce portage.
+- **Theta** : la variation de valeur d'une journée sans mouvement, à surface inchangée en temps restant. La variance implicite de cette journée n'est pas réalisée : l'acheteur de variance paie ce portage.
+- **Avant la date de départ** : la variance implicite est la variance forward entre le départ $t_1$ et l'échéance $t_2$, $\sigma^2_{fwd} = \big(\sigma^2(t_2)\,t_2 - \sigma^2(t_1)\,t_1\big)/(t_2 - t_1)$. Aucun rendement n'est encore compté : le gamma est nul, et le theta ne fait que rapprocher la date de départ.
 
 Les montants sont convertis en **euros**, avec le dernier taux EUR/USD stocké en base. Les positions sont enregistrées dans la table SQLite `positions` (conditions du contrat en JSON, prix d'entrée par unité).
 
@@ -1082,7 +1087,7 @@ $\Gamma_{1\%}$ est le P&L du terme de gamma pour un mouvement de 1 % du sous-jac
 **Positions CDS.**
 - **CS01** : variation pour +1 bp sur toute la courbe de spreads.
 - **Jump-to-default** : P&L si l'émetteur fait défaut immédiatement, $\pm N(1-R) - V$.
-- **Theta** : portage de la prime sur un jour.
+- **Theta** : valeur un jour plus tard à courbes de spreads et de taux inchangées (roll-down), plus la prime payée sur la journée, $\mp N\,c/360$. La valeur affichée ne contient pas la prime courue : celle-ci est un flux, compté dans le P&L réel (section 16.5).
 - **Rho** : IR01 × 100.
 
 Ces mesures sont agrégées, avec en plus le pire défaut isolé et le nominal net de protection. Une position CDS garde sa courbe de spreads dans ses paramètres. On la met à jour depuis la liste des positions. Le prix d'entrée est conservé, si bien que l'effet de l'écartement ou du resserrement des spreads apparaît dans le P&L.
@@ -1095,6 +1100,8 @@ Chaque scénario est une **revalorisation complète** du book :
 - **Chocs de taux** : translations parallèles de ±50 et ±100 points de base, appliquées à toutes les courbes. Pour les CDS, les spreads cotés sont conservés et la courbe de défaut est re-bootstrapée.
 - **Chocs de spreads de crédit** : translations de −25, +25, +50, +100 et +200 bp de toutes les courbes CDS, avec revalorisation complète.
 - **Chocs de change** : EUR/USD de −10 % à +10 %, qui revalorisent les options de change et la conversion en euros des positions en dollars.
+
+Sous un choc de vol, la vol ATM du smile d'une option de change a le même plancher de 1 % que les vols actions. Une position valorisée dans le cas de base mais qui ne se revalorise pas sous un choc est sortie du P&L de ce scénario et listée sous la grille, avec le choc et l'erreur. Elle n'est jamais comptée à zéro, ce qui afficherait la perte de toute sa valeur.
 
 La VaR historique ne porte que sur les sous-jacents actions ; le change passe par ses propres chocs. Il n'existe pas d'historique public de spreads CDS : le risque de crédit est donc mesuré par les chocs de spreads et le jump-to-default.
 
@@ -1125,6 +1132,8 @@ On compare la revalorisation complète à la clôture précédente et au dernier
 $$
 \text{P\&L} = \underbrace{\Delta_{cash}\, r}_{\text{delta}} + \underbrace{\Gamma_{1\%}\left(\frac{r}{1\%}\right)^2}_{\text{gamma}} + \underbrace{\Theta \cdot \text{jours}}_{\text{theta}} + \text{résiduel}
 $$
+
+Le P&L réel est la variation de valeur **plus les flux encaissés** entre les deux dates : coupons et remboursements des obligations, prime des CDS ($\mp N\,c \cdot \text{jours}/360$). Sans eux, un jour de coupon se lirait comme une perte du coupon. Le theta compte les mêmes flux sur une journée.
 
 Un résiduel faible valide les sensibilités. Un résiduel important signale des effets d'ordre supérieur ou un saut de marché.
 
@@ -2169,7 +2178,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 421 tests*
+*Dossier : `tests/` — 434 tests*
 
 | Référence | Vérification |
 |---|---|
@@ -2186,9 +2195,9 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 | Bootstrap | chaque quote repricée à $10^{-10}$ près |
 | Autocall | cas dégénérés (zéro-coupon, forward prépayé, rappel certain) |
 | Arbre | un nœud recalculé à la main redonne la valeur du moteur, gamma lu sur les nœuds à 10 % de Black-Scholes aux réglages de la page (100 à 2 000 pas, vol jusqu'à 50 %, strike à 1 % du spot), profil gamma d'une américaine régulier |
-| Heston | limite Black-Scholes, parité, Monte Carlo, paramètres retrouvés par la calibration |
+| Heston | limite Black-Scholes, parité, Monte Carlo, paramètres retrouvés par la calibration, paramètre en butée signalé |
 | SVI / Dupire | ajustement retrouvé, vol locale d'une surface plate, détection d'arbitrage calendaire, Monte Carlo sous vol locale (vanille ATM à 28 jours à 2 % près sur une surface SPY), ailes d'un smile QQQ réel sous la borne de Lee et strike de variance sous 40 % |
-| Risques | swap de variance en portefeuille (valeur nulle au strike juste, vega et gamma au départ, variance réalisée d'un swap en cours de vie, choc de vol) ; cap et option de change en portefeuille (cohérence avec les pricers, caplet en cours à sa valeur intrinsèque, choc de vol sur le smile FX) ; CDS en portefeuille (cohérence avec le moteur crédit, symétrie acheteur/vendeur, choc de spreads ≈ CS01, mise à jour des spreads) ; digitale, asiatique et cliquet en portefeuille, fixings passés lus dans l'historique ; valorisation en euros, cohérence Black-Scholes, stress linéaire exact, VaR historique et paramétrique, explication du P&L ; change tenu à part (delta EUR/USD hors du delta cash, choc actions sans effet sur EUR/USD, VaR sur les seuls sous-jacents actions, choc EUR/USD sur l'option et sur la conversion des positions en dollars) |
+| Risques | swap de variance en portefeuille (valeur nulle au strike juste, vega et gamma au départ, variance réalisée d'un swap en cours de vie, choc de vol) ; cap et option de change en portefeuille (cohérence avec les pricers, caplet en cours à sa valeur intrinsèque, choc de vol sur le smile FX) ; CDS en portefeuille (cohérence avec le moteur crédit, symétrie acheteur/vendeur, choc de spreads ≈ CS01, mise à jour des spreads) ; digitale, asiatique et cliquet en portefeuille, fixings passés lus dans l'historique ; valorisation en euros, cohérence Black-Scholes, stress linéaire exact, VaR historique et paramétrique, explication du P&L ; change tenu à part (delta EUR/USD hors du delta cash, choc actions sans effet sur EUR/USD, VaR sur les seuls sous-jacents actions, choc EUR/USD sur l'option et sur la conversion des positions en dollars) ; option à l'échéance du jour à sa valeur intrinsèque, jour de coupon sans perte (flux encaissé), swap de variance qui démarre sans theta ni gamma fantômes, résiduel nul d'un CDS sans mouvement, position en échec sous un choc signalée et non comptée à zéro, plancher de vol des options de change ; API : paramètre manquant et quantité nulle refusés en 422, sous-jacent sans historique sans erreur |
 | Calcul stochastique et Girsanov | variation totale ≈ √(2N/π), variation quadratique → T avec un écart-type √(2/N), sommes d'Itô et au point droit (espérances 0 et T), martingales et non-martingales, Girsanov (E_P[Y] = 1, moyenne θT), échantillonnage préférentiel sans biais avec une variance divisée par plus de 100 hors de la monnaie, grecques Monte Carlo avec échantillonnage préférentiel |
 | Théorie appliquée | exemple du cours (put 10,714 puis 11,820, Δ et B de chaque nœud, Q(S₂ = 96) = 0,46875), autofinancement à chaque nœud, absence d'arbitrage d < R < u, market maker couvert sur tous les chemins, convergence de l'arbre vers Black-Scholes, erreur de couverture en 1/√N (Derman-Kamal), indépendance du drift, P&L à vol réalisée ≠ implicite, backtest synthétique |
 | Monde réel P et risque-neutre Q | Breeden-Litzenberger sur smile plat = lognormale (densité et répartition à 1e-5, moyenne = forward), mode < médiane < moyenne, quantiles décalés de e^{(μ−r)T}, skew : queue gauche plus épaisse à forward inchangé, noyau de prix décroissant si μ > r, erreur standard de μ̂ en σ/√années |

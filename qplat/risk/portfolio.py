@@ -21,6 +21,7 @@ from qplat.core.conventions import year_fraction
 from qplat.pricers.fra import FRA, fra_risk
 from qplat.pricers.swaption import Swaption, swaption_greeks
 from qplat.credit import CDS, cds_risk
+from qplat.credit.cds import cds_value
 from qplat.fx import FXMarket, build_smile, gk_greeks
 from qplat.pricers.capfloor import strip_value
 from qplat.curves.rate_curve import RateCurve
@@ -171,6 +172,14 @@ def describe(p: Position) -> str:
     return p.kind
 
 
+def safe_describe(p: Position) -> str:
+    """`describe`, or the bare kind and ticker when a parameter is missing (the error is reported by the valuation)."""
+    try:
+        return describe(p)
+    except (KeyError, TypeError, ValueError):
+        return " ".join(x for x in (p.kind, p.ticker or "") if x)
+
+
 def _autocall_times(snapshot: MarketSnapshot, q: dict) -> tuple[float, ...]:
     start = date.fromisoformat(q["start_date"])
     elapsed = year_fraction(start, snapshot.valuation_date)
@@ -224,17 +233,37 @@ def _seasoned_cliquet(p: Position, m: MarketSnapshot, common: dict) -> CliquetOp
     return inst
 
 
-def bond_cashflows(q: dict, valuation: date) -> tuple[np.ndarray, np.ndarray]:
-    """Remaining cash flows of a dated bond. Coupons are rolled back from maturity and not adjusted (full coupon);
-    a payment falling on a weekend or holiday is made on the following business day (Treasury / OAT convention)."""
+def bond_payments(q: dict, after: date) -> list[tuple[date, float]]:
+    """Payment dates and amounts of a dated bond from a few days before `after`. Coupons are rolled back from
+    maturity and not adjusted (full coupon); a payment falling on a weekend or holiday is made on the following
+    business day (Treasury / OAT convention)."""
     maturity, f, face = date.fromisoformat(q["maturity"]), int(q.get("frequency", 2)), q.get("face", 100.0)
     cal = PAYMENT_CALENDAR[q["currency"]]
-    due = roll_back(valuation - timedelta(days=15), maturity, f)
-    pay = [adjust(d, cal, Roll.FOLLOWING) for d in due]
-    times = np.array([year_fraction(valuation, d) for d in pay])
-    amounts = np.array([face * q["coupon_rate"] / f + (face if d == maturity else 0.0) for d in due])
+    due = roll_back(after - timedelta(days=15), maturity, f)
+    return [(adjust(d, cal, Roll.FOLLOWING), face * q["coupon_rate"] / f + (face if d == maturity else 0.0)) for d in due]
+
+
+def bond_cashflows(q: dict, valuation: date) -> tuple[np.ndarray, np.ndarray]:
+    """Remaining cash flows of a dated bond. A flow paid on the valuation date is already received: it is no longer
+    in the price and shows in the P&L as cash (`cash_received`)."""
+    pays = bond_payments(q, valuation)
+    times = np.array([year_fraction(valuation, d) for d, _ in pays])
+    amounts = np.array([a for _, a in pays])
     keep = times > 0
     return times[keep], amounts[keep]
+
+
+def cash_received(p: Position, start: date, end: date, fx: float) -> float:
+    """Cash paid to the holder in (start, end], base currency: bond coupons and redemptions, and the premium accrued
+    by a CDS (paid by the protection buyer, ACT/360). Prices are clean of these flows, so a day's P&L is the change in
+    value plus this cash; without it a coupon date reads as a loss of the coupon."""
+    q = p.params
+    if p.kind == "bond":
+        return p.quantity * fx * sum(a for d, a in bond_payments(q, start) if start < d <= end)
+    if p.kind == "cds":
+        days = (min(end, date.fromisoformat(q["maturity"])) - start).days
+        return -p.quantity * fx * q["coupon_bp"] * 1e-4 * max(days, 0) / 360.0
+    return 0.0
 
 
 def capfloor_schedule(q: dict, valuation: date) -> tuple[np.ndarray, np.ndarray]:
@@ -252,6 +281,27 @@ def capfloor_schedule(q: dict, valuation: date) -> tuple[np.ndarray, np.ndarray]
         dates = [start + timedelta(days=round((end - start).days * i / n)) for i in range(n + 1)]
     t = np.array([(d - valuation).days / 365 for d in dates])
     return t[1:-1], t[2:]
+
+
+def _payoff_today(p: Position, spot: float) -> tuple[float, float]:
+    """Value and delta (0 or ±1 share) of an option, digital or barrier that expires on the valuation date. For a
+    barrier, the knock-in / knock-out state is read on today's spot, as the closed-form pricer reads it before expiry
+    (crossings of past days are not tracked)."""
+    q = p.params
+    phi = 1 if q["option_type"] == "call" else -1
+    itm = phi * (spot - q["strike"]) > 0
+    if p.kind == "digital":
+        if q.get("digital_kind", "cash-or-nothing") == "cash-or-nothing":
+            return (q.get("cash", 1.0) if itm else 0.0), 0.0
+        return (spot if itm else 0.0), (1.0 if itm else 0.0)
+    value, delta = max(phi * (spot - q["strike"]), 0.0), (phi if itm else 0.0)
+    if p.kind == "barrier":
+        H, kind = q["barrier"], q["barrier_type"]
+        crossed = spot <= H if kind.startswith("down") else spot >= H
+        alive = crossed if kind.endswith("in") else not crossed
+        if not alive:
+            return (q.get("rebate", 0.0) if kind.endswith("out") else 0.0), 0.0
+    return value, delta
 
 
 def _value_capfloor(p: Position, m: MarketSnapshot, ccy: str, scale: float, result) -> Valuation:
@@ -280,13 +330,18 @@ def _value_fx_option(p: Position, m: MarketSnapshot, scale: float, fx: float, re
     """EUR/USD option, quantity = EUR notional, priced on its quoted smile (ATM / RR / BF) at its strike."""
     q = p.params
     T = _T(m, q["expiry"])
-    if T <= 0:
-        return result(0.0)
     spot = m.spots[p.ticker]
-    rd, rf = float(m.curves["USD"].zero_rate(T)), float(m.curves["EUR"].zero_rate(T))
-    smile = build_smile(FXMarket(spot, T, rd, rf), q["atm"] + m.vol_shift, q.get("rr25", 0.0), q.get("bf25", 0.0))
-    vol = smile.vol(q["strike"]) or q["atm"] + m.vol_shift
     phi = 1 if q["option_type"] == "call" else -1
+    if T < 0:
+        return result(0.0)
+    if T == 0:                                       # expires today: worth its intrinsic value
+        itm = phi * (spot - q["strike"]) > 0
+        return result(max(phi * (spot - q["strike"]), 0.0), delta=phi * itm * p.quantity,
+                      delta_cash_base=phi * itm * spot * scale)
+    rd, rf = float(m.curves["USD"].zero_rate(T)), float(m.curves["EUR"].zero_rate(T))
+    atm = max(q["atm"] + m.vol_shift, 0.01)          # same 1 % floor as the equity vols under a vol shock
+    smile = build_smile(FXMarket(spot, T, rd, rf), atm, q.get("rr25", 0.0), q.get("bf25", 0.0))
+    vol = smile.vol(q["strike"]) or atm
     g = gk_greeks(spot, q["strike"], T, rd, rf, vol, phi)
     return result(
         g.price,
@@ -314,24 +369,39 @@ def _value_variance_swap(p: Position, m: MarketSnapshot, ccy: str, scale: float,
     if remaining <= 0 or T_total <= 0:
         return result(0.0)
     elapsed = max((m.valuation_date - start).days / 365, 0.0)
+    lead = max((start - m.valuation_date).days / 365, 0.0)
     fv = m.fair_variance.get(p.ticker)
-    implied = math.sqrt(fv(remaining)) if fv else m.vols[p.ticker](remaining)
-    implied = max(implied + m.vol_shift, 1e-4)
+
+    def total_var(t):
+        return (fv(t) if fv else m.vols[p.ticker](t) ** 2) * t
+
     realized = 0.0
     if elapsed > 0 and m.price_range is not None:
         closes = m.price_range(p.ticker, start, m.valuation_date)
         if len(closes) > 2:
             realized = math.sqrt(realized_variance(closes))
         else:
-            realized = implied
-    df = float(m.curves[ccy].discount(remaining))
-    v = value_variance_swap(1.0, q["strike_vol"], implied, T_total, elapsed, realized, df)
-    # each daily return r adds 1e4 r^2 / T_total variance points: the P&L of a 1% move is N_var / T_total (gamma)
-    gamma_1pct = df * v.variance_notional * 1e4 * 0.01**2 / T_total
-    # one day later with no move: the day's realised variance is zero, the remaining implied part shrinks
-    dt = 1 / 365
-    later = value_variance_swap(1.0, q["strike_vol"], implied, T_total, elapsed + dt,
-                                math.sqrt(realized**2 * elapsed / (elapsed + dt)) if elapsed > 0 else 0.0, df)
+            realized = math.sqrt(total_var(remaining) / remaining)
+
+    def value_after(dt: float):
+        """Value `dt` years later with no move and the same market (vol term structure in time to maturity): the
+        days that pass realise no variance; before the start date they only bring the start closer."""
+        rem, ld = remaining - dt, max(lead - dt, 0.0)
+        el = elapsed + max(dt - lead, 0.0)
+        if ld > 0:          # not started yet: forward variance between the start date and maturity
+            implied = math.sqrt(max(total_var(rem) - total_var(ld), 0.0) / (rem - ld))
+        else:
+            implied = math.sqrt(total_var(rem) / rem)
+        implied = max(implied + m.vol_shift, 1e-4)
+        rv = math.sqrt(realized**2 * elapsed / el) if el > 0 else 0.0
+        df = float(m.curves[ccy].discount(rem))
+        return value_variance_swap(1.0, q["strike_vol"], implied, T_total, el, rv, df), df
+
+    v, df = value_after(0.0)
+    # each daily return r adds 1e4 r^2 / T_total variance points: the P&L of a 1% move is N_var / T_total (gamma);
+    # before the start date a move is not counted in the realised variance
+    gamma_1pct = df * v.variance_notional * 1e4 * 0.01**2 / T_total if lead == 0 else 0.0
+    later = value_after(1 / 365)[0] if remaining > 1 / 365 else v
     return result(v.value, vega_base=v.vega * scale, gamma_cash_base=gamma_1pct * scale,     # vega per vol point
                   theta_base=(later.value - v.value) * scale)
 
@@ -341,7 +411,7 @@ def value_position(p: Position, m: MarketSnapshot, mc_paths: int = 20_000) -> Va
     q = p.params
     mult = float(q.get("multiplier", 1.0))
     if p.kind in ("bond", "cds", "capfloor", "fra", "swaption"):
-        ccy = q["currency"]
+        ccy = q.get("currency", "")
     else:
         ccy = m.currencies.get(p.ticker, "USD")
     fx = m.fx_to_base.get(ccy, 1.0)
@@ -352,9 +422,11 @@ def value_position(p: Position, m: MarketSnapshot, mc_paths: int = 20_000) -> Va
     def result(unit_price: float, **greeks) -> Valuation:
         mv = unit_price * p.quantity * mult
         pnl = None if p.entry_price is None else (unit_price - p.entry_price) * p.quantity * mult * fx
-        return Valuation(p, ccy, unit_price, mv, mv * fx, pnl, description=describe(p), **{**zero, **greeks})
+        return Valuation(p, ccy, unit_price, mv, mv * fx, pnl, description=safe_describe(p), **{**zero, **greeks})
 
     try:
+        if not ccy:
+            raise KeyError("currency")
         if p.kind == "bond":
             times, amounts = bond_cashflows(q, m.valuation_date)
             if not len(times):
@@ -367,7 +439,8 @@ def value_position(p: Position, m: MarketSnapshot, mc_paths: int = 20_000) -> Va
 
             dirty = pv()
             dv01 = (pv(curve.shifted(-bp)) - pv(curve.shifted(bp))) / 2
-            theta = pv(dt=1 / 365) - dirty
+            # one day later: the remaining flows plus the cash of any flow paid in between
+            theta = pv(dt=1 / 365) + float(amounts[times <= 1 / 365].sum()) - dirty
             return result(dirty, dv01_base=dv01 * scale, rho_base=-100 * dv01 * scale, theta_base=theta * scale)
 
         if p.kind == "cds":
@@ -377,9 +450,12 @@ def value_position(p: Position, m: MarketSnapshot, mc_paths: int = 20_000) -> Va
                 return result(0.0)
             spreads = np.maximum(np.asarray(q["spreads_bp"], dtype=float) * 1e-4 + m.credit_spread_shift, 1e-7)
             cds = CDS(maturity=T, coupon=q["coupon_bp"] * 1e-4, recovery=q.get("recovery", 0.4))
-            r, _ = cds_risk(cds, q.get("tenors", CDS_TENORS), spreads, m.curves[ccy], buyer=True)
+            r, hazard = cds_risk(cds, q.get("tenors", CDS_TENORS), spreads, m.curves[ccy], buyer=True)
+            # theta = value one day later at unchanged spread and rate curves (roll-down) + premium paid over the day
+            later = cds_value(dataclasses.replace(cds, maturity=T - 1 / 365), hazard, m.curves[ccy]) if T > 1 / 365 else 0.0
             return result(r.value, cs01_base=r.cs01 * scale, jtd_base=r.jump_to_default * scale,
-                          rho_base=100 * r.ir01 * scale, dv01_base=-r.ir01 * scale, theta_base=r.carry_1d * scale)
+                          rho_base=100 * r.ir01 * scale, dv01_base=-r.ir01 * scale,
+                          theta_base=(later - r.value + r.carry_1d) * scale)
 
         if p.kind == "swaption":
             # quantity = notional (> 0: long the option); worth zero after expiry (the exercised swap is not booked)
@@ -452,8 +528,11 @@ def value_position(p: Position, m: MarketSnapshot, mc_paths: int = 20_000) -> Va
             pricer = MonteCarloAutocallPricer(n_paths=mc_paths)
         else:
             T = _T(m, q["expiry"])
-            if T <= 0:
+            if T < 0:                                # expired and settled: nothing left in the book
                 return result(0.0)
+            if T == 0:                               # expires today: worth its payoff at today's spot
+                value, delta = _payoff_today(p, spot)
+                return result(value, delta=delta * p.quantity * mult, delta_cash_base=delta * spot * scale)
             vol = m.vols[p.ticker](T)
             common = dict(spot=spot, vol=vol, rate=curve, dividend_yield=div, strike=q["strike"], expiry=T,
                           option_type=q["option_type"])
@@ -483,7 +562,12 @@ def value_position(p: Position, m: MarketSnapshot, mc_paths: int = 20_000) -> Va
             rho_base=g["rho (1%)"] * scale,
         )
     except Exception as exc:  # one bad position must not break the whole book
-        return Valuation(p, ccy, float("nan"), float("nan"), 0.0, None, description=describe(p), error=str(exc), **zero)
+        error = str(exc)
+        if isinstance(exc, KeyError):
+            key = exc.args[0] if exc.args else ""
+            error = (f"donnée de marché absente : {key}" if key in m.spots or key in m.curves or key == p.ticker
+                     else f"paramètre manquant : {key}")
+        return Valuation(p, ccy, float("nan"), float("nan"), 0.0, None, description=safe_describe(p), error=error, **zero)
 
 
 def value_book(positions: list[Position], m: MarketSnapshot, mc_paths: int = 20_000) -> list[Valuation]:
@@ -529,13 +613,30 @@ FX_SHOCKS = (-0.10, -0.05, -0.02, 0.02, 0.05, 0.10)    # relative move of EUR/US
 def stress_grid(positions: list[Position], m: MarketSnapshot, mc_paths: int = 10_000) -> dict:
     """Full revaluation P&L for joint equity / vol shocks, parallel rate shocks and EUR/USD shocks (FX options and
     the conversion of USD positions into euros)."""
-    base = book_value(positions, m, mc_paths)
-    grid = [[book_value(positions, m.shocked(spot_shift=s, vol_shift=v), mc_paths) - base for s in SPOT_SHOCKS]
+    vals = value_book(positions, m, mc_paths)
+    base_values = {i: v.market_value_base for i, v in enumerate(vals) if v.error is None}
+    base = float(sum(base_values.values()))
+    failures: list[dict] = []
+
+    def pnl(**shock) -> float:
+        """Scenario P&L over the positions that value both in the base case and under the shock. A position that
+        fails under the shock is reported in `failures`, not counted at zero (a loss of its whole value) in silence."""
+        total = 0.0
+        for key, v in enumerate(value_book(positions, m.shocked(**shock), mc_paths)):
+            if key not in base_values:
+                continue
+            if v.error is None:
+                total += v.market_value_base - base_values[key]
+            else:
+                failures.append({"shock": shock, "description": v.description, "error": v.error})
+        return total
+
+    grid = [[pnl(spot_shift=s, vol_shift=v) for s in SPOT_SHOCKS]
             for v in VOL_SHOCKS]
-    rates = [{"shift": r, "pnl": book_value(positions, m.shocked(rate_shift=r), mc_paths) - base} for r in RATE_SHOCKS]
-    fx = [{"shift": x, "pnl": book_value(positions, m.shocked(fx_shift=x), mc_paths) - base} for x in FX_SHOCKS]
+    rates = [{"shift": r, "pnl": pnl(rate_shift=r)} for r in RATE_SHOCKS]
+    fx = [{"shift": x, "pnl": pnl(fx_shift=x)} for x in FX_SHOCKS]
     out = {"base_value": base, "spot_shocks": list(SPOT_SHOCKS), "vol_shocks": list(VOL_SHOCKS), "pnl": grid,
-           "rate_shocks": rates, "fx_shocks": fx, "spread_shocks": []}
+           "rate_shocks": rates, "fx_shocks": fx, "spread_shocks": [], "failures": failures}
     credit = [p for p in positions if p.kind == "cds"]
     if credit:
         # only the CDS move with credit spreads: revalue them alone
@@ -556,7 +657,7 @@ def historical_var(valuations: list[Valuation], returns: dict[str, np.ndarray], 
     by_ticker = aggregate([v for v in valuations if v.position.ticker and v.position.ticker != FX_TICKER],
                           lambda v: v.position.ticker)
     tickers = [g["key"] for g in by_ticker if g["key"] in returns]
-    if not tickers:
+    if not tickers or min(len(returns[t]) for t in tickers) < 2:     # no history to replay (e.g. a new listing)
         return {"n_scenarios": 0}
     r = np.column_stack([np.expm1(returns[t]) for t in tickers])           # simple returns
     delta = np.array([next(g for g in by_ticker if g["key"] == t)["delta_cash"] for t in tickers])
@@ -581,7 +682,10 @@ def historical_var(valuations: list[Valuation], returns: dict[str, np.ndarray], 
 
 
 def pnl_explain(positions: list[Position], m_prev: MarketSnapshot, m_now: MarketSnapshot, mc_paths: int = 20_000) -> dict:
-    """Day-on-day P&L split into delta, gamma, theta and an unexplained residual (spot moves only)."""
+    """Day-on-day P&L split into delta, gamma, theta and an unexplained residual (spot moves only).
+
+    The actual P&L is the change in value plus the cash received in between (bond coupons, CDS premium), so that a
+    coupon date is not read as a loss; theta counts the same cash over one day."""
     prev = value_book(positions, m_prev, mc_paths)
     now = value_book(positions, m_now, mc_paths)
     rows = []
@@ -591,12 +695,14 @@ def pnl_explain(positions: list[Position], m_prev: MarketSnapshot, m_now: Market
             continue
         t = vp.position.ticker
         ret = (m_now.spots[t] / m_prev.spots[t] - 1) if t in m_now.spots and t in m_prev.spots else 0.0
-        actual = vn.market_value_base - vp.market_value_base
+        cash = cash_received(vp.position, m_prev.valuation_date, m_now.valuation_date,
+                             m_now.fx_to_base.get(vn.currency, 1.0))
+        actual = vn.market_value_base - vp.market_value_base + cash
         delta = vp.delta_cash_base * ret
         gamma = vp.gamma_cash_base * (ret / 0.01) ** 2
         theta = vp.theta_base * max((m_now.valuation_date - m_prev.valuation_date).days, 0)
         residual = actual - delta - gamma - theta
-        rows.append({"id": vp.position.id, "description": vp.description, "return": ret, "actual": actual,
+        rows.append({"id": vp.position.id, "description": vp.description, "return": ret, "actual": actual, "cash": cash,
                      "delta": delta, "gamma": gamma, "theta": theta, "residual": residual})
         for k, v in (("actual", actual), ("delta", delta), ("gamma", gamma), ("theta", theta), ("residual", residual)):
             totals[k] += v

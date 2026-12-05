@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2, Wand2 } from "lucide-react";
 import { useCallback, useState, type ReactNode } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { ApiError, portfolioApi, type Exposure, type PositionIn, type PositionKind, type PositionRow } from "../api/client";
+import { ApiError, portfolioApi, type Exposure, type PositionIn, type PositionKind, type PositionRow, type RiskResponse } from "../api/client";
 import { EChart } from "../components/EChart";
 import { Card, Check, Delta, ErrorBox, InfoBox, NumberField, Segmented, SelectField, Skeleton, Stat } from "../components/ui";
 import { money, num, pct, signedMoney } from "../lib/format";
@@ -567,6 +567,33 @@ function AddPosition({ onDone }: { onDone: () => void }) {
 
 // ----------------------------------------------------------------------------- risk
 
+type StressFailure = NonNullable<RiskResponse["stress"]["failures"]>[number];
+
+function shockLabel(s: StressFailure["shock"]): string {
+  const parts: string[] = [];
+  if (s.spot_shift) parts.push(tr(`actions ${s.spot_shift > 0 ? "+" : ""}${pct(s.spot_shift, 0)}`, `equities ${s.spot_shift > 0 ? "+" : ""}${pct(s.spot_shift, 0)}`));
+  if (s.vol_shift) parts.push(tr(`vol ${s.vol_shift > 0 ? "+" : ""}${num(s.vol_shift * 100, 0)} pts`, `vol ${s.vol_shift > 0 ? "+" : ""}${num(s.vol_shift * 100, 0)} pts`));
+  if (s.rate_shift) parts.push(tr(`taux ${s.rate_shift > 0 ? "+" : ""}${num(s.rate_shift * 1e4, 0)} bp`, `rates ${s.rate_shift > 0 ? "+" : ""}${num(s.rate_shift * 1e4, 0)} bp`));
+  if (s.fx_shift) parts.push(`EUR/USD ${s.fx_shift > 0 ? "+" : ""}${pct(s.fx_shift, 0)}`);
+  return parts.join(", ") || tr("sans choc", "no shock");
+}
+
+/** Positions valued in the base case that could not be revalued under some shocks: left out of those P&Ls, said here. */
+function StressFailures({ failures }: { failures: StressFailure[] }) {
+  const byPosition = new Map<string, StressFailure[]>();
+  for (const f of failures) byPosition.set(f.description, [...(byPosition.get(f.description) ?? []), f]);
+  return (
+    <InfoBox>
+      {tr("Positions non revalorisées sous certains chocs, donc absentes du P&L de ces scénarios :", "Positions that could not be revalued under some shocks, hence left out of those scenarios' P&L:")}
+      <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+        {[...byPosition].map(([desc, fs]) => (
+          <li key={desc}>{desc} : {fs.length} {tr("scénario(s), par exemple", "scenario(s), e.g.")} {shockLabel(fs[0].shock)} ({fs[0].error})</li>
+        ))}
+      </ul>
+    </InfoBox>
+  );
+}
+
 export function RiskPage() {
   const book = usePortfolio();
   const demoLoading = useDemoLoading();
@@ -648,6 +675,7 @@ export function RiskPage() {
           </div>
           <Card title={tr("Stress test : P&L par choc actions × choc de volatilité (revalorisation complète)", "Stress test: P&L by equity shock × volatility shock (full revaluation)")}>
             <EChart option={stressOption} height={360} ariaLabel={tr("Matrice de stress actions et volatilité", "Equity and volatility stress matrix")} />
+            {(data.stress.failures ?? []).length > 0 && <StressFailures failures={data.stress.failures!} />}
           </Card>
           <ProvenancePanel p={data?.provenance} />
           <div className="grid cols-2">
@@ -701,16 +729,20 @@ export function RiskPage() {
           <div className="grid cols-2">
             <Card title={tr("Explication du P&L depuis la clôture précédente", "P&L explain since the previous close")}>
               <EChart option={explainOption} height={300} ariaLabel={tr("Décomposition du P&L du jour", "Breakdown of today's P&L")} />
+              <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+                {tr("Le P&L réel compte la variation de valeur et les flux encaissés entre les deux dates (coupons, prime des CDS) : un jour de coupon n'apparaît pas comme une perte. Le résiduel regroupe ce que delta, gamma et theta n'expliquent pas, dont les variations de volatilité, de taux et de change.",
+                  "The actual P&L counts the change in value and the cash received between the two dates (coupons, CDS premium): a coupon date does not show as a loss. The residual gathers what delta, gamma and theta do not explain, including moves in volatility, rates and FX.")}
+              </div>
             </Card>
             <Card title={tr("P&L par position", "P&L by position")} flush>
               <div className="table-wrap" style={{ maxHeight: 340, overflowY: "auto" }}>
                 <table className="data">
-                  <thead><tr><th>Position</th><th>{tr("Var. spot", "Spot move")}</th><th>{tr("Réel", "Actual")}</th><th>Delta</th><th>Gamma</th><th>Theta</th><th>{tr("Résiduel", "Residual")}</th></tr></thead>
+                  <thead><tr><th>Position</th><th>{tr("Var. spot", "Spot move")}</th><th>{tr("Réel", "Actual")}</th><th>{tr("dont flux", "of which cash")}</th><th>Delta</th><th>Gamma</th><th>Theta</th><th>{tr("Résiduel", "Residual")}</th></tr></thead>
                   <tbody>
                     {data.pnl_explain.rows.map((r) => (
                       <tr key={r.id}>
                         <td style={{ textAlign: "left", whiteSpace: "normal", minWidth: 200 }}>{r.description}</td>
-                        <td>{pct(r.return, 2)}</td><td className="strong">{signedMoney(r.actual)}</td><td>{signedMoney(r.delta)}</td>
+                        <td>{pct(r.return, 2)}</td><td className="strong">{signedMoney(r.actual)}</td><td className="muted">{r.cash ? signedMoney(r.cash) : "—"}</td><td>{signedMoney(r.delta)}</td>
                         <td>{signedMoney(r.gamma)}</td><td>{signedMoney(r.theta)}</td><td className="muted">{signedMoney(r.residual)}</td>
                       </tr>
                     ))}

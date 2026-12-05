@@ -10,7 +10,7 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from api import provenance_portfolio as prov
 from api import services
@@ -214,6 +214,13 @@ class PositionIn(BaseModel):
     quantity: float
     ticker: str | None = None
     params: dict = Field(default_factory=dict)
+
+    @field_validator("quantity")
+    @classmethod
+    def _nonzero(cls, q: float) -> float:
+        if q == 0 or not np.isfinite(q):
+            raise ValueError("quantité non nulle requise")
+        return q
     entry_price: float | None = None
     book: str = "Principal"
     label: str = ""
@@ -277,14 +284,14 @@ def add_position(p: PositionIn):
         if p.kind != "asian" and "initial_level" not in p.params:
             snap, _ = build_snapshot([p.ticker])
             p.params["initial_level"] = snap.spots[p.ticker]
-    entry = p.entry_price
-    if entry is None:
-        tickers = [p.ticker] if p.ticker else []
-        snap, _ = build_snapshot(tickers)
-        val = value_book([Position(None, p.kind, p.quantity, p.ticker, p.params)], snap)[0]
-        if val.error:
-            raise HTTPException(422, val.error)
-        entry = val.unit_price
+    # always valued before it is stored, even with an entry price: an invalid position is refused here rather
+    # than stored and shown as an error row
+    tickers = [p.ticker] if p.ticker else []
+    snap, _ = build_snapshot(tickers)
+    val = value_book([Position(None, p.kind, p.quantity, p.ticker, p.params)], snap)[0]
+    if val.error:
+        raise HTTPException(422, val.error)
+    entry = val.unit_price if p.entry_price is None else p.entry_price
     pid = services.get_db().add_position(p.kind, p.quantity, p.params, p.ticker, entry, p.book, p.label)
     _risk.cache_clear()
     return {"id": pid, "entry_price": entry}

@@ -930,6 +930,8 @@ $$
 
 Bounds: $v_0, \theta \in [10^{-4}, 1.5]$, $\kappa \in [0.05, 15]$, $\sigma \in [0.01, 3]$, $\rho \in [-0.99, 0.99]$. Starting point: $v_0$ and $\theta$ from the implied vols of the shortest and longest expiries, $\kappa = 2$, $\sigma = 0.6$, $\rho = -0.6$.
 
+**Parameters at a bound.** A parameter that ends within $10^{-4}$ times the width of its interval from a bound is flagged. The optimiser then stopped on the constraint, not at an interior optimum: the market asks for a value outside the allowed domain (for instance $\kappa = 15$ or $\sigma = 3$ on a very volatile stock), and the parameter shown equals the bound. The page says so next to the parameter and in the checks; the calibration is not declared failed for all that, since the volatility error is still measured and shown.
+
 The quality shown (RMSE and maximum error) is the **exact** implied volatility gap after inverting the model prices. On synthetic data, the calibration recovers the parameters to within $10^{-3}$ in relative terms.
 
 ### 14.5 Simulation (exotics under Heston)
@@ -1056,6 +1058,8 @@ Each position is valued with the appropriate pricer:
 
 For theta, a fixing that falls during the one-day shift is fixed at today's spot.
 
+**Expiry and cash flows of the day.** An option, digital, barrier or FX option that expires on the valuation date is worth its payoff at today's spot (intrinsic value, delta of 0 or ±1); for a barrier, the knocked-in or knocked-out state is read on today's spot, as the closed-form formula does before expiry. An option that expired the day before or earlier is worth nothing in the book (it is settled). A bond no longer counts in its price a flow paid on the valuation date: that flow is received, and the P&L explain counts it as such (section 16.5).
+
 **Seasoned caps.** The schedule is built on the contract dates. Caplets whose payment is past are ignored. The running period's caplet has already been fixed, but SOFR / Euribor fixings are not stored: it is valued at its intrinsic value, with the fixing approximated by the curve rate up to its payment date.
 
 **FX options.** FX risk is kept apart from equity risk. The EUR/USD delta of FX options is shown separately from the delta cash (which stays the equivalent equity exposure), EUR/USD does not enter the historical VaR and does not take the equity spot shocks. It has its own shocks of ±2, 5 and 10%, which revalue the FX options and, consistently, the conversion into euros of every dollar position: a shock $x$ multiplies EUR/USD by $1 + x$ and the USD → EUR conversion rate by $1/(1 + x)$. The vol shock of the stress tests shifts the ATM vol of the position's quoted smile. Rho adds up the sensitivities to the USD and EUR rates, since rate shocks shift both curves. The vega of caps is expressed per 1% of lognormal vol or 1 bp of normal vol, depending on the model.
@@ -1065,7 +1069,8 @@ For theta, a fixing that falls during the one-day shift is fixed at today's spot
 - **Delta**: zero.
 - **Gamma**: each daily return $r$ adds $10^4 r^2 / T$ variance points. The P&L of a 1% move is therefore $N_{var}/T$ (discounted), an exactly quadratic term that enters the historical VaR as a gamma.
 - **Vega**: per point of implied vol over the remaining life. The vol shock of the stress tests shifts the remaining implied vol; the spot shock does not revalue the swap (frozen surface), its realised variance effect goes through gamma.
-- **Theta**: the loss of a day without any move. That day's implied variance is not realised: the variance buyer pays this carry.
+- **Theta**: the change in value over a day without any move, with the surface unchanged in time to maturity. That day's implied variance is not realised: the variance buyer pays this carry.
+- **Before the start date**: the implied variance is the forward variance between the start $t_1$ and maturity $t_2$, $\sigma^2_{fwd} = \big(\sigma^2(t_2)\,t_2 - \sigma^2(t_1)\,t_1\big)/(t_2 - t_1)$. No return is counted yet: gamma is zero, and theta only brings the start date closer.
 
 Amounts are converted to **euros**, with the latest EUR/USD rate stored in the database. Positions are saved in the SQLite table `positions` (contract terms in JSON, entry price per unit).
 
@@ -1082,7 +1087,7 @@ $\Gamma_{1\%}$ is the P&L of the gamma term for a 1% move of the underlying. Veg
 **CDS positions.**
 - **CS01**: change for +1 bp on the whole spread curve.
 - **Jump-to-default**: P&L if the issuer defaults immediately, $\pm N(1-R) - V$.
-- **Theta**: one-day carry of the premium.
+- **Theta**: value one day later with unchanged spread and rate curves (roll-down), plus the premium paid over the day, $\mp N\,c/360$. The value shown does not contain the accrued premium: it is a cash flow, counted in the actual P&L (section 16.5).
 - **Rho**: IR01 × 100.
 
 These measures are aggregated, together with the worst single default and the net protection notional. A CDS position keeps its spread curve in its parameters. It is updated from the position list. The entry price is kept, so the effect of spreads widening or tightening shows up in the P&L.
@@ -1095,6 +1100,8 @@ Each scenario is a **full revaluation** of the book:
 - **Rate shocks**: parallel shifts of ±50 and ±100 basis points, applied to every curve. For CDS, quoted spreads are kept and the default curve is re-bootstrapped.
 - **Credit spread shocks**: shifts of −25, +25, +50, +100 and +200 bp of every CDS curve, with full revaluation.
 - **FX shocks**: EUR/USD from −10% to +10%, which revalue the FX options and the conversion into euros of dollar positions.
+
+Under a vol shock, the ATM vol of an FX option's smile has the same 1% floor as the equity vols. A position valued in the base case that cannot be revalued under a shock is left out of that scenario's P&L and listed under the grid, with the shock and the error. It is never counted at zero, which would show the loss of its whole value.
 
 The historical VaR covers only the equity underlyings; FX goes through its own shocks. There is no public history of CDS spreads: credit risk is therefore measured by the spread shocks and the jump-to-default.
 
@@ -1125,6 +1132,8 @@ The full revaluation at the previous close is compared with the latest price, de
 $$
 \text{P\&L} = \underbrace{\Delta_{cash}\, r}_{\text{delta}} + \underbrace{\Gamma_{1\%}\left(\frac{r}{1\%}\right)^2}_{\text{gamma}} + \underbrace{\Theta \cdot \text{days}}_{\text{theta}} + \text{residual}
 $$
+
+The actual P&L is the change in value **plus the cash received** between the two dates: bond coupons and redemptions, CDS premium ($\mp N\,c \cdot \text{days}/360$). Without them, a coupon date would read as a loss of the coupon. Theta counts the same flows over one day.
 
 A small residual validates the sensitivities. A large residual signals higher-order effects or a market jump.
 
@@ -2169,7 +2178,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 421 tests*
+*Folder: `tests/` — 434 tests*
 
 | Reference | Check |
 |---|---|
@@ -2186,9 +2195,9 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 | Bootstrap | each quote repriced within $10^{-10}$ |
 | Autocall | degenerate cases (zero-coupon, prepaid forward, certain call) |
 | Tree | a node recomputed by hand gives back the engine's value, gamma read on the nodes within 10% of Black-Scholes at the page settings (100 to 2,000 steps, vol up to 50%, strike 1% from the spot), smooth gamma profile of an American |
-| Heston | Black-Scholes limit, parity, Monte Carlo, parameters recovered by calibration |
+| Heston | Black-Scholes limit, parity, Monte Carlo, parameters recovered by calibration, parameter at a bound flagged |
 | SVI / Dupire | fit recovered, local vol of a flat surface, calendar-arbitrage detection, Monte Carlo under local vol (28-day ATM vanilla within 2% on a SPY surface), wings of a real QQQ smile under Lee's bound and variance strike below 40% |
-| Risks | variance swap in the book (zero value at the fair strike, vega and gamma at inception, realised variance of a seasoned swap, vol shock); cap and FX option in the book (consistency with the pricers, current caplet at intrinsic value, vol shock on the FX smile); CDS in the book (consistency with the credit engine, buyer/seller symmetry, spread shock ≈ CS01, spread update); digital, Asian and cliquet in the book, past fixings read from history; valuation in euros, Black-Scholes consistency, exact linear stress, historical and parametric VaR, P&L explain; FX kept apart (EUR/USD delta outside the delta cash, equity shock with no effect on EUR/USD, VaR on equity underlyings only, EUR/USD shock on the option and on the conversion of dollar positions) |
+| Risks | variance swap in the book (zero value at the fair strike, vega and gamma at inception, realised variance of a seasoned swap, vol shock); cap and FX option in the book (consistency with the pricers, current caplet at intrinsic value, vol shock on the FX smile); CDS in the book (consistency with the credit engine, buyer/seller symmetry, spread shock ≈ CS01, spread update); digital, Asian and cliquet in the book, past fixings read from history; valuation in euros, Black-Scholes consistency, exact linear stress, historical and parametric VaR, P&L explain; FX kept apart (EUR/USD delta outside the delta cash, equity shock with no effect on EUR/USD, VaR on equity underlyings only, EUR/USD shock on the option and on the conversion of dollar positions); option expiring today at its intrinsic value, coupon date without a loss (cash received), variance swap starting today without phantom theta or gamma, zero residual for a CDS with no move, position failing under a shock reported and not counted at zero, vol floor of FX options; API: missing parameter and zero quantity refused with 422, underlying without history without error |
 | Stochastic calculus and Girsanov | total variation ≈ √(2N/π), quadratic variation → T with standard deviation √(2/N), Itô and right-point sums (expectations 0 and T), martingales and non-martingales, Girsanov (E_P[Y] = 1, mean θT), unbiased importance sampling with variance divided by more than 100 out of the money, Monte Carlo Greeks with importance sampling |
 | Applied theory | textbook example (put 10.714 then 11.820, Δ and B at each node, Q(S₂ = 96) = 0.46875), self-financing at each node, no arbitrage d < R < u, market maker hedged on every path, tree convergence to Black-Scholes, hedging error in 1/√N (Derman-Kamal), drift independence, P&L with realised ≠ implied vol, synthetic backtest |
 | Real-world P and risk-neutral Q | Breeden-Litzenberger on a flat smile = lognormal (density and distribution function within 1e-5, mean = forward), mode < median < mean, quantiles shifted by e^{(μ−r)T}, skew: fatter left tail with the forward unchanged, decreasing pricing kernel if μ > r, standard error of μ̂ in σ/√years |

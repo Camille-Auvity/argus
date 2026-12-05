@@ -133,6 +133,7 @@ class HestonPricer(FiniteDifferencePricer):
 
 BOUNDS_LO = np.array([1e-4, 0.05, 1e-4, 0.01, -0.99])
 BOUNDS_HI = np.array([1.5, 15.0, 1.5, 3.0, 0.99])
+PARAM_NAMES = ("v0", "kappa", "theta", "sigma", "rho")     # order of HestonParams.as_array()
 
 
 @dataclass
@@ -145,6 +146,9 @@ class CalibrationResult:
     success: bool
     message: str
     errors_vol: np.ndarray        # model IV - market IV per point
+    # parameters that end on a bound of the box: the optimiser converged on the constraint, not on an interior
+    # optimum, and the value is the bound's (the market asks for more, e.g. rho = -0.99 or sigma = 3)
+    at_bounds: tuple[str, ...] = ()
 
 
 def calibrate_heston(spot: float, strikes, maturities, option_types, market_ivs, rates, q: float,
@@ -195,8 +199,16 @@ def calibrate_heston(spot: float, strikes, maturities, option_types, market_ivs,
         rmse_vol=float(np.sqrt(np.mean(err[ok] ** 2))) if ok.any() else float("nan"),
         max_error_vol=float(np.max(np.abs(err[ok]))) if ok.any() else float("nan"),
         n_points=int(len(strikes)), n_evaluations=int(sol.nfev), success=bool(sol.success),
-        message=str(sol.message), errors_vol=err,
+        message=str(sol.message), errors_vol=err, at_bounds=parameters_at_bounds(sol.x),
     )
+
+
+def parameters_at_bounds(x, rel_tol: float = 1e-4) -> tuple[str, ...]:
+    """Names of the parameters within `rel_tol` of the box width from a calibration bound."""
+    width = BOUNDS_HI - BOUNDS_LO
+    x = np.asarray(x, float)
+    hit = ((x - BOUNDS_LO) <= rel_tol * width) | ((BOUNDS_HI - x) <= rel_tol * width)
+    return tuple(n for n, h in zip(PARAM_NAMES, hit) if h)
 
 
 def heston_implied_vols(spot: float, strikes, t: float, r: float, q: float, p: HestonParams) -> np.ndarray:

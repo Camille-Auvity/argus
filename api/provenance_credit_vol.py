@@ -213,7 +213,14 @@ def heston(ticker: str, asof: str, spot: float, q: float, fit) -> dict:
                         txt("Un seul jeu de paramètres pour toutes les échéances : le court terme est souvent mal ajusté.", "One parameter set for all expiries: the short end is often poorly fitted."), doc="14")],
         checks=[check(txt("Condition de Feller", "Feller condition"), "2κθ ≥ σ²", txt("{0} contre {1}", "{0} against {1}", num(2 * p.kappa * p.theta, 4), num(p.sigma**2, 4)), 2 * p.kappa * p.theta >= p.sigma**2,
                       txt("Non respectée : la variance peut toucher 0, ce qui est fréquent en calibration et n'empêche pas de pricer." if 2 * p.kappa * p.theta < p.sigma**2 else "Respectée : la variance reste strictement positive.",
-                          "Not met: variance can reach 0, which is common in calibration and does not prevent pricing." if 2 * p.kappa * p.theta < p.sigma**2 else "Met: variance stays strictly positive."))],
+                          "Not met: variance can reach 0, which is common in calibration and does not prevent pricing." if 2 * p.kappa * p.theta < p.sigma**2 else "Met: variance stays strictly positive.")),
+                check(txt("Paramètres à l'intérieur de leurs bornes", "Parameters inside their bounds"),
+                      "v₀, θ ∈ [10⁻⁴ ; 1,5], κ ∈ [0,05 ; 15], σ ∈ [0,01 ; 3], ρ ∈ [−0,99 ; 0,99]",
+                      raw(", ".join(res.at_bounds) or "—"), not res.at_bounds,
+                      txt("En butée : l'optimiseur s'arrête sur la contrainte, pas sur un optimum. Le marché demande un paramètre hors du domaine du modèle, et la valeur affichée est celle de la borne."
+                          if res.at_bounds else "Aucun paramètre sur une borne : la solution est un optimum intérieur.",
+                          "At a bound: the optimiser stops on the constraint, not at an optimum. The market asks for a parameter outside the model's domain, and the value shown is the bound."
+                          if res.at_bounds else "No parameter on a bound: the solution is an interior optimum."))],
         doc="14")
 
 

@@ -373,3 +373,104 @@ def test_var_covers_equity_underlyings_only_as_documented():
     out = historical_var(vals, {"AAPL": rng.normal(0, 0.01, 250), "EURUSD=X": rng.normal(0, 0.005, 250)}, fx_snapshot().spots)
     assert out["tickers"] == ["AAPL"]
 
+
+
+# ----------------------------------------------------------------------------- expiry, cash flows, explain
+# (revue du 2026-12-04, bugs 18 à 21)
+
+def test_stress_floors_the_fx_vol_and_keeps_a_deep_in_the_money_option():
+    """Vol shock of -5 points on an FX option quoted at 5 % ATM: the vol is floored at 1 % as for equities, so the
+    option keeps its intrinsic value instead of failing and being counted at zero."""
+    p = fx_option(option_type="put", strike=1.30, atm=0.05)
+    grid = stress_grid([p], fx_snapshot(1.08))
+    pnl = grid["pnl"][grid["vol_shocks"].index(-0.05)][grid["spot_shocks"].index(0.0)]
+    assert pnl > -0.5 * grid["base_value"]
+    assert grid["failures"] == []
+
+
+def test_stress_reports_a_position_that_fails_under_a_shock(monkeypatch):
+    import qplat.risk.portfolio as pf
+    real = pf.value_position
+
+    def fragile(p, m, mc_paths=20_000):
+        if p.id == 2 and m.vol_shift < 0:
+            params = {k: v for k, v in p.params.items() if k != "strike"}       # fails: missing parameter
+            return real(Position(p.id, p.kind, p.quantity, p.ticker, params), m, mc_paths)
+        return real(p, m, mc_paths)
+
+    monkeypatch.setattr(pf, "value_position", fragile)
+    opt = Position(2, "option", 10, "AAPL", {"strike": 100, "expiry": iso(90), "option_type": "call", "exercise": "european"})
+    grid = stress_grid([Position(1, "equity", 10, "AAPL"), opt], snapshot())
+    failed = {(f["shock"]["vol_shift"], f["shock"]["spot_shift"]) for f in grid["failures"]}
+    assert all(f["error"] == "paramètre manquant : strike" for f in grid["failures"])
+    assert failed == {(-0.05, s) for s in grid["spot_shocks"]}
+    # the failed option is left out of those scenarios, not counted as a loss of its whole value
+    row = grid["pnl"][grid["vol_shocks"].index(-0.05)]
+    assert row[grid["spot_shocks"].index(0.0)] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_option_expiring_today_is_worth_its_intrinsic_value():
+    m = snapshot()
+    put = value_position(Position(1, "option", 1, "AAPL", {"strike": 150, "expiry": TODAY.isoformat(), "option_type": "put",
+                                                           "exercise": "european"}), m)
+    assert put.error is None and put.unit_price == pytest.approx(50.0) and put.delta == -1
+    digital = value_position(Position(2, "digital", 1, "AAPL", {"strike": 90, "expiry": TODAY.isoformat(),
+                                                                "option_type": "call", "cash": 100}), m)
+    assert digital.unit_price == pytest.approx(100.0)
+    knocked = value_position(Position(3, "barrier", 1, "AAPL", {"strike": 90, "barrier": 105, "barrier_type": "up-and-out",
+                                                                "expiry": TODAY.isoformat(), "option_type": "call"}), m)
+    assert knocked.unit_price == pytest.approx(10.0)          # spot 100 below the barrier: alive, worth 100 - 90
+    fx = value_position(Position(
+        4, "fxoption", 1_000_000, "EURUSD=X", {"expiry": TODAY.isoformat(), "strike": 1.05, "option_type": "call",
+                                               "atm": 0.07}), fx_snapshot(1.10))
+    assert fx.unit_price == pytest.approx(0.05)
+    expired = value_position(Position(5, "option", 1, "AAPL", {"strike": 150, "expiry": iso(-1), "option_type": "put",
+                                                               "exercise": "european"}), m)
+    assert expired.unit_price == 0.0                          # settled yesterday: no longer in the book
+
+
+def test_bond_coupon_date_is_not_a_loss():
+    """Annual 3 % coupon paid on the valuation date: price + cash received is unchanged up to one day of carry."""
+    bond = Position(1, "bond", 1, None, {"currency": "EUR", "maturity": "2031-10-12", "coupon_rate": 0.03, "frequency": 1})
+    out = pnl_explain([bond], snapshot(day=TODAY - timedelta(days=1)), snapshot(day=TODAY))
+    row = out["rows"][0]
+    assert row["cash"] == pytest.approx(3.0)
+    assert abs(out["totals"]["actual"]) < 0.5
+    assert row["theta"] == pytest.approx(row["actual"], abs=1e-6)     # theta counts the coupon received the next day
+
+
+def test_variance_swap_starting_today_has_no_phantom_theta_or_gamma():
+    """Before its start date a variance swap realises nothing: yesterday's theta and gamma are zero, and the day's
+    P&L is fully explained. Once started, theta is the decay of a day with no move."""
+    prev, now = snapshot(day=TODAY - timedelta(days=1)), snapshot(day=TODAY)
+    fresh = Position(1, "varswap", 10_000, "AAPL", {"start_date": TODAY.isoformat(), "maturity": iso(91), "strike_vol": 0.25})
+    row = pnl_explain([fresh], prev, now)["rows"][0]
+    assert row["theta"] == pytest.approx(0.0, abs=1e-9) and row["gamma"] == pytest.approx(0.0, abs=1e-9)
+    assert abs(row["residual"]) < 1e-6
+    seasoned = Position(2, "varswap", 10_000, "AAPL", {"start_date": iso(-20), "maturity": iso(91), "strike_vol": 0.20})
+    row = pnl_explain([seasoned], prev, now)["rows"][0]
+    assert abs(row["theta"]) > 100
+    assert abs(row["residual"]) <= 1e-3 * abs(row["theta"])
+
+
+def test_explain_of_a_cds_has_a_small_residual_when_nothing_moves():
+    """CDS theta = roll-down at unchanged curves + premium of the day; the actual P&L counts the same premium."""
+    cds = Position(1, "cds", 1_000_000, None, {"reference": "X", "currency": "EUR", "maturity": "2031-12-20", "coupon_bp": 100,
+                                               "recovery": 0.4, "spreads_bp": [20, 28, 36, 55, 68, 80]})
+    row = pnl_explain([cds], snapshot(day=TODAY - timedelta(days=1)), snapshot(day=TODAY))["rows"][0]
+    assert row["cash"] == pytest.approx(-1_000_000 * 0.01 / 360)
+    assert abs(row["theta"]) > 1.0
+    assert abs(row["residual"]) <= 1e-6 * abs(row["theta"])
+
+
+def test_a_position_with_a_missing_parameter_is_an_error_row_not_an_exception():
+    for p in (Position(1, "option", 1, "AAPL", {"expiry": iso(90), "option_type": "put"}),
+              Position(2, "bond", 1, None, {"maturity": iso(3650), "coupon_rate": 0.03})):
+        v = value_position(p, snapshot())
+        assert v.error is not None and v.error.startswith("paramètre manquant")
+        assert v.description                                   # describe() needs the missing field: no exception
+
+
+def test_var_without_any_return_has_no_scenario():
+    vals = value_book([Position(1, "equity", 10, "AAPL")], snapshot())
+    assert historical_var(vals, {"AAPL": np.array([])}, snapshot().spots) == {"n_scenarios": 0}

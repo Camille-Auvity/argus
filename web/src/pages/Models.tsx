@@ -74,6 +74,8 @@ const modelDotPlot = (rows: ModelRow[], digits = 3) => (p: ChartPalette) => ({
 
 // ----------------------------------------------------------------------------- Heston
 
+const SYMBOL: Record<string, string> = { v0: "v₀", kappa: "κ", theta: "θ", sigma: "σ", rho: "ρ" };
+
 const paramInfo = (): { key: keyof HestonResponse["params"]; label: string; fmt: (v: number) => string; meaning: string }[] => [
   { key: "v0", label: tr("v₀ — variance initiale", "v₀ — initial variance"), fmt: (v) => `${num(v, 4)} (vol ${pct(Math.sqrt(v), 1)})`, meaning: tr("niveau de volatilité aujourd'hui", "volatility level today") },
   { key: "theta", label: tr("θ — variance long terme", "θ — long-run variance"), fmt: (v) => `${num(v, 4)} (vol ${pct(Math.sqrt(v), 1)})`, meaning: tr("niveau vers lequel la variance revient", "level the variance reverts to") },
@@ -132,6 +134,18 @@ export function HestonPage() {
             <Stat label={tr("Condition de Feller 2κθ − σ²", "Feller condition 2κθ − σ²")} value={num(data.derived.feller, 3)}
               foot={data.derived.feller > 0 ? tr("respectée : la variance ne touche pas 0", "met: the variance never reaches 0") : tr("violée : la variance peut toucher 0 (fréquent sur actions)", "violated: the variance can reach 0 (common on equities)")} />
           </div>
+          {data.quality.at_bounds.length > 0 && (
+            <InfoBox>
+              {(() => {
+                const names = data.quality.at_bounds.map((k) => SYMBOL[k] ?? k);
+                const many = names.length > 1;
+                const fr = names.length > 1 ? `${names.slice(0, -1).join(", ")} et ${names[names.length - 1]}` : names[0];
+                const en = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+                return tr(`Calibration en butée : ${fr} ${many ? "finissent sur leur borne" : "finit sur sa borne"}. L'optimiseur s'arrête sur la contrainte, pas sur un optimum : le marché demande une valeur hors du domaine retenu pour Heston, et ${many ? "ces paramètres valent" : "ce paramètre vaut"} la borne. Le modèle reproduit mal ce smile ; lire l'erreur par échéance avant de s'en servir.`,
+                  `Calibration at a bound: ${en} ${many ? "end on their bounds" : "ends on its bound"}. The optimiser stops on the constraint, not at an optimum: the market asks for a value outside the domain allowed for Heston, and ${many ? "these parameters equal" : "this parameter equals"} the bound. The model fits this smile poorly; read the error per expiry before using it.`);
+              })()}
+            </InfoBox>
+          )}
           <Card title={tr("Paramètres calibrés", "Calibrated parameters")} flush>
             <div className="table-wrap">
               <table className="data">
@@ -140,7 +154,7 @@ export function HestonPage() {
                   {paramInfo().map((p) => (
                     <tr key={p.key}>
                       <td className="strong">{p.label}</td>
-                      <td className="num">{p.fmt(data.params[p.key])}</td>
+                      <td className="num">{p.fmt(data.params[p.key])}{data.quality.at_bounds.includes(p.key) && <span className="badge check-ko" style={{ marginLeft: 6 }}>{tr("en butée", "at bound")}</span>}</td>
                       <td className="muted" style={{ textAlign: "left", whiteSpace: "normal" }}>{p.meaning}</td>
                     </tr>
                   ))}

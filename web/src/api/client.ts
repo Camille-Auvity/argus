@@ -447,7 +447,7 @@ export interface HestonResponse {
   dividend_yield: number;
   params: { v0: number; kappa: number; theta: number; sigma: number; rho: number };
   derived: { vol_initiale: number; vol_long_terme: number; feller: number; demi_vie_ans: number };
-  quality: { rmse_vol: number; max_error_vol: number; n_points: number; n_evaluations: number; elapsed_s: number; success: boolean };
+  quality: { rmse_vol: number; max_error_vol: number; n_points: number; n_evaluations: number; elapsed_s: number; success: boolean; at_bounds: string[] };
   curves: {
     expiry: string; T: number; days: number; rmse_vol: number;
     market: { strike: number[]; iv: number[] };
@@ -596,7 +596,8 @@ export interface RiskResponse {
   base_currency: string;
   history_days: number;
   stress: { base_value: number; spot_shocks: number[]; vol_shocks: number[]; pnl: number[][]; rate_shocks: { shift: number; pnl: number }[];
-    fx_shocks: { shift: number; pnl: number }[]; spread_shocks: { shift: number; pnl: number }[] };
+    fx_shocks: { shift: number; pnl: number }[]; spread_shocks: { shift: number; pnl: number }[];
+    failures?: { shock: { spot_shift?: number; vol_shift?: number; rate_shift?: number; fx_shift?: number }; description: string; error: string }[] };
   var: {
     n_scenarios: number;
     tickers?: string[];
@@ -606,7 +607,7 @@ export interface RiskResponse {
     worst_scenarios?: { index: number; pnl: number; date: string }[];
   };
   pnl_explain: {
-    rows: { id: number; description: string; return: number; actual: number; delta: number; gamma: number; theta: number; residual: number }[];
+    rows: { id: number; description: string; return: number; actual: number; cash?: number; delta: number; gamma: number; theta: number; residual: number }[];
     totals: { actual: number; delta: number; gamma: number; theta: number; residual: number };
   };
   provenance?: Provenance | null;

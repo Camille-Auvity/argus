@@ -172,6 +172,9 @@ TEMPLATES: list[tuple[re.Pattern, callable]] = [
     (re.compile(r"Cliquet (\S+) (\S+) ans \((.*)\)"),
      lambda m: f"Cliquet {m[1]} {m[2]} years ({_pct(m[3]).replace('floor local', 'local floor').replace('cap local', 'local cap').replace('floor global', 'global floor').replace('sans bornes', 'no bounds')})"),
     (re.compile(r"Crédit (.+)"), lambda m: f"Credit {m[1]}"),
+    (re.compile(r"paramètre manquant : (.+)"), lambda m: f"missing parameter: {m[1]}"),
+    (re.compile(r"donnée de marché absente : (.+)"), lambda m: f"missing market data: {m[1]}"),
+    (re.compile(r"Value error, quantité non nulle requise"), lambda m: "Value error, non-zero quantity required"),
     (re.compile(r"Taux (\S+)"), lambda m: f"Rates {m[1]}"),
     # allocation strategies
     (re.compile(r"covariance Ledoit-Wolf, poids ≤ (.+)"), lambda m: f"Ledoit-Wolf covariance, weights ≤ {m[1]}"),
