@@ -459,7 +459,13 @@ Pour un put américain, la **frontière d'exercice** à la date $t_i$ est le plu
 
 Le prix CRR converge vers Black-Scholes à la vitesse $O(1/N)$, avec une oscillation selon la parité de $N$ (visible sur le graphique de convergence).
 
-Les grecques de l'arbre sont calculées par différences finies (section 9).
+Le delta et le gamma de l'arbre sont lus sur les trois nœuds du pas 2, $S u^2$, $S$ et $S d^2$ (Hull, chapitre 21) :
+
+$$
+\Delta = \frac{V_{u^2} - V_{d^2}}{S u^2 - S d^2}, \qquad \Gamma = \frac{\dfrac{V_{u^2} - V_S}{S u^2 - S} - \dfrac{V_S - V_{d^2}}{S - S d^2}}{\tfrac12 (S u^2 - S d^2)}
+$$
+
+Un bump de spot de 1 % est plus petit que l'écart entre nœuds $2\sigma\sqrt{T/N}$ dès que la vol est forte : il déplace les nœuds terminaux par rapport au strike, et la différence seconde capte ce bruit (gamma deux fois trop grand sur NVDA à 50 % de vol, ou nul quand aucun nœud ne tombe dans la fenêtre du bump). Lu sur les nœuds, le gamma reste à moins de 1 % de Black-Scholes de 100 à 2 000 pas. Vega, theta et rho restent calculés par différences finies (section 9).
 
 ---
 
@@ -612,7 +618,7 @@ On en déduit la valeur *out* = $P(0,T) \cdot \mathbb{E}\big[\text{payoff} \cdot
 
 *Fichier : `qplat/pricers/base.py` (`FiniteDifferencePricer`)*
 
-Toutes les méthodes numériques (arbre, Monte Carlo, barrière, autocall) héritent d'une seule implémentation par bump-and-reprice :
+Toutes les méthodes numériques (arbre, Monte Carlo, barrière, autocall) héritent d'une seule implémentation par bump-and-reprice ; l'arbre lit toutefois son delta et son gamma sur ses nœuds (section 6) :
 
 | Grecque | Formule | Bump |
 |---|---|---|
@@ -952,7 +958,7 @@ $$
 w(k) = a + b\left(\rho\,(k - m) + \sqrt{(k-m)^2 + s^2}\right)
 $$
 
-Chaque échéance (au moins 7 jours, au moins 6 points, $|k| \le 0{,}5$) est ajustée par moindres carrés sur $w$. Des pénalités assurent l'absence d'arbitrage sur la grille $k \in [-0{,}5\,;\,0{,}5]$ :
+Chaque échéance (au moins 7 jours, au moins 6 points, $|k| \le 0{,}5$) est ajustée par moindres carrés sur $w$. Des pénalités, et non des contraintes exactes, poussent vers l'absence d'arbitrage. Elles portent sur une grille qui couvre les strikes cotés et les ailes que la réplication d'un swap de variance intègre, soit $|k| \le \max(0{,}5\,;\ 10\,\sigma_{ATM}\sqrt T)$ : un ajustement contraint seulement près de la monnaie peut placer son minimum hors des données et donner une aile absurde (strike de variance de 67 % pour une vol ATM de 24 %).
 
 - **Positivité** : $a + b\,s\sqrt{1 - \rho^2} \ge 0$.
 - **Papillon** (densité risque-neutre positive), avec la fonction de Durrleman :
@@ -961,7 +967,10 @@ $$
 g(k) = \left(1 - \frac{k\, w'}{2w}\right)^2 - \frac{w'^2}{4}\left(\frac{1}{w} + \frac{1}{4}\right) + \frac{w''}{2} \ \ge 0
 $$
 
-- **Calendrier** : $w_{T_{i+1}}(k) \ge w_{T_i}(k)$. Les échéances sont ajustées par maturité croissante, chacune contrainte à rester au-dessus de la précédente.
+- **Ailes** : $b\,(1 + |\rho|) \le 2$. C'est la borne de Lee (2004) : la variance totale ne peut croître plus vite que $2|k|$ dans les ailes ; au-delà, le smile n'est compatible avec aucune loi de $S_T$ (formule des moments de Lee).
+- **Calendrier** : $w_{T_{i+1}}(k) \ge w_{T_i}(k)$ sur $|k| \le 0{,}5$. Les échéances sont ajustées par maturité croissante, chacune contrainte à rester au-dessus de la précédente. La contrainte ne porte pas sur les ailes extrapolées, où une échéance courte mal cotée entraînerait toutes les suivantes.
+
+Les violations qui restent sont mesurées et affichées sur $|k| \le 0{,}5$ (onglet SVI de la page Modèles).
 
 ### 15.2 Interpolation entre échéances
 
@@ -985,7 +994,7 @@ $$
 \ln S_{t+\Delta} = \ln S_t + \ln\frac{P(0,t)}{P(0,t+\Delta)} - q\Delta - \tfrac{1}{2}\sigma_{loc}^2\Delta + \sigma_{loc}\sqrt{\Delta}\, Z, \qquad \sigma_{loc} = \sigma_{loc}\!\left(\ln\frac{S_t}{F_t},\, t\right)
 $$
 
-**Vérification** : une surface plate redonne une volatilité locale plate, et le Monte Carlo sous volatilité locale reprice les vanilles du marché à environ 1 % près.
+**Vérification** : une surface plate redonne une volatilité locale plate, et le Monte Carlo sous volatilité locale reprice les vanilles de la surface à 1,5 % près en vol implicite (écart relatif mesuré sur une surface SPY de 15 à 85 jours, strikes de 0,95 à 1,05 fois le forward, 200 000 trajectoires). La volatilité locale est lue sur une grille en $k$ resserrée près de la monnaie (pas de 0,0025 sur $|k| \le 0{,}3$) : avec un pas de 0,025, l'interpolation linéaire d'un smile convexe surévaluait les vanilles courtes de 2 à 5 %.
 
 ### 15.5 Exotiques : comparaison des modèles
 
@@ -1049,7 +1058,7 @@ Pour le theta, un fixing qui tombe pendant le décalage d'un jour est fixé au s
 
 **Caps déjà lancés.** L'échéancier est construit sur les dates du contrat. Les caplets dont le paiement est passé sont ignorés. Le caplet de la période en cours a déjà été fixé, mais les fixings SOFR / Euribor ne sont pas stockés : il est valorisé à sa valeur intrinsèque, avec un fixing approché par le taux de la courbe jusqu'à sa date de paiement.
 
-**Options de change.** Le sous-jacent EUR/USD est un sous-jacent comme un autre. Il a son delta cash (exposition en euros), entre dans la VaR historique avec ses propres rendements, et subit les chocs de spot des stress tests. Le choc de vol des stress tests translate la vol ATM du smile coté de la position. Le rho additionne les sensibilités aux taux USD et EUR, puisque les chocs de taux translatent les deux courbes. Le vega des caps est exprimé pour 1 % de vol log-normale ou 1 bp de vol normale, selon le modèle.
+**Options de change.** Le risque de change est tenu à part du risque actions. Le delta EUR/USD des options de change est affiché séparément du delta cash (qui reste l'exposition actions équivalente), EUR/USD n'entre pas dans la VaR historique et ne subit pas les chocs de spot actions. Il a ses propres chocs de ±2, 5 et 10 %, qui revalorisent les options de change et, de façon cohérente, la conversion en euros de toutes les positions en dollars : un choc $x$ multiplie EUR/USD par $1 + x$ et le taux de conversion USD → EUR par $1/(1 + x)$. Le choc de vol des stress tests translate la vol ATM du smile coté de la position. Le rho additionne les sensibilités aux taux USD et EUR, puisque les chocs de taux translatent les deux courbes. Le vega des caps est exprimé pour 1 % de vol log-normale ou 1 bp de vol normale, selon le modèle.
 
 **Swaps de variance.**
 - **Strike** : par défaut, le strike juste du jour pour toute la période, figé à l'ajout.
@@ -1082,11 +1091,12 @@ Ces mesures sont agrégées, avec en plus le pire défaut isolé et le nominal n
 
 Chaque scénario est une **revalorisation complète** du book :
 
-- **Grille actions × volatilité** : chocs relatifs sur tous les sous-jacents de −20 % à +20 %, croisés avec des chocs absolus de vol de −5 à +10 points.
+- **Grille actions × volatilité** : chocs relatifs sur tous les sous-jacents actions (EUR/USD exclu) de −20 % à +20 %, croisés avec des chocs absolus de vol de −5 à +10 points.
 - **Chocs de taux** : translations parallèles de ±50 et ±100 points de base, appliquées à toutes les courbes. Pour les CDS, les spreads cotés sont conservés et la courbe de défaut est re-bootstrapée.
 - **Chocs de spreads de crédit** : translations de −25, +25, +50, +100 et +200 bp de toutes les courbes CDS, avec revalorisation complète.
+- **Chocs de change** : EUR/USD de −10 % à +10 %, qui revalorisent les options de change et la conversion en euros des positions en dollars.
 
-La VaR historique ne porte que sur les sous-jacents actions. Il n'existe pas d'historique public de spreads CDS : le risque de crédit est donc mesuré par les chocs de spreads et le jump-to-default.
+La VaR historique ne porte que sur les sous-jacents actions ; le change passe par ses propres chocs. Il n'existe pas d'historique public de spreads CDS : le risque de crédit est donc mesuré par les chocs de spreads et le jump-to-default.
 
 ### 16.4 Value at Risk et Expected Shortfall (1 jour)
 
@@ -2053,7 +2063,7 @@ $$
 
 La callable vaut alors l'obligation moins ce call ; la puttable vaut l'obligation plus le put correspondant. La page compare l'arbre à cette formule sur la première date.
 
-**OAS, duration et convexité effectives.** L'OAS est le spread constant $s$ ajouté au taux court qui fait retrouver un prix de marché, une fois l'option valorisée. Pour une obligation sans option et sans volatilité, c'est le z-spread. La duration et la convexité effectives se calculent en choquant la courbe en parallèle de $\pm\Delta y$ ($\Delta y = 10$ bp), à OAS fixé, et en revalorisant l'option à chaque fois :
+**OAS, duration et convexité effectives.** L'OAS est le spread constant $s$ ajouté au taux court qui fait retrouver un prix de marché, une fois l'option valorisée. Pour une obligation sans option et sans volatilité, c'est le z-spread. La duration et la convexité effectives se calculent en choquant la courbe en parallèle de $\pm\Delta y$ ($\Delta y = 25$ bp : la convexité est une différence seconde divisée par $\Delta y^2$, et un choc de 10 bp amplifie le bruit de l'arbre, la frontière d'exercice sautant d'un nœud à l'autre ; à 25 bp, l'écart avec un choc de 50 bp ou un arbre quatre fois plus fin est de quelques pour cent), à OAS fixé, et en revalorisant l'option à chaque fois :
 
 $$
 D = \frac{P_- - P_+}{2P\,\Delta y}, \qquad C = \frac{P_+ + P_- - 2P}{P\,\Delta y^2}
@@ -2159,7 +2169,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 408 tests*
+*Dossier : `tests/` — 421 tests*
 
 | Référence | Vérification |
 |---|---|
@@ -2168,17 +2178,17 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 | Relations d'arbitrage | parité call-put ; parité in/out des barrières ; obligation au pair égale à 100 |
 | Grecques | formules fermées comparées aux différences finies |
 | Convergence | arbre et Monte Carlo vers Black-Scholes, y compris avec une courbe non plate |
-| Longstaff-Schwartz (2001) | put américain S = 36, K = 40, r = 6 %, σ = 20 %, T = 1 : environ 4,48 par l'arbre et par LSM |
+| Longstaff-Schwartz (2001) | put américain S = 36, K = 40, r = 6 %, σ = 20 %, T = 1 : 4,487 par l'arbre (exercice à tout instant, 2 000 pas) et 4,478 ± 0,01 par LSM (50 dates d'exercice par an), contre 4,478 dans le tableau 1 de l'article |
 | Haug, table 4-13 | les 24 valeurs de barrières retrouvées à $10^{-4}$ près |
 | Digitales | valeurs de Haug (cash et asset-or-nothing), parités, limite du call spread, delta et vega en formule fermée, Monte Carlo |
 | Asiatiques | un fixing = européenne ; limite de Kemna-Vorst ; géométrique fermée vs Monte Carlo ; variable de contrôle (réduction > 50) ; Lévy à 1 % du Monte Carlo |
 | Cliquets | formule fermée vs Monte Carlo ; somme des rendements forward ; delta nul ; floor global ; payoff recalculé à la main |
 | Bootstrap | chaque quote repricée à $10^{-10}$ près |
 | Autocall | cas dégénérés (zéro-coupon, forward prépayé, rappel certain) |
-| Arbre | un nœud recalculé à la main redonne la valeur du moteur |
+| Arbre | un nœud recalculé à la main redonne la valeur du moteur, gamma lu sur les nœuds à 10 % de Black-Scholes aux réglages de la page (100 à 2 000 pas, vol jusqu'à 50 %, strike à 1 % du spot), profil gamma d'une américaine régulier |
 | Heston | limite Black-Scholes, parité, Monte Carlo, paramètres retrouvés par la calibration |
-| SVI / Dupire | ajustement retrouvé, vol locale d'une surface plate, détection d'arbitrage calendaire, Monte Carlo sous vol locale |
-| Risques | swap de variance en portefeuille (valeur nulle au strike juste, vega et gamma au départ, variance réalisée d'un swap en cours de vie, choc de vol) ; cap et option de change en portefeuille (cohérence avec les pricers, caplet en cours à sa valeur intrinsèque, choc de vol sur le smile FX) ; CDS en portefeuille (cohérence avec le moteur crédit, symétrie acheteur/vendeur, choc de spreads ≈ CS01, mise à jour des spreads) ; digitale, asiatique et cliquet en portefeuille, fixings passés lus dans l'historique ; valorisation en euros, cohérence Black-Scholes, stress linéaire exact, VaR historique et paramétrique, explication du P&L |
+| SVI / Dupire | ajustement retrouvé, vol locale d'une surface plate, détection d'arbitrage calendaire, Monte Carlo sous vol locale (vanille ATM à 28 jours à 2 % près sur une surface SPY), ailes d'un smile QQQ réel sous la borne de Lee et strike de variance sous 40 % |
+| Risques | swap de variance en portefeuille (valeur nulle au strike juste, vega et gamma au départ, variance réalisée d'un swap en cours de vie, choc de vol) ; cap et option de change en portefeuille (cohérence avec les pricers, caplet en cours à sa valeur intrinsèque, choc de vol sur le smile FX) ; CDS en portefeuille (cohérence avec le moteur crédit, symétrie acheteur/vendeur, choc de spreads ≈ CS01, mise à jour des spreads) ; digitale, asiatique et cliquet en portefeuille, fixings passés lus dans l'historique ; valorisation en euros, cohérence Black-Scholes, stress linéaire exact, VaR historique et paramétrique, explication du P&L ; change tenu à part (delta EUR/USD hors du delta cash, choc actions sans effet sur EUR/USD, VaR sur les seuls sous-jacents actions, choc EUR/USD sur l'option et sur la conversion des positions en dollars) |
 | Calcul stochastique et Girsanov | variation totale ≈ √(2N/π), variation quadratique → T avec un écart-type √(2/N), sommes d'Itô et au point droit (espérances 0 et T), martingales et non-martingales, Girsanov (E_P[Y] = 1, moyenne θT), échantillonnage préférentiel sans biais avec une variance divisée par plus de 100 hors de la monnaie, grecques Monte Carlo avec échantillonnage préférentiel |
 | Théorie appliquée | exemple du cours (put 10,714 puis 11,820, Δ et B de chaque nœud, Q(S₂ = 96) = 0,46875), autofinancement à chaque nœud, absence d'arbitrage d < R < u, market maker couvert sur tous les chemins, convergence de l'arbre vers Black-Scholes, erreur de couverture en 1/√N (Derman-Kamal), indépendance du drift, P&L à vol réalisée ≠ implicite, backtest synthétique |
 | Monde réel P et risque-neutre Q | Breeden-Litzenberger sur smile plat = lognormale (densité et répartition à 1e-5, moyenne = forward), mode < médiane < moyenne, quantiles décalés de e^{(μ−r)T}, skew : queue gauche plus épaisse à forward inchangé, noyau de prix décroissant si μ > r, erreur standard de μ̂ en σ/√années |
@@ -2199,7 +2209,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 | ZABR | γ = 1 : formule fermée SABR d'ordre 0 retrouvée (9 cas β × ρ), ν = 0 : vol locale exacte, ATM α(F+s)^β, vol locale effective cohérente avec x(K), effet monotone de γ sur les ailes, EDP : densité positive, masse 1 et moyenne F, prix ATM calibré, convergence vers Bachelier, densité de Hagan négative là où l'EDP reste positive |
 | Unwind et base CDS-obligation | exemple 400 → 300 bp, RPV01 recalculé à la main, décomposition additive, espérance de la position opposée = valeur d'unwind, z-spread et asset swap aller-retour, base PECS nulle au prix CDS, espérance du montage = décote |
 | Hull-White | obligations du modèle = courbe du jour (formule fermée et arbre, à 1e-12 par les prix d'Arrow-Debreu), probabilités de l'arbre dans [0, 1], options sur zéro-coupon et swaption de Jamshidian = Monte Carlo du taux court, parités, limite de Ho-Lee (a → 0), swaption européenne de l'arbre = Jamshidian, bermudéenne ≥ max des européennes et stable en nombre de pas, calibration aller-retour, prime de la bermudéenne croissante en a |
-| Obligations callables | arbre sans option = actualisation sur la courbe, une seule date de call = obligation − call de Jamshidian (et puttable = obligation + put) sur trois dates et strikes, parité call − put des options sur obligation, callable < européenne < sans option, prix de call inaccessible → obligation classique, prix décroissant en σ, limite sans volatilité = rachat optimal déterministe, convergence, OAS aller-retour et égal au z-spread sans option, duration effective = duration de la courbe, callable plus courte et de convexité négative, rendement au pire |
+| Obligations callables | arbre sans option = actualisation sur la courbe, une seule date de call = obligation − call de Jamshidian (et puttable = obligation + put) sur trois dates et strikes, parité call − put des options sur obligation, callable < européenne < sans option, prix de call inaccessible → obligation classique, prix décroissant en σ, limite sans volatilité = rachat optimal déterministe, convergence, OAS aller-retour et égal au z-spread sans option, duration effective = duration de la courbe, callable plus courte et de convexité négative, convexité effective par défaut (choc de 25 bp) à 5 % de celle d'un choc de 50 bp, rendement au pire |
 | €STR, SOFR et OIS | moyennes composées 1M et 3M de la BCE et 30 et 90 jours de la Fed de New York recalculées à partir des fixings réels (à l'arrondi de publication près), rapports d'index €STR et SOFR, composition sur un week-end et départ hors jour ouvré, tables 6.1, 21.1, 8.3 et 8.4, OIS : jambe variable = Σ (P(s)/P(e) − 1) P(p), valeur nulle au pair, taux pair d'une période en formule fermée, swap en vie sur fixings, futures : dates IMM et mois civil, contrats échus = fixings, convexité nulle sans vol, positive, croissante et de l'ordre de Ho-Lee, espérance de Hull-White contre Monte Carlo, taux de fallback et dates d'effet |
 | API | routes testées sur une base de test synthétique, dont une chaîne d'options générée par Heston ; réponses en anglais |
 
@@ -2268,6 +2278,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 - Dupire, B. (1994). *Pricing with a Smile*. Risk.
 - Gatheral, J. (2006). *The Volatility Surface*. Wiley.
 - Gatheral, J. & Jacquier, A. (2014). *Arbitrage-free SVI Volatility Surfaces*. Quantitative Finance.
+- Lee, R. (2004). *The Moment Formula for Implied Volatility at Extreme Strikes*. Mathematical Finance.
 - Glasserman, P. (2003). *Monte Carlo Methods in Financial Engineering*. Springer.
 - Haug, E. G. (2007). *The Complete Guide to Option Pricing Formulas*. McGraw-Hill.
 - Hull, J. (2022). *Options, Futures, and Other Derivatives*. Pearson.

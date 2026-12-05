@@ -42,6 +42,7 @@ EXACT: dict[str, str] = {
     "Arbre 2000 pas": "2,000-step tree",
     "vol implicite ATM 1 an (surface SVI)": "1-year ATM implied vol (SVI surface)", "volatilité réalisée 1 an": "1-year realised volatility",
     "h (spot)": "h (spot)", "h (vol)": "h (vol)", "dt (années)": "dt (years)", "h (taux, shift parallèle)": "h (rate, parallel shift)",
+    "écart entre nœuds (pas 2)": "node spacing (step 2)",
     # ---- research
     "Marché (Mkt-RF)": "Market (Mkt-RF)", "Taille (SMB)": "Size (SMB)", "Valeur (HML)": "Value (HML)",
     "Rentabilité (RMW)": "Profitability (RMW)", "Investissement (CMA)": "Investment (CMA)",

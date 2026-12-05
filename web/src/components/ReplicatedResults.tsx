@@ -10,7 +10,7 @@ type Pair = [string, string];
 const ROWS: { result: Pair; source: Pair; value: Pair; section: string; to: string }[] = [
   { result: ["Portefeuille à volatilité pilotée, facteur marché 1926-2015", "Volatility-managed portfolio, market factor 1926-2015"],
     source: ["Moreira et Muir (2017), Tableau I", "Moreira and Muir (2017), Table I"],
-    value: ["α = 4,9 % par an · β = 0,60 · appraisal ratio 0,33", "α = 4.9% a year · β = 0.60 · appraisal ratio 0.33"], section: "§18.3", to: "/research" },
+    value: ["α = 4,9 % par an · β = 0,60 · appraisal ratio 0,33", "α = 4.9% a year · β = 0.60 · appraisal ratio 0.33"], section: "§18.3", to: "/research/vol-managed?end=2015-12" },
   { result: ["VIX recalculé depuis la chaîne d'options SPY", "VIX recomputed from the SPY option chain"],
     source: ["CBOE, livre blanc du VIX", "CBOE, VIX white paper"],
     value: ["écart médian 0,48 point avec ^VIX (35 jours, 12/10 → 04/12/2026)", "median gap 0.48 point to ^VIX (35 days, 2026-10-12 → 2026-12-04)"], section: "§12.3", to: "/variance" },

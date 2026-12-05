@@ -102,11 +102,15 @@ def test_effective_duration_and_convexity():
     """Straight bond: effective duration = -dP/dy / P from the curve; callable: shorter and negatively convex when the
     call is in the money (Kalotay, Williams and Fabozzi)."""
     cb = callable_bond()
-    st = effective(HW, cb, exercise=False)
     times, amounts = BOND.cashflows()
     pv = amounts * HW.curve.discount(times)
-    assert st.duration == pytest.approx(float(np.sum(times * pv) / np.sum(pv)), rel=5e-5)   # central difference, dy = 10 bp
-    assert st.convexity == pytest.approx(float(np.sum(times**2 * pv) / np.sum(pv)), rel=1e-3)
+    duration, convexity = float(np.sum(times * pv) / np.sum(pv)), float(np.sum(times**2 * pv) / np.sum(pv))
+    st = effective(HW, cb, dy=0.001, exercise=False)
+    assert st.duration == pytest.approx(duration, rel=5e-5)   # central difference, dy = 10 bp: error O(dy^2)
+    assert st.convexity == pytest.approx(convexity, rel=1e-3)
+    st = effective(HW, cb, exercise=False)                    # default shift, 25 bp
+    assert st.duration == pytest.approx(duration, rel=2e-4)
+    assert st.convexity == pytest.approx(convexity, rel=1e-3)
     cl = effective(HW, cb)
     assert cl.duration < st.duration and cl.convexity < 0
 
@@ -141,3 +145,18 @@ def test_jamshidian_bond_option_parity():
     assert c - p == pytest.approx(fwd - K * float(HW.curve.discount(T)), rel=1e-10)
     assert HW.bond_option(2.0, [5.0], [1.0], 0.9, 1) == pytest.approx(HW.zcb_option(2.0, 5.0, 0.9, 1), rel=1e-12)
     assert math.isfinite(c) and c > 0 and p > 0
+
+
+def test_callable_convexite_effective_stable():
+    """Callable 10 ans 3,5 % annuel, rappelable au pair chaque année dès 3 ans, Hull-White a = 3 %, sigma = 1 %, courbe plate
+    3 %. La convexité affichée (réglages par défaut de `effective`) doit être celle d'un choc plus large sur le même arbre,
+    à 5 % près : le choc de 50 bp donne -88,4 à 48 pas et -89,1 à 192 pas. Revue du 2026-12-04, bug 3 : avec le
+    choc de 10 bp d'origine, la page affichait -38,7, du bruit de l'arbre."""
+    bond = FixedRateBond(maturity=10.0, coupon_rate=0.035, face=100.0, frequency=1)
+    cb = CallableBond(bond=bond, call_times=tuple(float(t) for t in range(3, 10)), call_prices=(100.0,) * 7)
+    hw = HullWhite(FlatCurve(0.03), 0.03, 0.01)
+    shown = effective(hw, cb).convexity
+    reference = effective(hw, cb, dy=0.005).convexity
+    assert reference == pytest.approx(-88.4, abs=1.0)
+    assert shown == pytest.approx(reference, rel=0.05), f"affichée {shown:.1f}, référence {reference:.1f}"
+

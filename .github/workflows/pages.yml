@@ -4,6 +4,7 @@
 # news (with Claude sentiment, key from the ANTHROPIC_API_KEY secret), export a
 # trimmed copy, build the static web app and deploy it. In the browser, the
 # FastAPI app runs on that database with Pyodide: no server is involved.
+# The test suite runs first: a red suite stops the run and the site keeps its previous version.
 
 name: Publish site
 
@@ -16,8 +17,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -37,6 +36,10 @@ jobs:
 
       - name: Install Python dependencies
         run: pip install -r requirements.txt
+
+      - name: Run the test suite
+        # no database and no key needed; a failure stops the run before anything is published
+        run: python -m pytest -q
 
       - name: Restore the published database
         # keeps price history, news and already-scored sentiment between runs
@@ -79,6 +82,10 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    # only the deployment needs to write to Pages
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

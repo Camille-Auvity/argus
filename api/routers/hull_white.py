@@ -306,7 +306,7 @@ def _callable(req: CallableRequest) -> dict:
                step(txt("Exercice", "Exercise"), "V = min(V, (K + c_e) P(t_m, t_e | x))" if not holder else "V = max(V, (K + c_e) P(t_m, t_e | x))",
                     num(dirty - accrued, 4)),
                step(txt("Valeur de l'option", "Option value"), "|V_{sans option} − V|", num(option, 4)),
-               step(txt("Duration effective", "Effective duration"), "(P₋ − P₊) / (2 P Δy),  Δy = 10 bp, OAS fixe", num(eff.duration, 3))],
+               step(txt("Duration effective", "Effective duration"), "(P₋ − P₊) / (2 P Δy),  Δy = 25 bp, OAS fixe", num(eff.duration, 3))],
         methods=[method(txt("Arbre trinomial de Hull-White", "Hull-White trinomial tree"),
                         txt("Arbre sur x décalé pas à pas pour reprendre la courbe ; obligations aux nœuds en formule fermée.",
                             "Tree on x shifted step by step to reprice the curve; bonds at the nodes in closed form."),

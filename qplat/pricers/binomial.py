@@ -2,6 +2,11 @@
 
 The risk-neutral probability uses the curve's forward rate on each step, so a
 term structure of rates is honoured without changing the tree geometry.
+
+Delta and gamma are read on the three nodes of step 2 (Hull, Options, Futures and Other Derivatives, ch. 21,
+"Delta and other Greek letters" on a tree), not by bumping the spot: a spot bump smaller than the node spacing
+2 sigma sqrt(T/N) moves the terminal nodes relative to the strike and the second difference picks up that
+discretisation noise (gamma twice too large at 50 % vol, or zero when no node falls within the bump).
 """
 
 from __future__ import annotations
@@ -11,7 +16,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from qplat.instruments.options import ExerciseStyle, VanillaOption
-from qplat.pricers.base import FiniteDifferencePricer
+from qplat.pricers.base import FiniteDifferencePricer, Greeks
 
 
 @dataclass(frozen=True)
@@ -59,11 +64,58 @@ class BinomialTreePricer(FiniteDifferencePricer):
     def price(self, opt: VanillaOption) -> float:
         return self._induction(opt, self.steps)[0]
 
+    def _step2(self, opt: VanillaOption) -> tuple[float, np.ndarray, np.ndarray]:
+        """Price and the (spot, value) of the three nodes of step 2: S u^2, S, S d^2."""
+        price, _, level2 = self._induction(opt, self.steps, level=2)
+        u = self.parameters(opt, self.steps).u
+        return price, opt.spot * np.array([u * u, 1.0, 1.0 / (u * u)]), level2
+
+    @staticmethod
+    def _node_greeks(s: np.ndarray, v: np.ndarray) -> tuple[float, float]:
+        delta = (v[0] - v[2]) / (s[0] - s[2])
+        gamma = ((v[0] - v[1]) / (s[0] - s[1]) - (v[1] - v[2]) / (s[1] - s[2])) / (0.5 * (s[0] - s[2]))
+        return float(delta), float(gamma)
+
+    def delta(self, opt):
+        if self.steps < 2:
+            return super().delta(opt)
+        return self._node_greeks(*self._step2(opt)[1:])[0]
+
+    def gamma(self, opt):
+        if self.steps < 2:
+            return super().gamma(opt)
+        return self._node_greeks(*self._step2(opt)[1:])[1]
+
+    def greeks(self, opt):
+        if self.steps < 2:
+            return super().greeks(opt)
+        price, s, v = self._step2(opt)
+        delta, gamma = self._node_greeks(s, v)
+        return Greeks(price=price, delta=delta, gamma=gamma, vega=self.vega(opt), theta=self.theta(opt), rho=self.rho(opt))
+
+    def greek_breakdown(self, opt) -> list[dict]:
+        rows = super().greek_breakdown(opt)
+        if self.steps < 2:
+            return rows
+        _, s, v = self._step2(opt)
+        delta, gamma = self._node_greeks(s, v)
+        prices = {"V(S·u²)": float(v[0]), "V(S)": float(v[1]), "V(S·d²)": float(v[2])}
+        node = {"delta": {"greek": "delta", "formula": "[V(S·u²) − V(S·d²)] / (S·u² − S·d²)", "value": delta},
+                "gamma": {"greek": "gamma", "formula": "[Δ⁺ − Δ⁻] / ½(S·u² − S·d²)",
+                          "value": gamma}}
+        out = []
+        for r in rows:
+            if r["greek"] in node:
+                r = {**node[r["greek"]], "bump": float(s[0] - s[1]), "bump_label": "écart entre nœuds (pas 2)",
+                     "prices": prices}
+            out.append(r)
+        return out
+
     def lattice(self, opt: VanillaOption, steps: int | None = None) -> Lattice:
         """Same backward induction as `price`, keeping every node (for inspection)."""
         return self._induction(opt, steps or self.steps, keep=True)[1]
 
-    def _induction(self, opt: VanillaOption, n: int, keep: bool = False) -> tuple[float, Lattice | None]:
+    def _induction(self, opt: VanillaOption, n: int, keep: bool = False, level: int | None = None):
         prm = self.parameters(opt, n)
         u, p, step_disc = prm.u, prm.p, prm.step_disc
         american = opt.exercise is ExerciseStyle.AMERICAN
@@ -85,5 +137,9 @@ class BinomialTreePricer(FiniteDifferencePricer):
                 vals.append(values)
                 conts.append(cont)
                 exs.append((exercise > cont) & (exercise > 0) if american else np.zeros(i + 1, dtype=bool))
+            if i == level:
+                captured = values.copy()
         lattice = Lattice(prm, spots[::-1], vals[::-1], conts[::-1], exs[::-1]) if keep else None
+        if level is not None:
+            return float(values[0]), lattice, captured
         return float(values[0]), lattice

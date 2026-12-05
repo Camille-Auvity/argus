@@ -83,8 +83,8 @@ export function EngineGate({ children }: { children: ReactNode }) {
             ))}
           </ol>
           <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>
-            {tr("Première visite : environ 25 Mo à télécharger (10 à 30 s). Les visites suivantes utilisent le cache du navigateur.",
-              "First visit: about 25 MB to download (10 to 30 s). Later visits use the browser cache.")}
+            {tr("Première visite : environ 35 Mo à télécharger, dont 28 Mo pour Python, numpy, scipy et pandas. Les visites suivantes utilisent le cache du navigateur.",
+              "First visit: about 35 MB to download, 28 MB of it for Python, numpy, scipy and pandas. Later visits use the browser cache.")}
           </p>
         </div>
       </div>

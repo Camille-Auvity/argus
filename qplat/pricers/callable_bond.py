@@ -108,9 +108,13 @@ class Effective:
     convexity: float                   # (P+ + P- - 2P) / (P dy^2)
 
 
-def effective(model: HullWhite, cb: CallableBond, spread: float = 0.0, dy: float = 0.001, steps_per_year: int = 48,
+def effective(model: HullWhite, cb: CallableBond, spread: float = 0.0, dy: float = 0.0025, steps_per_year: int = 48,
               exercise: bool = True) -> Effective:
-    """Parallel shifts of the curve, the option-adjusted spread held fixed (Kalotay, Williams and Fabozzi 1993)."""
+    """Parallel shifts of the curve, the option-adjusted spread held fixed (Kalotay, Williams and Fabozzi 1993).
+
+    dy = 25 bp: the convexity is a second difference divided by dy^2, so a 10 bp shift amplifies the discretisation
+    noise of the tree (the exercise boundary jumps between nodes) by a factor 6 relative to 25 bp; at 25 bp the
+    value agrees with 50 bp and with a tree four times finer to a few percent."""
     p = tree_price(model, cb, steps_per_year, spread, exercise).price
     up = tree_price(replace(model, curve=model.curve.shifted(dy)), cb, steps_per_year, spread, exercise).price
     dn = tree_price(replace(model, curve=model.curve.shifted(-dy)), cb, steps_per_year, spread, exercise).price

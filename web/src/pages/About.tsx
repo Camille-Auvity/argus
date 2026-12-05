@@ -101,8 +101,8 @@ const LIMITS: { title: Pair; items: Pair[] }[] = [
   {
     title: ["Risque", "Risk"],
     items: [
-      ["La VaR à 1 jour rejoue environ deux ans d'historique avec une approximation delta-gamma, et ne couvre que le risque actions ; taux et volatilité passent par les stress tests.",
-        "The 1-day VaR replays about two years of history with a delta-gamma approximation and covers equity risk only; rates and volatility go through the stress tests."],
+      ["La VaR à 1 jour rejoue environ deux ans d'historique avec une approximation delta-gamma, et ne couvre que le risque actions ; taux, volatilité et change passent par les stress tests.",
+        "The 1-day VaR replays about two years of history with a delta-gamma approximation and covers equity risk only; rates, volatility and FX go through the stress tests."],
       ["Les obligations callables se valorisent sur leur page, pas encore dans le portefeuille.",
         "Callable bonds are valued on their own page, not yet in the portfolio."],
     ],
@@ -208,8 +208,8 @@ export default function About() {
           </ul>
           <p className="muted about-note">
             {STATIC_MODE
-              ? tr("Version en ligne : un workflow GitHub Actions rafraîchit les données toutes les heures en semaine et republie le site. Le premier chargement télécharge environ 25 Mo, mis en cache ensuite.",
-                "Online version: a GitHub Actions workflow refreshes the data every hour on weekdays and republishes the site. The first load downloads about 25 MB, cached afterwards.")
+              ? tr("Version en ligne : un workflow GitHub Actions rafraîchit les données toutes les heures en semaine et republie le site. Le premier chargement transfère environ 35 Mo, dont 28 Mo pour Python, numpy, scipy et pandas, mis en cache ensuite.",
+                "Online version: a GitHub Actions workflow refreshes the data every hour on weekdays and republishes the site. The first load transfers about 35 MB, 28 MB of it for Python, numpy, scipy and pandas, cached afterwards.")
               : tr("Version locale : les données se rafraîchissent à la demande avec le bouton Actualiser.",
                 "Local version: data refresh on demand with the Refresh button.")}
           </p>

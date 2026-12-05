@@ -270,6 +270,31 @@ def test_fx_option_position():
     assert up.market_value_base - v.market_value_base == pytest.approx(v.vega_base, rel=0.05)
 
 
+def test_fx_shock_moves_the_fx_option_and_the_conversion_of_usd_positions():
+    """+5 % on EUR/USD: the FX option is repriced at 1.155 and every USD amount is worth 1/1.05 as many euros;
+    an equity shock leaves EUR/USD alone (it is not an FX shock); equity and FX deltas are reported apart."""
+    from qplat.fx import FXMarket, build_smile, gk_greeks
+
+    q = {"expiry": iso(182), "strike": 1.13, "option_type": "call", "atm": 0.07, "rr25": 0.004, "bf25": 0.003}
+    m = fx_snapshot()
+    fxo, aapl = Position(40, "fxoption", 5e6, "EURUSD=X", q), Position(1, "equity", 100, "AAPL")
+    shocked = m.shocked(fx_shift=0.05)
+    assert shocked.spots["EURUSD=X"] == pytest.approx(1.155) and shocked.spots["AAPL"] == m.spots["AAPL"]
+    T = 182 / 365
+    g = gk_greeks(1.155, 1.13, T, 0.04, 0.025, build_smile(FXMarket(1.155, T, 0.04, 0.025), 0.07, 0.004, 0.003).vol(1.13), 1)
+    assert value_position(fxo, shocked).market_value_base == pytest.approx(5e6 * g.price * 0.9 / 1.05)
+    assert value_position(aapl, shocked).market_value_base == pytest.approx(100 * 100.0 * 0.9 / 1.05)
+    assert m.shocked(spot_shift=0.2).spots["EURUSD=X"] == m.spots["EURUSD=X"]
+    vals = value_book([fxo, aapl], m)
+    total = aggregate(vals, lambda v: "total")[0]
+    assert total["delta_cash"] == pytest.approx(vals[1].delta_cash_base)
+    assert total["fx_delta_cash"] == pytest.approx(vals[0].delta_cash_base)
+    grid = stress_grid([fxo, aapl], m)
+    by = {x["shift"]: x["pnl"] for x in grid["fx_shocks"]}
+    base = sum(v.market_value_base for v in vals)
+    assert by[0.05] == pytest.approx(book_value([fxo, aapl], shocked) - base)
+
+
 # ----------------------------------------------------------------------------- variance swaps
 
 def varswap_snapshot(closes_by_date: dict | None = None, fair_vol=0.2):
@@ -318,3 +343,33 @@ def test_seasoned_variance_swap_uses_realised_variance():
     # a vol shock only moves the implied remainder
     up = value_position(Position(52, "varswap", 1.0, "AAPL", q), m.shocked(vol_shift=0.01))
     assert up.unit_price - v.unit_price == pytest.approx(df * (1 - w) * (21**2 - 400) / 40, rel=1e-6)
+
+
+# ----------------------------------------------------------------------------- FX kept apart from equity risk
+# Review of 2026-12-04, bugs 15 to 17: the EUR/USD delta of an FX option was counted as equity delta cash, shocked by
+# the equity spot shocks and replayed in the VaR documented as equity-only.
+
+def fx_option(option_type="call", strike=1.10, atm=0.07, quantity=1_000_000) -> Position:
+    return Position(2, "fxoption", quantity, "EURUSD=X", {"expiry": iso(180), "strike": strike, "option_type": option_type,
+                                                         "atm": atm, "rr25": 0.003, "bf25": 0.0025})
+
+
+def test_total_delta_cash_is_equity_exposure_only():
+    vals = value_book([Position(1, "equity", 10, "AAPL"), fx_option()], fx_snapshot())
+    assert all(v.error is None for v in vals)
+    total = aggregate(vals, lambda v: "total")[0]
+    assert total["delta_cash"] == pytest.approx(vals[0].delta_cash_base)      # 10 actions à 100 $ = 900 €
+
+
+def test_equity_spot_shock_does_not_move_an_fx_option():
+    grid = stress_grid([fx_option()], fx_snapshot())
+    flat_vol = grid["pnl"][grid["vol_shocks"].index(0.0)]
+    assert max(abs(x) for x in flat_vol) < 1e-6 * 1_000_000
+
+
+def test_var_covers_equity_underlyings_only_as_documented():
+    vals = value_book([Position(1, "equity", 10, "AAPL"), fx_option()], fx_snapshot())
+    rng = np.random.default_rng(0)
+    out = historical_var(vals, {"AAPL": rng.normal(0, 0.01, 250), "EURUSD=X": rng.normal(0, 0.005, 250)}, fx_snapshot().spots)
+    assert out["tickers"] == ["AAPL"]
+

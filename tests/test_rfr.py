@@ -1,7 +1,8 @@
 """Overnight rates after LIBOR: compounding, OIS, overnight futures, fallbacks.
 
 References: the compounded averages and indices published by the ECB (€STR) and the New York Fed (SOFR), reproduced
-from the daily fixings (extract in tests/data/rfr_published.json, retrieved 2026-12-03 from the official APIs);
+from the daily fixings (extract in tests/data/rfr_published.json, retrieved 2026-12-03 from the official APIs, fixings
+from August 2025 so that the index ratios span a year, 2025-11-20 to 2026-12-03);
 M. Henrard, Interest Rate Instruments and Market Conventions Guide, post-LIBOR edition (2024): tables 6.1, 8.3-8.4,
 10.1, 21.1 and equations 10.1-10.4; Hull and White (1990) / Brigo and Mercurio (2006) for the futures convexity."""
 
@@ -40,7 +41,7 @@ def test_estr_compounded_averages_match_the_ecb():
         end = d.fromisoformat(t)
         for tenor, months in (("1M", 1), ("3M", 3)):
             start = adjust(add_months(end, -months), "TARGET", Roll.MODIFIED_PRECEDING)
-            assert accrue(FIX["ESTR"], start, end).rate == pytest.approx(row[tenor], abs=6e-8), (t, tenor)
+            assert accrue(FIX["ESTR"], start, end).rate == pytest.approx(row[tenor], abs=5e-8), (t, tenor)
             n += 1
     assert n >= 20
 
@@ -50,7 +51,7 @@ def test_estr_index_ratio():
     dates = sorted(PUB["ESTR"])
     t1, t2 = dates[0], dates[-1]
     ratio = PUB["ESTR"][t2]["INDEX"] / PUB["ESTR"][t1]["INDEX"]
-    assert accrue(FIX["ESTR"], d.fromisoformat(t1), d.fromisoformat(t2)).factor == pytest.approx(ratio, rel=1e-9)
+    assert accrue(FIX["ESTR"], d.fromisoformat(t1), d.fromisoformat(t2)).factor == pytest.approx(ratio, rel=1e-8)
 
 
 def test_sofr_averages_and_index_match_the_new_york_fed():
@@ -60,10 +61,10 @@ def test_sofr_averages_and_index_match_the_new_york_fed():
         end = d.fromisoformat(t)
         for tenor, days in (("30D", 30), ("90D", 90)):
             start = end - pd.Timedelta(days=days).to_pytimedelta()
-            assert accrue(FIX["SOFR"], start, end).rate == pytest.approx(row[tenor], abs=6e-8), (t, tenor)
+            assert accrue(FIX["SOFR"], start, end).rate == pytest.approx(row[tenor], abs=5e-8), (t, tenor)
     dates = sorted(PUB["SOFR"])
     ratio = PUB["SOFR"][dates[-1]]["INDEX"] / PUB["SOFR"][dates[0]]["INDEX"]
-    assert accrue(FIX["SOFR"], d.fromisoformat(dates[0]), d.fromisoformat(dates[-1])).factor == pytest.approx(ratio, rel=2e-8)
+    assert accrue(FIX["SOFR"], d.fromisoformat(dates[0]), d.fromisoformat(dates[-1])).factor == pytest.approx(ratio, rel=1e-8)
 
 
 def test_compounding_identities():

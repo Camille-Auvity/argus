@@ -49,23 +49,8 @@ def fx_option(option_type="call", strike=1.10, atm=0.07, quantity=1_000_000) -> 
 
 # ----------------------------------------------------------------------------- aggregated Greeks
 
-@pytest.mark.xfail(strict=True, reason="revue 2026-12-04 : le delta cash total, libellé « exposition actions équivalente » "
-                   "(Portfolio.tsx:104), additionne le delta EUR/USD des options de change (qplat/risk/portfolio.py:287, 502)")
-def test_total_delta_cash_is_equity_exposure_only():
-    vals = value_book([Position(1, "equity", 10, "AAPL"), fx_option()], snapshot())
-    assert all(v.error is None for v in vals)
-    total = aggregate(vals, lambda v: "total")[0]
-    assert total["delta_cash"] == pytest.approx(vals[0].delta_cash_base)      # 10 actions à 100 $ = 900 €
-
 
 # ----------------------------------------------------------------------------- stress tests
-
-@pytest.mark.xfail(strict=True, reason="revue 2026-12-04 : la grille « choc sur les actions » (Portfolio.tsx:562) choque aussi "
-                   "EUR/USD, sous-jacent des options de change, sans toucher au taux de conversion (portfolio.py:80)")
-def test_equity_spot_shock_does_not_move_an_fx_option():
-    grid = stress_grid([fx_option()], snapshot())
-    flat_vol = grid["pnl"][grid["vol_shocks"].index(0.0)]
-    assert max(abs(x) for x in flat_vol) < 1e-6 * 1_000_000
 
 
 @pytest.mark.xfail(strict=True, reason="revue 2026-12-04 : une position dont la revalorisation échoue sous un choc est comptée "
@@ -81,14 +66,6 @@ def test_stress_does_not_silently_zero_a_position_that_fails_under_the_shock():
 
 
 # ----------------------------------------------------------------------------- VaR
-
-@pytest.mark.xfail(strict=True, reason="revue 2026-12-04 : la VaR est documentée « risque actions seulement, le change passe par "
-                   "les chocs » (About.tsx:104, provenance_portfolio.py:95) mais inclut EURUSD=X dès qu'une option de change est en book")
-def test_var_covers_equity_underlyings_only_as_documented():
-    vals = value_book([Position(1, "equity", 10, "AAPL"), fx_option()], snapshot())
-    rng = np.random.default_rng(0)
-    out = historical_var(vals, {"AAPL": rng.normal(0, 0.01, 250), FX: rng.normal(0, 0.005, 250)}, snapshot().spots)
-    assert out["tickers"] == ["AAPL"]
 
 
 # ----------------------------------------------------------------------------- expiry

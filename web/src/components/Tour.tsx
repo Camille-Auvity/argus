@@ -6,7 +6,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { STATIC_MODE } from "../engine/bridge";
 import { useTicker } from "../lib/hooks";
 import { tr } from "../lib/i18n";
-import { AUTHOR, REPO, setIntroDismissed, setTourStep, TEST_COUNT, TOUR, useIntroDismissed, useTourStep } from "../lib/tour";
+import { AUTHOR, REPO, setDemoLoading, setIntroDismissed, setTourStep, TEST_COUNT, TOUR, useIntroDismissed, useTourStep } from "../lib/tour";
 
 type Pair = [string, string];
 const t = (p: Pair) => tr(p[0], p[1]);
@@ -20,12 +20,14 @@ export function useStartTour() {
     const s = TOUR[step];
     if (s.ticker) setTicker(s.ticker);
     setTourStep(step);
-    navigate(s.to);
+    navigate({ pathname: s.to, search: s.search ?? "" });
     if (s.demoBook) {
+      setDemoLoading(true);
       portfolioApi.get()
         .then((b) => (b.positions.length ? null : portfolioApi.demo()))
-        .then((r) => { if (r) qc.invalidateQueries({ queryKey: ["portfolio"] }); })
-        .catch(() => undefined);
+        .then((r) => (r ? qc.invalidateQueries({ queryKey: ["portfolio"] }) : undefined))
+        .catch(() => undefined)
+        .finally(() => setDemoLoading(false));
     }
   };
 }

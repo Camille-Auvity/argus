@@ -75,12 +75,19 @@ class MarketSnapshot:
         return float(level) if level else self.spots[ticker]
 
     def shocked(self, spot_shift: float = 0.0, vol_shift: float = 0.0, rate_shift: float = 0.0,
-                spot_moves: dict[str, float] | None = None, spread_shift: float = 0.0) -> "MarketSnapshot":
-        """Relative spot shock (all underlyings, or per ticker), absolute vol, rate and credit spread shifts."""
-        spots = {t: s * (1 + (spot_moves or {}).get(t, spot_shift)) for t, s in self.spots.items()}
+                spot_moves: dict[str, float] | None = None, spread_shift: float = 0.0,
+                fx_shift: float = 0.0) -> "MarketSnapshot":
+        """Relative equity spot shock (all equity underlyings, or per ticker), absolute vol, rate and credit spread
+        shifts, and a relative EUR/USD shock. `spot_shift` leaves EUR/USD alone: an equity shock is not an FX shock.
+        `fx_shift` moves EUR/USD and, consistently, the conversion of every USD position into euros."""
+        moves = spot_moves or {}
+        spots = {t: s * (1 + moves.get(t, fx_shift if t == FX_TICKER else spot_shift)) for t, s in self.spots.items()}
         vols = {t: (lambda T, f=f: max(f(T) + vol_shift, 0.01)) for t, f in self.vols.items()}
         curves = {c: (cv.shifted(rate_shift) if rate_shift else cv) for c, cv in self.curves.items()}
-        return dataclasses.replace(self, spots=spots, vols=vols, curves=curves,
+        fx_to_base = self.fx_to_base
+        if fx_shift and self.base_currency == "EUR" and "USD" in fx_to_base:
+            fx_to_base = {**fx_to_base, "USD": fx_to_base["USD"] / (1 + fx_shift)}
+        return dataclasses.replace(self, spots=spots, vols=vols, curves=curves, fx_to_base=fx_to_base,
                                    credit_spread_shift=self.credit_spread_shift + spread_shift,
                                    vol_shift=self.vol_shift + vol_shift)
 
@@ -495,11 +502,12 @@ def aggregate(valuations: list[Valuation], key: Callable[[Valuation], str]) -> l
         if v.error:
             continue
         g = groups.setdefault(key(v), {"key": key(v), "market_value": 0.0, "pnl": 0.0, "delta_cash": 0.0,
-                                       "gamma_cash": 0.0, "vega": 0.0, "theta": 0.0, "rho": 0.0, "dv01": 0.0,
-                                       "cs01": 0.0, "jtd": 0.0, "n": 0})
+                                       "fx_delta_cash": 0.0, "gamma_cash": 0.0, "vega": 0.0, "theta": 0.0,
+                                       "rho": 0.0, "dv01": 0.0, "cs01": 0.0, "jtd": 0.0, "n": 0})
         g["market_value"] += v.market_value_base
         g["pnl"] += v.pnl_base or 0.0
-        g["delta_cash"] += v.delta_cash_base
+        # delta cash = equity exposure; the EUR/USD delta of FX options is an exposure to the exchange rate
+        g["fx_delta_cash" if v.position.ticker == FX_TICKER else "delta_cash"] += v.delta_cash_base
         g["gamma_cash"] += v.gamma_cash_base
         g["vega"] += v.vega_base
         g["theta"] += v.theta_base
@@ -515,16 +523,19 @@ SPOT_SHOCKS = (-0.20, -0.10, -0.05, -0.02, 0.0, 0.02, 0.05, 0.10, 0.20)
 VOL_SHOCKS = (-0.05, 0.0, 0.05, 0.10)
 RATE_SHOCKS = (-0.01, -0.005, 0.005, 0.01)
 SPREAD_SHOCKS = (-0.0025, 0.0025, 0.005, 0.01, 0.02)
+FX_SHOCKS = (-0.10, -0.05, -0.02, 0.02, 0.05, 0.10)    # relative move of EUR/USD (+ = euro up)
 
 
 def stress_grid(positions: list[Position], m: MarketSnapshot, mc_paths: int = 10_000) -> dict:
-    """Full revaluation P&L for joint equity / vol shocks, and for parallel rate shocks."""
+    """Full revaluation P&L for joint equity / vol shocks, parallel rate shocks and EUR/USD shocks (FX options and
+    the conversion of USD positions into euros)."""
     base = book_value(positions, m, mc_paths)
     grid = [[book_value(positions, m.shocked(spot_shift=s, vol_shift=v), mc_paths) - base for s in SPOT_SHOCKS]
             for v in VOL_SHOCKS]
     rates = [{"shift": r, "pnl": book_value(positions, m.shocked(rate_shift=r), mc_paths) - base} for r in RATE_SHOCKS]
+    fx = [{"shift": x, "pnl": book_value(positions, m.shocked(fx_shift=x), mc_paths) - base} for x in FX_SHOCKS]
     out = {"base_value": base, "spot_shocks": list(SPOT_SHOCKS), "vol_shocks": list(VOL_SHOCKS), "pnl": grid,
-           "rate_shocks": rates, "spread_shocks": []}
+           "rate_shocks": rates, "fx_shocks": fx, "spread_shocks": []}
     credit = [p for p in positions if p.kind == "cds"]
     if credit:
         # only the CDS move with credit spreads: revalue them alone
@@ -540,8 +551,10 @@ def historical_var(valuations: list[Valuation], returns: dict[str, np.ndarray], 
 
     `returns[t]` are aligned daily log-returns. P&L_s = sum_t delta_cash_t r + 0.5 * Gamma_t S_t^2 r^2,
     with Gamma_t S_t^2 recovered from the 1% gamma cash (gamma_cash = 0.5 Gamma S^2 1e-4).
+    Equity underlyings only: EUR/USD (FX options, conversion of USD positions) goes through the FX stress.
     """
-    by_ticker = aggregate([v for v in valuations if v.position.ticker], lambda v: v.position.ticker)
+    by_ticker = aggregate([v for v in valuations if v.position.ticker and v.position.ticker != FX_TICKER],
+                          lambda v: v.position.ticker)
     tickers = [g["key"] for g in by_ticker if g["key"] in returns]
     if not tickers:
         return {"n_scenarios": 0}

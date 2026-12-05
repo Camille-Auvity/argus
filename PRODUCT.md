@@ -19,12 +19,12 @@ Argus is a quant pricing, risk and research platform. A Python engine (`qplat/`)
 
 ## Positioning
 
-Every model is tested against a published reference (Haug, Kemna-Vorst, Derman-Kamal, DeMiguel 1/N, Moreira-Muir Table I, CBOE VIX), runs on real market data refreshed hourly, and the full Python engine runs in the visitor's browser through Pyodide: no server, nothing faked. Each block ships with formulas (`docs/METHODOLOGIE.md`), tests (408) and a French explainer page.
+Every model is tested against a published reference (Haug, Kemna-Vorst, Derman-Kamal, DeMiguel 1/N, Moreira-Muir Table I, CBOE VIX), runs on real market data refreshed hourly, and the full Python engine runs in the visitor's browser through Pyodide: no server, nothing faked. Each block ships with formulas (`docs/METHODOLOGIE.md`), tests (421) and a French explainer page.
 
 ## Operating Context
 
 - Local use: `python run.py`, served on localhost:8000; data in SQLite, refreshed on demand.
-- Public use: static GitHub Pages build (https://camille-auvity.github.io/argus/), Pyodide web worker, ~25 MB first load then cached, data refreshed hourly on weekdays by GitHub Actions.
+- Public use: static GitHub Pages build (https://camille-auvity.github.io/argus/), Pyodide web worker, ~35 MB transferred on first load (28 MB of it Pyodide, numpy, scipy and pandas), then cached, data refreshed hourly on weekdays by GitHub Actions.
 - Markets: US (AAPL, MSFT, NVDA, QQQ, SPY, with option chains) and Europe (AIR.PA, ASML.AS, MC.PA, SAN.PA, SAP.DE, TTE.PA, ^FCHI, ^STOXX50E, no option chains from Yahoo).
 - Pages: overview, news & sentiment, portfolio & risk, allocation, vanilla options, pricing methods, implied vol, vol models, exotics, variance swaps, structured products, curves & bonds, rates & FX options, credit, research, applied theory, documentation.
 
@@ -43,7 +43,7 @@ Every model is tested against a published reference (Haug, Kemna-Vorst, Derman-K
 ## Evidence on Hand
 
 - Replicated results: Moreira-Muir Table I (market alpha 4.9 %, beta 0.60, appraisal ratio 0.33 on 1926-2015), DeMiguel et al. 1/N, Derman-Kamal hedging error, course binomial example (10.714 / 11.820), VIX recomputation (median gap 0.43 pt vs official), Heston smile replication = Heston expected variance to 1e-4.
-- 408 automated tests; methodology document with 26 sections.
+- 421 automated tests; methodology document with 26 sections.
 - No testimonials, users, press or employer endorsements exist; never invent them.
 
 ## Product Principles

@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import { researchApi, type FactorKey, type VolManagedRequest } from "../api/client";
 import { EChart } from "../components/EChart";
 import { Card, ErrorBox, InfoBox, Segmented, SelectField, Skeleton, Stat } from "../components/ui";
@@ -20,7 +21,11 @@ const factors = (): { value: FactorKey; label: string }[] => [
 const signed = (x: number | null | undefined, digits = 2) => (x == null ? "—" : `${x >= 0 ? "+" : ""}${pct(x, digits)}`);
 
 export default function Research() {
-  const [req, setReq] = useState<VolManagedRequest>({ factor: "mkt_rf", mode: "full", leverage_cap: null, cost_bp: 0, start: null, end: null });
+  // ?end=2015-12 opens on the paper's sample (link of the guided tour and of the reproduced-results table)
+  const [params] = useSearchParams();
+  const endParam = params.get("end");
+  const [req, setReq] = useState<VolManagedRequest>({ factor: "mkt_rf", mode: "full", leverage_cap: null, cost_bp: 0, start: null,
+    end: endParam && /^\d{4}-\d{2}$/.test(endParam) ? endParam : null });
   const set = (patch: Partial<VolManagedRequest>) => setReq((r) => ({ ...r, ...patch }));
   const debounced = useDebounced(req, 300);
   const { factor, ...common } = debounced;

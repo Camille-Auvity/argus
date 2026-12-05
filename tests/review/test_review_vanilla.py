@@ -21,25 +21,6 @@ BS = BlackScholesPricer()
 REASON = "revue 2026-12-04 : "
 
 
-# ----------------------------------------------------------------------------- 1. gamma de l'arbre
-
-@pytest.mark.xfail(strict=True, reason=REASON + "gamma de l'arbre CRR par bump de 1 % : faux dès que l'écart entre nœuds 2σ√(T/N) dépasse ~0,5 %")
-def test_tree_gamma_matches_black_scholes_with_ui_settings():
-    """Européenne à la monnaie, réglages proposés par la page Options (pas de l'arbre 100 à 2000, 500 par défaut).
-    Le gamma de l'arbre doit rester à 10 % du gamma fermé (le test officiel tolère 10 % sur un seul cas, N = 800)."""
-    cases = [  # (vol, T, pas)
-        (0.20, 1.00, 500),    # défaut de la page, option à 1 an
-        (0.50, 0.25, 500),    # défaut de la page sur un titre à 50 % de vol (NVDA)
-        (0.25, 1.00, 2000),   # même le maximum proposé ne suffit pas
-        (0.20, 0.25, 100),    # minimum proposé
-    ]
-    ratios = {}
-    for vol, t, n in cases:
-        opt = EuropeanOption(spot=100, strike=100, expiry=t, vol=vol, rate=0.03)
-        ratios[(vol, t, n)] = BinomialTreePricer(steps=n).gamma(opt) / BS.gamma(opt)
-    assert all(abs(r - 1) < 0.10 for r in ratios.values()), f"gamma arbre / gamma Black-Scholes : {ratios}"
-
-
 # ----------------------------------------------------------------------------- 2. rho de Longstaff-Schwartz
 
 @pytest.mark.xfail(strict=True, reason=REASON + "rho LSM avec un bump de 1 pb : la règle d'exercice change d'un bump à l'autre, le résultat est du bruit")
@@ -158,31 +139,6 @@ def test_importance_sampling_auto_stays_within_its_error_bar_in_the_money():
     assert abs(price - BS.price(opt)) <= 3 * se, f"préférentiel {price:.4f} ± {se:.4f}, Black-Scholes {BS.price(opt):.4f}"
 
 
-# ----------------------------------------------------------------------------- 11. profil gamma américain de la page
-# Tests 11 et 12 ajoutés par le second passage (contradicteur) de la revue.
-
-def _node_gamma(opt, steps):
-    """Gamma lu sur les nœuds du pas 2 de l'arbre (Hull, Options, Futures and Other Derivatives, ch. 21,
-    « Greek letters » sur arbre) : aucun bump de spot, donc aucune résonance avec la grille des nœuds."""
-    lat = BinomialTreePricer(steps=steps).lattice(opt)
-    s, v = lat.spots[2], lat.values[2]
-    return ((v[0] - v[1]) / (s[0] - s[1]) - (v[1] - v[2]) / (s[1] - s[2])) / (0.5 * (s[0] - s[2]))
-
-
-@pytest.mark.xfail(strict=True, reason=REASON + "profil gamma d'une américaine : arbre à 150 pas codé en dur (api/routers/pricing.py:92) + bump de 1 % = courbe en dents de scie")
-def test_american_gamma_profile_of_the_options_page_is_smooth():
-    """Reproduit `_vanilla_profile` (moteur seul) pour un put américain du type NVDA (spot = strike = 150, vol 50 %,
-    3 mois) : 49 spots de 60 % à 140 % du spot, BinomialTreePricer(steps=150). À ±8 % du spot, le gamma tracé doit
-    rester à 25 % du gamma lu sur les nœuds d'un arbre de 1000 pas."""
-    spots = np.linspace(0.6 * 150, 1.4 * 150, 49)
-    pricer = BinomialTreePricer(steps=150)
-    ratios = {}
-    for s in spots[np.abs(spots / 150 - 1) <= 0.08]:
-        opt = AmericanOption(spot=float(s), strike=150, expiry=0.25, vol=0.5, rate=0.045, option_type="put")
-        ratios[round(float(s), 2)] = round(pricer.greeks(opt).gamma / _node_gamma(opt, 1000), 2)
-    assert all(abs(r - 1) < 0.25 for r in ratios.values()), f"gamma du graphique / gamma de référence : {ratios}"
-
-
 # ----------------------------------------------------------------------------- 12. gamma de Longstaff-Schwartz
 
 @pytest.mark.xfail(strict=True, reason=REASON + "gamma LSM par bump de 1 % : la règle d'exercice change entre S-h, S et S+h, la différence seconde amplifie ce saut")
@@ -197,16 +153,6 @@ def test_lsm_gamma_of_american_call_close_to_black_scholes():
 
 # ----------------------------------------------------------------------------- 13 à 15 : troisième passage de la revue
 
-@pytest.mark.xfail(strict=True, reason=REASON + "gamma de l'arbre nul quand aucun nœud terminal ne tombe dans la fenêtre S ± 1 % (strike saisi à 1 % du spot)")
-def test_tree_gamma_is_not_zero_one_percent_from_the_money():
-    """Call européen S = 100, K = 99 ou 101, vol 50 %, 3 mois, 500 pas (réglage par défaut de la page Options) :
-    Black-Scholes donne un gamma de 0,0156 ; le gamma de l'arbre doit en rester à 25 %."""
-    ratios = {}
-    for strike in (99.0, 101.0):
-        opt = EuropeanOption(spot=100, strike=strike, expiry=0.25, vol=0.5, rate=0.045)
-        ratios[strike] = round(BinomialTreePricer(steps=500).gamma(opt) / BS.gamma(opt), 3)
-    assert all(abs(r - 1) < 0.25 for r in ratios.values()), f"gamma arbre / gamma Black-Scholes par strike : {ratios}"
-
 
 @pytest.mark.xfail(strict=True, reason=REASON + "Monte Carlo sans garde-fou quand σ√T dépasse 2 : delta d'un call supérieur à 1, sans barre d'erreur")
 def test_monte_carlo_call_delta_stays_below_one():
@@ -217,10 +163,3 @@ def test_monte_carlo_call_delta_stays_below_one():
     assert delta <= 1.0, f"delta Monte Carlo {delta:.4f}, Black-Scholes {BS.delta(opt):.4f}"
 
 
-@pytest.mark.xfail(strict=True, reason=REASON + "README et méthodologie annoncent « 4,48 par l'arbre et par LSM » : l'arbre donne 4,4867, soit 4,49 ; 4,478 est la valeur à 50 dates d'exercice")
-def test_tree_american_put_rounds_to_the_published_value():
-    """Longstaff-Schwartz (2001), table 1, S = 36, K = 40, r = 6 %, σ = 20 %, T = 1 : 4,478 (différences finies,
-    50 dates d'exercice par an) et 4,472 (simulation). README.md:21 et :211, METHODOLOGIE.md:2171."""
-    opt = AmericanOption(spot=36, strike=40, expiry=1.0, rate=0.06, vol=0.2, option_type="put")
-    tree = BinomialTreePricer(steps=2000).price(opt)
-    assert f"{tree:.2f}" == "4.48", f"arbre à 2000 pas : {tree:.4f}"

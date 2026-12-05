@@ -64,21 +64,6 @@ def test_sabr_lab_ne_tombe_pas_a_cause_d_une_variante():
     assert isinstance(out, dict)
 
 
-@pytest.mark.xfail(strict=True, reason=REVUE + "la convexité effective par défaut (dy = 10 bp, 48 pas/an) est dominée par le bruit de "
-                                               "l'arbre : -38,7 sur courbe plate 3 %, contre -88,4 avec un choc de 50 bp et -89,1 à 192 pas")
-def test_callable_convexite_effective_stable():
-    """Callable 10 ans 3,5 % annuel, rappelable au pair chaque année dès 3 ans, Hull-White a = 3 %, sigma = 1 %, courbe plate
-    3 %. La convexité affichée (réglages par défaut de `effective`) doit être celle d'un choc plus large sur le même arbre,
-    à 20 % près : le choc de 50 bp donne -88,4 à 48 pas et -89,1 à 192 pas, la valeur par défaut -38,7."""
-    bond = FixedRateBond(maturity=10.0, coupon_rate=0.035, face=100.0, frequency=1)
-    cb = CallableBond(bond=bond, call_times=tuple(float(t) for t in range(3, 10)), call_prices=(100.0,) * 7)
-    hw = HullWhite(FlatCurve(0.03), 0.03, 0.01)
-    shown = effective(hw, cb).convexity
-    reference = effective(hw, cb, dy=0.005).convexity
-    assert reference == pytest.approx(-88.4, abs=1.0)
-    assert shown == pytest.approx(reference, rel=0.20), f"affichée {shown:.1f}, référence {reference:.1f}"
-
-
 @pytest.mark.xfail(strict=True, reason=REVUE + "Hull-White : V(t,T) (hull_white.py:54) s'annule par cancellation dès a <= 1e-6 (B et var_x restent "
                                                "justes), donc la swaption de Jamshidian vaut 0,81 à a = 1e-7 contre 0,067 à a = 1e-4 ; "
                                                "l'API accepte a > 0 sans plancher (l'interface borne a à 0,001 : atteignable par l'API seule)")

@@ -2,12 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2, Wand2 } from "lucide-react";
 import { useCallback, useState, type ReactNode } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { ApiError, portfolioApi, type PositionIn, type PositionKind, type PositionRow } from "../api/client";
+import { ApiError, portfolioApi, type Exposure, type PositionIn, type PositionKind, type PositionRow } from "../api/client";
 import { EChart } from "../components/EChart";
 import { Card, Check, Delta, ErrorBox, InfoBox, NumberField, Segmented, SelectField, Skeleton, Stat } from "../components/ui";
 import { money, num, pct, signedMoney } from "../lib/format";
 import { CDS_PRESETS, CDS_TENORS } from "../lib/credit";
 import { useTickers } from "../lib/hooks";
+import { useDemoLoading } from "../lib/tour";
 import type { ChartPalette } from "../lib/theme";
 import { tr } from "../lib/i18n";
 import { ProvenancePanel } from "../components/ProvenancePanel";
@@ -60,6 +61,22 @@ function usePortfolio() {
   return useQuery({ queryKey: ["portfolio", "book"], queryFn: portfolioApi.get, refetchInterval: 120_000 });
 }
 
+/** Shown while the demo book is created and the whole book revalued (10 to 20 s in the browser on a first visit). */
+function Loading({ what, height }: { what: "book" | "risk"; height: number }) {
+  return (
+    <div className="grid" role="status" aria-live="polite">
+      <InfoBox>
+        {what === "book"
+          ? tr("Chargement du livre de démonstration : chaque position est valorisée avec les données du jour (10 à 20 secondes au premier passage).",
+            "Loading the demo book: every position is valued on today's data (10 to 20 seconds the first time).")
+          : tr("Revalorisation complète du livre sous chaque scénario : grille de stress, chocs de taux, de change et de spreads, VaR historique et explication du P&L (10 à 20 secondes au premier passage).",
+            "Full revaluation of the book under every scenario: stress grid, rate, FX and spread shocks, historical VaR and P&L explain (10 to 20 seconds the first time).")}
+      </InfoBox>
+      <Skeleton height={height} />
+    </div>
+  );
+}
+
 function Empty() {
   return (
     <div className="card empty">
@@ -72,13 +89,17 @@ function Empty() {
 
 export function PositionsPage() {
   const { data, error, isLoading } = usePortfolio();
+  const demoLoading = useDemoLoading();
   const [adding, setAdding] = useState(false);
   const qc = useQueryClient();
   const remove = useMutation({ mutationFn: portfolioApi.remove, onSuccess: () => qc.invalidateQueries({ queryKey: ["portfolio"] }) });
   const t = data?.totals;
 
   const exposureOption = useCallback((metric: "delta_cash" | "vega") => (p: ChartPalette) => {
-    const rows = (data?.by_underlying ?? []).filter((r) => Math.abs(r[metric]) > 1e-6).sort((a, b) => a[metric] - b[metric]);
+    // one underlying per row: EUR/USD shows its FX delta (kept apart from the equity delta cash in the totals)
+    const value = (r: Exposure) => metric === "delta_cash" ? r.delta_cash + (r.fx_delta_cash ?? 0) : r.vega;
+    const rows = (data?.by_underlying ?? []).map((r) => ({ ...r, [metric]: value(r) }))
+      .filter((r) => Math.abs(r[metric]) > 1e-6).sort((a, b) => a[metric] - b[metric]);
     return {
       grid: { left: 8, right: 70, top: 8, bottom: 8, containLabel: true },
       tooltip: { trigger: "item", formatter: (it: { name: string; value: number }) => `${it.name}<br/><b>${signedMoney(it.value)}</b>` },
@@ -96,12 +117,14 @@ export function PositionsPage() {
   return (
     <div className="grid">
       <ErrorBox error={error ?? remove.error} />
-      {isLoading && <Skeleton height={300} />}
-      {data && !data.positions.length && <Empty />}
+      {(isLoading || (demoLoading && !data?.positions.length)) && <Loading what="book" height={300} />}
+      {data && !data.positions.length && !demoLoading && <Empty />}
       {t && (
         <div className="grid cols-4">
           <Stat label={tr("Valeur du book", "Book value")} value={money(t.market_value)} foot={<>P&L <Delta value={t.pnl} digits={0} /> €</>} />
-          <Stat label="Delta cash" value={signedMoney(t.delta_cash)} foot={tr("exposition actions équivalente", "equivalent equity exposure")} />
+          <Stat label="Delta cash" value={signedMoney(t.delta_cash)} foot={Math.abs(t.fx_delta_cash ?? 0) > 0.5
+            ? tr(`exposition actions équivalente ; change à part : delta EUR/USD ${signedMoney(t.fx_delta_cash)}`, `equivalent equity exposure; FX apart: EUR/USD delta ${signedMoney(t.fx_delta_cash)}`)
+            : tr("exposition actions équivalente", "equivalent equity exposure")} />
           <Stat label={tr("Vega (1 pt de vol)", "Vega (1 vol pt)")} value={signedMoney(t.vega)} foot={tr(`Gamma 1 % : ${signedMoney(t.gamma_cash)}`, `Gamma 1%: ${signedMoney(t.gamma_cash)}`)} />
           <Stat label={tr("Theta (1 jour)", "Theta (1 day)")} value={signedMoney(t.theta)} foot={tr(`Rho 1 % : ${signedMoney(t.rho)} · DV01 ${money(t.dv01)}`, `Rho 1%: ${signedMoney(t.rho)} · DV01 ${money(t.dv01)}`)} />
         </div>
@@ -225,7 +248,7 @@ function PositionLine({ p, onDelete }: { p: PositionRow; onDelete: () => void })
   );
 }
 
-function ExposureTable({ title, rows }: { title: string; rows: { key: string; market_value: number; pnl: number; delta_cash: number; vega: number; n: number }[] }) {
+function ExposureTable({ title, rows }: { title: string; rows: { key: string; market_value: number; pnl: number; delta_cash: number; fx_delta_cash?: number; vega: number; n: number }[] }) {
   return (
     <Card title={title} flush>
       <div className="table-wrap">
@@ -235,7 +258,9 @@ function ExposureTable({ title, rows }: { title: string; rows: { key: string; ma
             {rows.map((r) => (
               <tr key={r.key}>
                 <td className="strong">{r.key}</td><td className="muted">{r.n}</td><td>{money(r.market_value)}</td>
-                <td><Delta value={r.pnl} digits={0} /></td><td>{signedMoney(r.delta_cash)}</td><td>{signedMoney(r.vega)}</td>
+                <td><Delta value={r.pnl} digits={0} /></td>
+                <td>{signedMoney(r.delta_cash)}{Math.abs(r.fx_delta_cash ?? 0) > 0.5 && <div className="muted" style={{ fontSize: 11 }}>EUR/USD {signedMoney(r.fx_delta_cash ?? 0)}</div>}</td>
+                <td>{signedMoney(r.vega)}</td>
               </tr>
             ))}
           </tbody>
@@ -544,6 +569,7 @@ function AddPosition({ onDone }: { onDone: () => void }) {
 
 export function RiskPage() {
   const book = usePortfolio();
+  const demoLoading = useDemoLoading();
   const { data, error, isLoading } = useQuery({
     queryKey: ["portfolio", "risk", book.data?.positions.map((p) => [p.id, p.quantity])],
     queryFn: portfolioApi.risk, enabled: !!book.data?.positions.length, retry: false,
@@ -606,12 +632,12 @@ export function RiskPage() {
     };
   }, [data]);
 
-  if (book.data && !book.data.positions.length) return <Empty />;
+  if (book.data && !book.data.positions.length) return demoLoading ? <Loading what="book" height={400} /> : <Empty />;
   const v = data?.var;
   return (
     <div className="grid">
       <ErrorBox error={error instanceof ApiError && error.status === 404 ? null : error} />
-      {(isLoading || book.isLoading) && <Skeleton height={400} />}
+      {(isLoading || book.isLoading) && <Loading what="risk" height={400} />}
       {data && v && (
         <>
           <div className="grid cols-4">
@@ -646,12 +672,22 @@ export function RiskPage() {
               </div>
               <div className="card-body">
                 <InfoBox>
-                  {tr("La VaR historique rejoue les variations journalières réelles des sous-jacents (approximation delta-gamma). Les risques de taux et de volatilité sont mesurés par les stress tests, en revalorisation complète.",
-                    "Historical VaR replays the actual daily moves of the underlyings (delta-gamma approximation). Rate and volatility risks are measured by the stress tests, with full revaluation.")}
+                  {tr("La VaR historique rejoue les variations journalières réelles des sous-jacents actions (approximation delta-gamma). Les risques de taux, de volatilité et de change sont mesurés par les stress tests, en revalorisation complète.",
+                    "Historical VaR replays the actual daily moves of the equity underlyings (delta-gamma approximation). Rate, volatility and FX risks are measured by the stress tests, with full revaluation.")}
                 </InfoBox>
               </div>
             </Card>
           </div>
+          {(data.stress.fx_shocks ?? []).length > 0 && (
+            <Card title={tr("Chocs sur EUR/USD (options de change et conversion des positions en dollars)", "EUR/USD shocks (FX options and conversion of dollar positions)")} flush>
+              <div className="table-wrap">
+                <table className="data">
+                  <thead><tr>{data.stress.fx_shocks.map((r) => <th key={r.shift}>EUR {r.shift > 0 ? "+" : ""}{pct(r.shift, 0)}</th>)}</tr></thead>
+                  <tbody><tr>{data.stress.fx_shocks.map((r) => <td key={r.shift}><Delta value={r.pnl} digits={0} /> €</td>)}</tr></tbody>
+                </table>
+              </div>
+            </Card>
+          )}
           {data.stress.spread_shocks.length > 0 && (
             <Card title={tr("Chocs de spreads de crédit (positions CDS, courbes re-bootstrapées)", "Credit spread shocks (CDS positions, curves re-bootstrapped)")} flush>
               <div className="table-wrap">

@@ -544,11 +544,13 @@ export function GreeksTab() {
           Les méthodes numériques n'ont pas de formule pour les grecques : on <b>re-price l'option avec un paramètre légèrement décalé</b>{" "}
           (« bump ») et on applique une différence finie centrée. Ce code est écrit une seule fois dans la classe parente commune.
           En Monte Carlo, chaque repricing réutilise les mêmes nombres aléatoires, sans quoi le bruit écraserait la différence.
+          Exception : l'arbre lit son delta et son gamma sur les trois nœuds du pas 2, car un bump de 1 % est plus petit que l'écart entre nœuds quand la vol est forte.
           Les valeurs sont des dérivées brutes (vega et rho pour 1,00 de vol ou de taux, theta par an).
         </>, <>
           Numerical methods have no formula for the Greeks: we <b>reprice the option with a slightly shifted parameter</b>{" "}
           (a "bump") and apply a central finite difference. This code is written once, in the common parent class.
           In Monte Carlo every repricing reuses the same random numbers, otherwise the noise would swamp the difference.
+          Exception: the tree reads its delta and gamma on the three nodes of step 2, since a 1% bump is smaller than the node spacing when vol is high.
           Values are raw derivatives (vega and rho per 1.00 of vol or rate, theta per year).
         </>)}
       </Explainer>

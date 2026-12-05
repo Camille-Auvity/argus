@@ -63,15 +63,29 @@ def durrleman_g(w, dw, d2w, k):
     return (1 - k * dw / (2 * w)) ** 2 - dw * dw / 4 * (1 / w + 0.25) + d2w / 2
 
 
-ARB_GRID = np.linspace(-0.5, 0.5, 41)   # where the no-arbitrage penalties are enforced
+ARB_GRID = np.linspace(-0.5, 0.5, 41)   # default grid of the arbitrage report
+LEE_MAX_SLOPE = 2.0                     # Lee (2004), "The Moment Formula for Implied Volatility at Extreme Strikes": w(k) / |k| <= 2, i.e. b (1 + |rho|) <= 2
+
+
+def arbitrage_grid(k, iv, T: float, n: int = 241) -> np.ndarray:
+    """Where the no-arbitrage penalties are enforced: the quoted strikes and the wings that a variance-swap
+    replication integrates (+- 10 ATM standard deviations, `replicate_variance`), at least |k| <= 0.5. A fit
+    constrained only near the money can put its minimum outside the data and a wing slope far above Lee's bound."""
+    k, iv = np.asarray(k, float), np.asarray(iv, float)
+    atm = float(np.interp(0.0, np.sort(k), iv[np.argsort(k)]))
+    span = max(0.5, 10.0 * max(atm, 0.05) * math.sqrt(T), float(np.abs(k).max()))
+    return np.linspace(-span, span, n)
 
 
 def fit_svi_slice(k, iv, T: float, previous: SviSlice | None = None, arb_weight: float = 50.0) -> SviSlice:
-    """Least squares on total variance with soft no-arbitrage penalties on ARB_GRID:
+    """Least squares on total variance with soft no-arbitrage penalties on `arbitrage_grid` (quoted strikes and the
+    wings out to +- 10 ATM standard deviations):
 
     * positivity  a + b s sqrt(1 - rho^2) >= 0,
     * butterfly   g(k) >= 0 (Durrleman),
-    * calendar    w(k) >= w_previous(k) when the previous (shorter) slice is given.
+    * wings       b (1 + |rho|) <= 2 (Lee 2004, moment formula),
+    * calendar    w(k) >= w_previous(k) on |k| <= 0.5 when the previous (shorter) slice is given (not in the
+                  extrapolated wings, where a poorly quoted short slice would drag every later slice).
     """
     k = np.asarray(k, float)
     w_mkt = np.asarray(iv, float) ** 2 * T
@@ -80,6 +94,7 @@ def fit_svi_slice(k, iv, T: float, previous: SviSlice | None = None, arb_weight:
     lo = np.array([-1.0, 1e-4, -0.999, -1.0, 1e-3])
     hi = np.array([max(w_mkt.max(), 1e-3) * 2, 5.0, 0.999, 1.0, 2.0])
 
+    grid = arbitrage_grid(k, iv, T)
     w_prev = previous.w(ARB_GRID) if previous is not None else None
 
     def residuals(x):
@@ -87,11 +102,12 @@ def fit_svi_slice(k, iv, T: float, previous: SviSlice | None = None, arb_weight:
         sl = SviSlice(T, a, b, rho, m, s)
         fit = (sl.w(k) - w_mkt) / max(T, 1e-3)
         positivity = [max(0.0, -(a + b * s * math.sqrt(1 - rho * rho))) * 100]
-        g = durrleman_g(sl.w(ARB_GRID), sl.dw(ARB_GRID), sl.d2w(ARB_GRID), ARB_GRID)
+        lee = [max(0.0, b * (1 + abs(rho)) - LEE_MAX_SLOPE) * 100]
+        g = durrleman_g(sl.w(grid), sl.dw(grid), sl.d2w(grid), grid)
         butterfly = arb_weight * np.maximum(0.0, -g)
         calendar = (arb_weight * np.maximum(0.0, w_prev - sl.w(ARB_GRID)) / max(T, 1e-3)
                     if w_prev is not None else np.array([]))
-        return np.concatenate([fit, positivity, butterfly, calendar])
+        return np.concatenate([fit, positivity, lee, butterfly, calendar])
 
     sol = least_squares(residuals, np.clip(x0, lo + 1e-9, hi - 1e-9), bounds=(lo, hi), max_nfev=2000)
     a, b, rho, m, s = sol.x
@@ -205,7 +221,9 @@ class LocalVolPathModel:
     name: str = "Volatilité locale"
 
     def _interpolator(self, horizon: float):
-        k_grid = np.linspace(-1.0, 1.0, 81)
+        # dense near the money: a 28-day distribution has a standard deviation of ~0.04 in k, and linear interpolation
+        # of a convex local-vol smile on a 0.025 step overprices short vanillas by 2 to 5 % of vol
+        k_grid = np.union1d(np.linspace(-1.0, 1.0, 81), np.linspace(-0.3, 0.3, 241))
         t_grid = np.unique(np.concatenate([np.linspace(1 / 365, max(horizon, self.surface.times[-1]), 60),
                                            self.surface.times]))
         lv = self.surface.grid(k_grid, t_grid, "local")

@@ -6,7 +6,7 @@
 
 Conçu et développé par **Camille Auvity**, étudiant à l'EDHEC Business School ([GitHub](https://github.com/Camille-Auvity) · [LinkedIn](https://www.linkedin.com/in/camille-auvity/)).
 
-Argus price des dérivés actions, de taux, de change et de crédit, mesure le risque d'un portefeuille et reproduit des résultats de recherche publiés, sur des données de marché réelles (US et Europe) rafraîchies toutes les heures en semaine. Le moteur est en Python (numpy, scipy) ; la version en ligne n'a pas de serveur : tout le moteur tourne dans le navigateur grâce à Pyodide. Chaque modèle est documenté avec ses formules et testé contre une référence publiée : **408 tests**.
+Argus price des dérivés actions, de taux, de change et de crédit, mesure le risque d'un portefeuille et reproduit des résultats de recherche publiés, sur des données de marché réelles (US et Europe) rafraîchies toutes les heures en semaine. Le moteur est en Python (numpy, scipy) ; la version en ligne n'a pas de serveur : tout le moteur tourne dans le navigateur grâce à Pyodide. Chaque modèle est documenté avec ses formules et testé contre une référence publiée : **421 tests**.
 
 ## Résultats publiés reproduits
 
@@ -18,12 +18,12 @@ Argus price des dérivés actions, de taux, de change et de crédit, mesure le r
 | Erreur de couverture delta discrète | Derman et Kamal (1999) | écart-type ≈ √(π/4) · vega · σ / √N, en 1/√N | §19.2 |
 | Moyennes composées €STR et SOFR recalculées depuis les fixings | BCE et Fed de New York, valeurs publiées | écart ≤ 5·10⁻⁸ (arrondi de publication) | §21.10 |
 
-Et parmi les valeurs de référence vérifiées par les tests : l'exemple de Hull pour Black-Scholes (4,76 / 0,81), les 24 barrières de la table de Haug à 10⁻⁴, le put américain de Longstaff et Schwartz (2001) à 4,48, les cinq FRA de la table 22.1 de Henrard date par date. La liste complète est dans la section [Validation](#validation-tests) et au §24 de la méthodologie.
+Et parmi les valeurs de référence vérifiées par les tests : l'exemple de Hull pour Black-Scholes (4,76 / 0,81), les 24 barrières de la table de Haug à 10⁻⁴, le put américain de Longstaff et Schwartz (2001) à 4,49 par l'arbre (4,478 dans l'article, à 50 dates d'exercice par an), les cinq FRA de la table 22.1 de Henrard date par date. La liste complète est dans la section [Validation](#validation-tests) et au §24 de la méthodologie.
 
 ## Ce que couvre la plateforme
 
 - **Pricing** : options vanille et américaines (Black-Scholes, arbre binomial, Monte Carlo, Longstaff-Schwartz), barrières, digitales, asiatiques, cliquets, autocalls Phoenix, avec les grecques partout.
-- **Volatilité** : smile implicite sur les chaînes d'options, surfaces SVI sans arbitrage, volatilité locale de Dupire, Heston calibré, swaps de variance et VIX recalculé.
+- **Volatilité** : smile implicite sur les chaînes d'options, surfaces SVI à arbitrage pénalisé (papillon, calendrier, borne de Lee dans les ailes ; violations restantes affichées), volatilité locale de Dupire, Heston calibré, swaps de variance et VIX recalculé.
 - **Taux et change** : courbes zéro-coupon USD et EUR, conventions de marché, FRA, caps, floors et swaptions (Black, Bachelier, SABR, ZABR), CMS, Hull-White (swaptions bermudéennes, obligations callables, OAS), €STR et SOFR, options de change Vanna-Volga.
 - **Crédit** : CDS (pricing, unwind, base avec les obligations) et modèle de Merton.
 - **Portefeuille** : un livre de tous ces produits, VaR et expected shortfall, stress tests en revalorisation complète, P&L explain ; allocation moyenne-variance avec estimateurs robustes.
@@ -79,7 +79,7 @@ Le site public fonctionne **sans serveur** : l'application FastAPI et tout le mo
 - le scoring du sentiment se fait dans le workflow ;
 - le portefeuille de chaque visiteur est enregistré dans son propre navigateur.
 
-Le premier chargement télécharge environ 25 Mo, mis en cache ensuite.
+Le premier chargement transfère environ 35 Mo (mesuré le 5 décembre 2026, compression comprise), dont 28 Mo pour Python, numpy, scipy et pandas servis par le CDN de Pyodide et 4 Mo pour la base de données ; le tout est mis en cache ensuite.
 
 Pour tester la version statique en local :
 
@@ -107,7 +107,7 @@ qplat/
 ├── curves/               RateCurve (Flat, Interpolated, Shifted) + bootstrap
 ├── instruments/          conteneurs de données purs (ne se pricent pas)
 ├── pricers/              méthodes de pricing, interface commune price + 5 grecques
-├── models/               Heston (Lewis, calibration, MC), surface SVI sans arbitrage, volatilité locale de Dupire
+├── models/               Heston (Lewis, calibration, MC), surface SVI à arbitrage pénalisé, volatilité locale de Dupire
 ├── risk/                 portefeuille : valorisation, grecques agrégées, stress tests, VaR, explication du P&L
 ├── analytics/            smile de volatilité implicite + explain.py (étapes intermédiaires de chaque méthode)
 └── data/                 SQLite, fetchers marché/taux/news, sentiment Claude, jobs de refresh
@@ -116,7 +116,7 @@ web/                      frontend React + TypeScript (Vite, ECharts, TanStack Q
 docs/                     documentation technique (formules) ; DONNEES_BLOOMBERG.md : données à récupérer sur un terminal
 run.py                    lanceur (build du frontend + serveur)
 scripts/refresh.py        point d'entrée du scheduler (cron)
-tests/                    408 tests (moteur, modèles, risques, données, API)
+tests/                    421 tests (moteur, modèles, risques, données, API)
 ```
 
 1. **Moteur** (`instruments`, `pricers`, `curves`) : numpy/scipy uniquement. Aucune dépendance à l'affichage ni au stockage.
@@ -208,7 +208,7 @@ Elle ouvre la boîte noire de chaque méthode. Les chiffres viennent des mêmes 
 
 - Black-Scholes : exemple de Hull (4,76 / 0,81), parité call-put, grecques fermées comparées aux différences finies.
 - Convergence de l'arbre et du Monte Carlo vers Black-Scholes, y compris avec une courbe non plate.
-- Put américain Longstaff-Schwartz (2001) : S=36, K=40 → 4,48 par l'arbre et par LSM.
+- Put américain Longstaff-Schwartz (2001) : S=36, K=40 → 4,49 par l'arbre (exercice à tout instant, 2 000 pas) et 4,48 par LSM (50 dates d'exercice par an, comme le 4,478 du tableau 1 de l'article).
 - Barrières : les 24 valeurs de la table de Haug retrouvées à 1e-4, parité in/out, MC contre formule fermée.
 - Digitales, asiatiques, cliquets : valeurs de Haug, parités, limite de Kemna-Vorst, variable de contrôle, formule fermée du cliquet contre Monte Carlo, delta nul du cliquet.
 - Bootstrap : chaque quote est repricée à 1e-10, une obligation au pair price à 100.

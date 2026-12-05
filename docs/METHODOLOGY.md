@@ -459,7 +459,13 @@ For an American put, the **exercise boundary** at date $t_i$ is the highest spot
 
 The CRR price converges to Black-Scholes at speed $O(1/N)$, with an oscillation depending on the parity of $N$ (visible on the convergence chart).
 
-The tree's Greeks are computed by finite differences (section 9).
+The tree's delta and gamma are read on the three nodes of step 2, $S u^2$, $S$ and $S d^2$ (Hull, chapter 21):
+
+$$
+\Delta = \frac{V_{u^2} - V_{d^2}}{S u^2 - S d^2}, \qquad \Gamma = \frac{\dfrac{V_{u^2} - V_S}{S u^2 - S} - \dfrac{V_S - V_{d^2}}{S - S d^2}}{\tfrac12 (S u^2 - S d^2)}
+$$
+
+A 1% spot bump is smaller than the node spacing $2\sigma\sqrt{T/N}$ as soon as vol is high: it moves the terminal nodes relative to the strike, and the second difference picks up that noise (gamma twice too large on NVDA at 50% vol, or zero when no node falls within the bump). Read on the nodes, gamma stays within 1% of Black-Scholes from 100 to 2,000 steps. Vega, theta and rho are still computed by finite differences (section 9).
 
 ---
 
@@ -612,7 +618,7 @@ From it, the *out* value $= P(0,T) \cdot \mathbb{E}\big[\text{payoff} \cdot \pro
 
 *File: `qplat/pricers/base.py` (`FiniteDifferencePricer`)*
 
-Every numerical method (tree, Monte Carlo, barrier, autocall) inherits a single bump-and-reprice implementation:
+Every numerical method (tree, Monte Carlo, barrier, autocall) inherits a single bump-and-reprice implementation; the tree, however, reads its delta and gamma on its nodes (section 6):
 
 | Greek | Formula | Bump |
 |---|---|---|
@@ -952,7 +958,7 @@ $$
 w(k) = a + b\left(\rho\,(k - m) + \sqrt{(k-m)^2 + s^2}\right)
 $$
 
-Each expiry (at least 7 days, at least 6 points, $|k| \le 0.5$) is fitted by least squares on $w$. Penalties enforce the absence of arbitrage on the grid $k \in [-0.5,\,0.5]$:
+Each expiry (at least 7 days, at least 6 points, $|k| \le 0.5$) is fitted by least squares on $w$. Penalties, not exact constraints, push towards the absence of arbitrage. They apply on a grid that covers the quoted strikes and the wings that a variance-swap replication integrates, i.e. $|k| \le \max(0.5,\ 10\,\sigma_{ATM}\sqrt T)$: a fit constrained only near the money can put its minimum outside the data and produce an absurd wing (a 67% variance strike for a 24% ATM vol).
 
 - **Positivity**: $a + b\,s\sqrt{1 - \rho^2} \ge 0$.
 - **Butterfly** (positive risk-neutral density), with Durrleman's function:
@@ -961,7 +967,10 @@ $$
 g(k) = \left(1 - \frac{k\, w'}{2w}\right)^2 - \frac{w'^2}{4}\left(\frac{1}{w} + \frac{1}{4}\right) + \frac{w''}{2} \ \ge 0
 $$
 
-- **Calendar**: $w_{T_{i+1}}(k) \ge w_{T_i}(k)$. Expiries are fitted by increasing maturity, each constrained to stay above the previous one.
+- **Wings**: $b\,(1 + |\rho|) \le 2$. This is Lee's (2004) bound: total variance cannot grow faster than $2|k|$ in the wings; beyond it, the smile is compatible with no distribution of $S_T$ (Lee's moment formula).
+- **Calendar**: $w_{T_{i+1}}(k) \ge w_{T_i}(k)$ on $|k| \le 0.5$. Expiries are fitted by increasing maturity, each constrained to stay above the previous one. The constraint does not apply to the extrapolated wings, where a poorly quoted short expiry would drag every later one.
+
+The remaining violations are measured and shown on $|k| \le 0.5$ (SVI tab of the Models page).
 
 ### 15.2 Interpolation between expiries
 
@@ -985,7 +994,7 @@ $$
 \ln S_{t+\Delta} = \ln S_t + \ln\frac{P(0,t)}{P(0,t+\Delta)} - q\Delta - \tfrac{1}{2}\sigma_{loc}^2\Delta + \sigma_{loc}\sqrt{\Delta}\, Z, \qquad \sigma_{loc} = \sigma_{loc}\!\left(\ln\frac{S_t}{F_t},\, t\right)
 $$
 
-**Check**: a flat surface gives back a flat local volatility, and Monte Carlo under local volatility reprices market vanillas to within about 1%.
+**Check**: a flat surface gives back a flat local volatility, and Monte Carlo under local volatility reprices the surface's vanillas to within 1.5% in implied vol (relative gap measured on a SPY surface from 15 to 85 days, strikes from 0.95 to 1.05 times the forward, 200,000 paths). Local volatility is read on a $k$ grid refined near the money (step 0.0025 on $|k| \le 0.3$): with a 0.025 step, linear interpolation of a convex smile overpriced short vanillas by 2 to 5%.
 
 ### 15.5 Exotics: model comparison
 
@@ -1049,7 +1058,7 @@ For theta, a fixing that falls during the one-day shift is fixed at today's spot
 
 **Seasoned caps.** The schedule is built on the contract dates. Caplets whose payment is past are ignored. The running period's caplet has already been fixed, but SOFR / Euribor fixings are not stored: it is valued at its intrinsic value, with the fixing approximated by the curve rate up to its payment date.
 
-**FX options.** EUR/USD is an underlying like any other. It has its delta cash (exposure in euros), enters the historical VaR with its own returns, and takes the spot shocks of the stress tests. The vol shock of the stress tests shifts the ATM vol of the position's quoted smile. Rho adds up the sensitivities to the USD and EUR rates, since rate shocks shift both curves. The vega of caps is expressed per 1% of lognormal vol or 1 bp of normal vol, depending on the model.
+**FX options.** FX risk is kept apart from equity risk. The EUR/USD delta of FX options is shown separately from the delta cash (which stays the equivalent equity exposure), EUR/USD does not enter the historical VaR and does not take the equity spot shocks. It has its own shocks of ±2, 5 and 10%, which revalue the FX options and, consistently, the conversion into euros of every dollar position: a shock $x$ multiplies EUR/USD by $1 + x$ and the USD → EUR conversion rate by $1/(1 + x)$. The vol shock of the stress tests shifts the ATM vol of the position's quoted smile. Rho adds up the sensitivities to the USD and EUR rates, since rate shocks shift both curves. The vega of caps is expressed per 1% of lognormal vol or 1 bp of normal vol, depending on the model.
 
 **Variance swaps.**
 - **Strike**: by default, today's fair strike for the whole period, frozen when added.
@@ -1082,11 +1091,12 @@ These measures are aggregated, together with the worst single default and the ne
 
 Each scenario is a **full revaluation** of the book:
 
-- **Equity × volatility grid**: relative shocks on every underlying from −20% to +20%, crossed with absolute vol shocks from −5 to +10 points.
+- **Equity × volatility grid**: relative shocks on every equity underlying (EUR/USD excluded) from −20% to +20%, crossed with absolute vol shocks from −5 to +10 points.
 - **Rate shocks**: parallel shifts of ±50 and ±100 basis points, applied to every curve. For CDS, quoted spreads are kept and the default curve is re-bootstrapped.
 - **Credit spread shocks**: shifts of −25, +25, +50, +100 and +200 bp of every CDS curve, with full revaluation.
+- **FX shocks**: EUR/USD from −10% to +10%, which revalue the FX options and the conversion into euros of dollar positions.
 
-The historical VaR covers only the equity underlyings. There is no public history of CDS spreads: credit risk is therefore measured by the spread shocks and the jump-to-default.
+The historical VaR covers only the equity underlyings; FX goes through its own shocks. There is no public history of CDS spreads: credit risk is therefore measured by the spread shocks and the jump-to-default.
 
 ### 16.4 Value at Risk and Expected Shortfall (1 day)
 
@@ -2053,7 +2063,7 @@ $$
 
 The callable is then worth the bond minus this call; the puttable is worth the bond plus the matching put. The page compares the tree with this formula on the first date.
 
-**OAS, effective duration and convexity.** The OAS is the constant spread $s$ added to the short rate that matches a market price once the option is valued. For a bond without option and without volatility, it is the z-spread. The effective duration and convexity come from parallel shifts of the curve by $\pm\Delta y$ ($\Delta y = 10$ bp), at a fixed OAS, revaluing the option each time:
+**OAS, effective duration and convexity.** The OAS is the constant spread $s$ added to the short rate that matches a market price once the option is valued. For a bond without option and without volatility, it is the z-spread. The effective duration and convexity come from parallel shifts of the curve by $\pm\Delta y$ ($\Delta y = 25$ bp: the convexity is a second difference divided by $\Delta y^2$, and a 10 bp shift amplifies the noise of the tree, as the exercise boundary jumps from one node to the next; at 25 bp the gap with a 50 bp shift or a tree four times finer is a few percent), at a fixed OAS, revaluing the option each time:
 
 $$
 D = \frac{P_- - P_+}{2P\,\Delta y}, \qquad C = \frac{P_+ + P_- - 2P}{P\,\Delta y^2}
@@ -2159,7 +2169,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 408 tests*
+*Folder: `tests/` — 421 tests*
 
 | Reference | Check |
 |---|---|
@@ -2168,17 +2178,17 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 | Arbitrage relations | put-call parity; in/out parity of barriers; par bond equal to 100 |
 | Greeks | closed forms compared with finite differences |
 | Convergence | tree and Monte Carlo towards Black-Scholes, including with a non-flat curve |
-| Longstaff-Schwartz (2001) | American put S = 36, K = 40, r = 6%, σ = 20%, T = 1: about 4.48 by the tree and by LSM |
+| Longstaff-Schwartz (2001) | American put S = 36, K = 40, r = 6%, σ = 20%, T = 1: 4.487 by the tree (exercise at any time, 2,000 steps) and 4.478 ± 0.01 by LSM (50 exercise dates a year), against 4.478 in table 1 of the paper |
 | Haug, table 4-13 | the 24 barrier values recovered within $10^{-4}$ |
 | Digitals | Haug's values (cash and asset-or-nothing), parities, call-spread limit, closed-form delta and vega, Monte Carlo |
 | Asians | one fixing = European; Kemna-Vorst limit; closed-form geometric vs Monte Carlo; control variate (reduction > 50); Lévy within 1% of Monte Carlo |
 | Cliquets | closed form vs Monte Carlo; sum of forward returns; zero delta; global floor; payoff recomputed by hand |
 | Bootstrap | each quote repriced within $10^{-10}$ |
 | Autocall | degenerate cases (zero-coupon, prepaid forward, certain call) |
-| Tree | a node recomputed by hand gives back the engine's value |
+| Tree | a node recomputed by hand gives back the engine's value, gamma read on the nodes within 10% of Black-Scholes at the page settings (100 to 2,000 steps, vol up to 50%, strike 1% from the spot), smooth gamma profile of an American |
 | Heston | Black-Scholes limit, parity, Monte Carlo, parameters recovered by calibration |
-| SVI / Dupire | fit recovered, local vol of a flat surface, calendar-arbitrage detection, Monte Carlo under local vol |
-| Risks | variance swap in the book (zero value at the fair strike, vega and gamma at inception, realised variance of a seasoned swap, vol shock); cap and FX option in the book (consistency with the pricers, current caplet at intrinsic value, vol shock on the FX smile); CDS in the book (consistency with the credit engine, buyer/seller symmetry, spread shock ≈ CS01, spread update); digital, Asian and cliquet in the book, past fixings read from history; valuation in euros, Black-Scholes consistency, exact linear stress, historical and parametric VaR, P&L explain |
+| SVI / Dupire | fit recovered, local vol of a flat surface, calendar-arbitrage detection, Monte Carlo under local vol (28-day ATM vanilla within 2% on a SPY surface), wings of a real QQQ smile under Lee's bound and variance strike below 40% |
+| Risks | variance swap in the book (zero value at the fair strike, vega and gamma at inception, realised variance of a seasoned swap, vol shock); cap and FX option in the book (consistency with the pricers, current caplet at intrinsic value, vol shock on the FX smile); CDS in the book (consistency with the credit engine, buyer/seller symmetry, spread shock ≈ CS01, spread update); digital, Asian and cliquet in the book, past fixings read from history; valuation in euros, Black-Scholes consistency, exact linear stress, historical and parametric VaR, P&L explain; FX kept apart (EUR/USD delta outside the delta cash, equity shock with no effect on EUR/USD, VaR on equity underlyings only, EUR/USD shock on the option and on the conversion of dollar positions) |
 | Stochastic calculus and Girsanov | total variation ≈ √(2N/π), quadratic variation → T with standard deviation √(2/N), Itô and right-point sums (expectations 0 and T), martingales and non-martingales, Girsanov (E_P[Y] = 1, mean θT), unbiased importance sampling with variance divided by more than 100 out of the money, Monte Carlo Greeks with importance sampling |
 | Applied theory | textbook example (put 10.714 then 11.820, Δ and B at each node, Q(S₂ = 96) = 0.46875), self-financing at each node, no arbitrage d < R < u, market maker hedged on every path, tree convergence to Black-Scholes, hedging error in 1/√N (Derman-Kamal), drift independence, P&L with realised ≠ implied vol, synthetic backtest |
 | Real-world P and risk-neutral Q | Breeden-Litzenberger on a flat smile = lognormal (density and distribution function within 1e-5, mean = forward), mode < median < mean, quantiles shifted by e^{(μ−r)T}, skew: fatter left tail with the forward unchanged, decreasing pricing kernel if μ > r, standard error of μ̂ in σ/√years |
@@ -2199,7 +2209,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 | ZABR | γ = 1: order-0 SABR closed form recovered (9 cases β × ρ), ν = 0: exact local vol, ATM α(F+s)^β, effective local vol consistent with x(K), monotone effect of γ on the wings, PDE: positive density, mass 1 and mean F, calibrated ATM price, convergence to Bachelier, negative Hagan density where the PDE stays positive |
 | Unwind and CDS-bond basis | 400 → 300 bp example, RPV01 recomputed by hand, additive attribution, expected offsetting trade = unwind value, z-spread and asset-swap round trips, zero PECS basis at the CDS price, expected package = cheapness |
 | Hull-White | model bonds = today's curve (closed form and tree, to 1e-12 through Arrow-Debreu prices), tree probabilities in [0, 1], zero-coupon bond options and Jamshidian swaption = short-rate Monte Carlo, parities, Ho-Lee limit (a → 0), tree European swaption = Jamshidian, Bermudan ≥ max of the Europeans and stable in the number of steps, calibration round trip, Bermudan premium increasing in a |
-| Callable bonds | tree without option = discounting on the curve, a single call date = bond − Jamshidian call (and puttable = bond + put) on three dates and strikes, call − put parity of bond options, callable < European < straight, unreachable call price → plain bond, price decreasing in σ, no-volatility limit = deterministic optimal redemption, convergence, OAS round trip and equal to the z-spread without option, effective duration = curve duration, callable shorter and negatively convex, yield to worst |
+| Callable bonds | tree without option = discounting on the curve, a single call date = bond − Jamshidian call (and puttable = bond + put) on three dates and strikes, call − put parity of bond options, callable < European < straight, unreachable call price → plain bond, price decreasing in σ, no-volatility limit = deterministic optimal redemption, convergence, OAS round trip and equal to the z-spread without option, effective duration = curve duration, callable shorter and negatively convex, default effective convexity (25 bp shift) within 5% of a 50 bp shift, yield to worst |
 | €STR, SOFR and OIS | ECB 1M and 3M and New York Fed 30- and 90-day compounded averages recomputed from the real fixings (up to the publication rounding), €STR and SOFR index ratios, compounding over a weekend and a start off a business day, tables 6.1, 21.1, 8.3 and 8.4, OIS: floating leg = Σ (P(s)/P(e) − 1) P(p), zero value at par, closed-form par rate of a single period, seasoned swap on fixings, futures: IMM dates and calendar month, expired contracts = fixings, no convexity without vol, positive, increasing and of the Ho-Lee order, Hull-White expectation against Monte Carlo, fallback rate and effective dates |
 | API | routes tested on a synthetic test database, including an option chain generated by Heston; English responses |
 
@@ -2268,6 +2278,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 - Dupire, B. (1994). *Pricing with a Smile*. Risk.
 - Gatheral, J. (2006). *The Volatility Surface*. Wiley.
 - Gatheral, J. & Jacquier, A. (2014). *Arbitrage-free SVI Volatility Surfaces*. Quantitative Finance.
+- Lee, R. (2004). *The Moment Formula for Implied Volatility at Extreme Strikes*. Mathematical Finance.
 - Glasserman, P. (2003). *Monte Carlo Methods in Financial Engineering*. Springer.
 - Haug, E. G. (2007). *The Complete Guide to Option Pricing Formulas*. McGraw-Hill.
 - Hull, J. (2022). *Options, Futures, and Other Derivatives*. Pearson.

@@ -7,12 +7,13 @@ export const AUTHOR = {
   linkedin: "https://www.linkedin.com/in/camille-auvity/",
 };
 export const REPO = "https://github.com/Camille-Auvity/argus";
-export const TEST_COUNT = 408;
+export const TEST_COUNT = 421;
 
 type Pair = [string, string];
 
 export interface TourStep {
   to: string;
+  search?: string;                  // query string on arrival (e.g. a preset sample)
   title: Pair;
   short: Pair;                      // name in a list
   look: Pair;                       // what to look at on this page
@@ -24,10 +25,11 @@ export interface TourStep {
 export const TOUR: TourStep[] = [
   {
     to: "/research/vol-managed",
+    search: "?end=2015-12",
     title: ["Un article publié, reproduit sur données réelles", "A published paper, reproduced on real data"],
     short: ["Moreira et Muir (2017)", "Moreira and Muir (2017)"],
-    look: ["Choisissez « 2015 » dans Fin : le facteur marché donne un alpha de 4,9 % par an, un bêta de 0,60 et un appraisal ratio de 0,33, comme le Tableau I de Moreira et Muir (2017). Laissez « Dernier mois » pour voir si l'effet tient depuis.",
-      "Pick “2015” under End: the market factor gives an alpha of 4.9% a year, a beta of 0.60 and an appraisal ratio of 0.33, as in Table I of Moreira and Muir (2017). Keep “Latest month” to see whether the effect has held since."],
+    look: ["La page s'ouvre sur l'échantillon de l'article, 1926-2015 : le facteur marché donne un alpha de 4,9 % par an, un bêta de 0,60 et un appraisal ratio de 0,33, comme le Tableau I de Moreira et Muir (2017). Choisissez « Dernier mois » dans Fin pour voir si l'effet tient depuis.",
+      "The page opens on the paper's sample, 1926-2015: the market factor gives an alpha of 4.9% a year, a beta of 0.60 and an appraisal ratio of 0.33, as in Table I of Moreira and Muir (2017). Pick “Latest month” under End to see whether the effect has held since."],
   },
   {
     to: "/models/heston",
@@ -49,8 +51,8 @@ export const TOUR: TourStep[] = [
     demoBook: true,
     title: ["Un livre de positions, revalorisé en entier", "A book of positions, fully revalued"],
     short: ["risques du portefeuille", "portfolio risk"],
-    look: ["Un livre de démonstration sur les deux marchés (options, structurés, taux, CDS) est chargé s'il est vide. Chaque case de la grille de stress reprice tout le livre (actions × volatilité). Suivent la distribution du P&L sur scénarios historiques, les chocs de taux et de spreads, et l'explication du P&L depuis la clôture.",
-      "A demo book across both markets (options, structured products, rates, CDS) is loaded if the book is empty. Each cell of the stress grid reprices the whole book (equity × volatility). Then come the P&L distribution over historical scenarios, the rate and spread shocks, and the P&L explain since the close."],
+    look: ["Un livre de démonstration sur les deux marchés (options, structurés, taux, CDS) est chargé s'il est vide. Chaque case de la grille de stress reprice tout le livre (actions × volatilité). Suivent la distribution du P&L sur scénarios historiques, les chocs de taux, de change et de spreads, et l'explication du P&L depuis la clôture.",
+      "A demo book across both markets (options, structured products, rates, CDS) is loaded if the book is empty. Each cell of the stress grid reprices the whole book (equity × volatility). Then come the P&L distribution over historical scenarios, the rate, FX and spread shocks, and the P&L explain since the close."],
   },
 ];
 
@@ -84,6 +86,21 @@ export function setTourStep(step: number | null) {
 
 export function useTourStep(): number | null {
   return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => current);
+}
+
+// ------------------------------------------------------------------ demo book being loaded by the tour
+
+let demoLoading = false;
+const demoListeners = new Set<() => void>();
+
+export function setDemoLoading(on: boolean) {
+  demoLoading = on;
+  demoListeners.forEach((l) => l());
+}
+
+/** True while the tour loads the demo book: the portfolio pages show a loading message rather than "no positions". */
+export function useDemoLoading(): boolean {
+  return useSyncExternalStore((l) => { demoListeners.add(l); return () => demoListeners.delete(l); }, () => demoLoading);
 }
 
 // ------------------------------------------------------------------ intro band (per browser: localStorage)

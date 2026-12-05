@@ -28,7 +28,7 @@ export default function Models() {
       <div className="page-head">
         <div>
           <h1 className="page-title">{tr("Modèles de volatilité", "Volatility models")} — {ticker}</h1>
-          <div className="page-sub">{tr("Modèles calibrés sur la dernière chaîne d'options en base : Heston, surface SVI sans arbitrage, volatilité locale de Dupire.", "Models calibrated on the latest stored option chain: Heston, an arbitrage-free SVI surface, Dupire local volatility.")}</div>
+          <div className="page-sub">{tr("Modèles calibrés sur la dernière chaîne d'options en base : Heston, surface SVI à arbitrage pénalisé (violations restantes affichées), volatilité locale de Dupire.", "Models calibrated on the latest stored option chain: Heston, an SVI surface with arbitrage penalties (remaining violations shown), Dupire local volatility.")}</div>
         </div>
       </div>
       <nav className="tabs subnav" aria-label={tr("Modèles", "Models")}>

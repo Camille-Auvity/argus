@@ -541,6 +541,7 @@ export interface Exposure {
   market_value: number;
   pnl: number;
   delta_cash: number;
+  fx_delta_cash: number;
   gamma_cash: number;
   vega: number;
   theta: number;
@@ -595,7 +596,7 @@ export interface RiskResponse {
   base_currency: string;
   history_days: number;
   stress: { base_value: number; spot_shocks: number[]; vol_shocks: number[]; pnl: number[][]; rate_shocks: { shift: number; pnl: number }[];
-    spread_shocks: { shift: number; pnl: number }[] };
+    fx_shocks: { shift: number; pnl: number }[]; spread_shocks: { shift: number; pnl: number }[] };
   var: {
     n_scenarios: number;
     tickers?: string[];

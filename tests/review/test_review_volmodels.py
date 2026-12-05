@@ -21,33 +21,6 @@ from qplat.models.svi import LocalVolPathModel, SviSlice, VolSurface, durrleman_
 from qplat.pricers.black_scholes import bs_price, implied_volatility_vec
 from qplat.pricers.variance import listed_variance, replicate_variance
 
-# --------------------------------------------------------------------------- 1. SVI : aile non contrainte
-
-# Smile QQQ, échéance 2027-09-17 (288 jours), photo du 2026-12-03T20:45Z de la base publiée
-# (web/public/engine/qplat.db) : 25 des 81 points OTM gardés par build_surface, k = ln(K/F), arrondis à 1e-4.
-QQQ_T = 0.789
-QQQ_K = [-0.3908, -0.3594, -0.3289, -0.2897, -0.2612, -0.2336, -0.1979, -0.1719, -0.1466, -0.1138, -0.0899, -0.0665,
-         -0.0362, -0.0141, 0.0076, 0.0358, 0.0564, 0.0766, 0.1029, 0.1222, 0.1411, 0.1658, 0.1839, 0.2017, 0.225]
-QQQ_IV = [0.3477, 0.3393, 0.3301, 0.3189, 0.3107, 0.3021, 0.2918, 0.285, 0.279, 0.2704, 0.2651, 0.2581, 0.2523,
-          0.2437, 0.2395, 0.2296, 0.2257, 0.2222, 0.2157, 0.2127, 0.2101, 0.2076, 0.206, 0.2043, 0.2034]
-
-
-@pytest.mark.xfail(strict=True, reason="revue 2026-12-04 : l'ajustement SVI n'est contraint que sur |k| <= 0,5 ; "
-                                       "hors de cette zone l'aile explose et le strike de variance répliqué est faux")
-def test_svi_fit_of_a_plain_skew_keeps_sane_wings_and_variance_strike():
-    k, iv = np.array(QQQ_K), np.array(QQQ_IV)
-    fit = fit_svi_slice(k, iv, QQQ_T)
-    assert fit.rmse_vol < 0.002                                  # the fit itself is good where there is data
-    rep = replicate_variance(lambda x: fit.implied_vol(x), QQQ_T, 100.0)
-    # quotes lie between 20 % and 35 % vol (the CBOE strip on the same expiry gives 27.8 %): 67 % is not a fair strike
-    assert rep.vol < 0.40
-    # Lee (2004) moment formula: the total variance cannot grow faster than 2|k| in the wings
-    assert fit.b * (1 + abs(fit.rho)) <= 2.0
-    # no butterfly arbitrage over the strikes the replication actually integrates
-    kk = np.linspace(rep.k[0], rep.k[-1], 2001)
-    assert durrleman_g(fit.w(kk), fit.dw(kk), fit.d2w(kk), kk).min() >= -1e-5
-
-
 # --------------------------------------------------------------------------- 2. VIX : règle des deux bids nuls
 
 def _bs_chain(S=100.0, T=30 / 365, r=0.04, vol=0.2):
@@ -77,41 +50,6 @@ def test_cboe_strip_stops_after_two_consecutive_zero_bids():
     # no puts with lower strikes are considered for inclusion" (same for calls)
     assert lr.strikes.min() == 80.0
     assert lr.strikes.max() == 120.0
-
-
-# --------------------------------------------------------------------------- 3. Dupire : repricing des vanilles
-
-def _spy_like_surface():
-    # SVI slices fitted on SPY on 2026-12-03 (8, 15, 28, 57 and 85 days), parameters rounded to 5 decimals
-    slices = [
-        SviSlice(0.0219, -0.00887, 0.05136, -0.0910, 0.0048, 0.1815),
-        SviSlice(0.0411, -0.01152, 0.06247, -0.1476, 0.0074, 0.1984),
-        SviSlice(0.0767, -0.01293, 0.06869, -0.1582, 0.0204, 0.2079),
-        SviSlice(0.1562, -0.01541, 0.08308, -0.1834, 0.0446, 0.2155),
-        SviSlice(0.2329, -0.01592, 0.09169, -0.1590, 0.0705, 0.2117),
-    ]
-    return VolSurface(slices, 100.0, 0.0, FlatCurve(0.04))
-
-
-@pytest.mark.xfail(strict=True, reason="revue 2026-12-04 : sur une surface avec skew, le Monte Carlo sous vol locale "
-                                       "surévalue la vol ATM à 28 jours de 3,7 % (0,1517 contre 0,1463 ; la méthodologie "
-                                       "annonce 1 % ; avec une grille de vol locale et un pas fins l'écart tombe à 0,3 %)")
-def test_local_vol_mc_reprices_atm_vanilla_on_a_skewed_surface():
-    surf = _spy_like_surface()
-    T = 0.0767
-    # the surface is arbitrage-free where the 28-day distribution lives (ATM std ~ 0.04)
-    kk = np.linspace(-0.15, 0.15, 61)
-    for s in surf.slices:
-        assert durrleman_g(s.w(kk), s.dw(kk), s.d2w(kk), kk).min() > 0
-    curve = FlatCurve(0.04)
-    st = LocalVolPathModel(surf, steps_per_year=252).simulate(100.0, 0.0, curve, np.array([T]), 200_000, 7)[:, 0]
-    fwd = float(surf.forward(T))
-    price = float(curve.discount(T)) * np.maximum(st - fwd, 0.0).mean()
-    iv_mc = float(implied_volatility_vec(np.array([price]), 100.0, np.array([fwd]), np.array([T]), np.array([0.04]), 0.0,
-                                         np.array(["call"]))[0])
-    iv_surface = float(surf.implied_vol(0.0, T))
-    # docs/METHODOLOGIE.md §15.4: "le Monte Carlo sous volatilité locale reprice les vanilles du marché à environ 1 % près"
-    assert iv_mc == pytest.approx(iv_surface, rel=0.02)
 
 
 # --------------------------------------------------------------------------- 4. Heston : calibration en butée
