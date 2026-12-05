@@ -168,6 +168,27 @@ def test_greeks_endpoint(client):
     assert h["hedged"][mid] > 0 and h["hedged"][0] < 0 and h["hedged"][-1] < 0
 
 
+def test_hedged_pnl_without_move_is_theta_minus_the_carry_of_the_hedge(client):
+    """Revue 2026-12-04, lesson 5: with no move the hedged seller makes 1/2 Gamma S^2 sigma^2 dt, which is not the theta
+    alone. By the Black-Scholes PDE it is -theta dt + (r V - (r - q) Delta S) dt: the theta minus the cost of financing the
+    Delta shares (net of dividend and of the invested premium). The page now shows that split; check it adds up."""
+    g = client.get("/api/learn/greeks?ticker=LRN").json()
+    h = g["hedge"]
+    mid = len(h["moves"]) // 2
+    assert h["moves"][mid] == pytest.approx(0.0, abs=1e-12)
+    assert h["theta_income"] == pytest.approx(-g["greeks"]["theta"], rel=1e-12)
+    assert h["carry"] < 0                                     # a call hedge borrows: Delta S > V
+    assert h["hedged"][mid] == pytest.approx(h["theta_income"] + h["carry"], rel=0.02)
+
+
+def test_bisection_leaves_a_bracket_under_one_hundredth_of_a_point(client):
+    """Revue 2026-12-04, lesson 4: the last row shows the bracket before its last halving (over 0.01 point); the text
+    quotes the interval left after it, half the last row, which must be under 0.01 point (1e-4)."""
+    steps = client.get("/api/learn/implied?ticker=LRN").json()["steps"]
+    last = steps[-1]["hi"] - steps[-1]["lo"]
+    assert last >= 1e-4 > last / 2
+
+
 # ----------------------------------------------------------------------------- lesson 6: rates
 
 def test_yield_shift_profile_is_the_taylor_expansion_of_the_price():

@@ -1,0 +1,55 @@
+/* Keyboard and touch, shared by every world (revue 2026-12-04, D12). Only role tokens: each world keeps its look. */
+
+/* skip link: first stop of the Tab order, hidden until focused */
+.skip-link {
+  position: fixed;
+  left: 12px;
+  top: -60px;
+  z-index: 1000;
+  padding: 10px 16px;
+  background: var(--surface-1);
+  color: var(--text-primary);
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  text-decoration: none;
+}
+.skip-link:focus {
+  top: 12px;
+}
+.main:focus {
+  outline: none;
+}
+
+/* a visible ring for keyboard users only (mouse clicks keep the world's own states) */
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+[role="radio"]:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* touch screens: targets of at least 36 px (segmented controls, language switch, chips, buttons, fields) */
+@media (pointer: coarse) {
+  .segmented button,
+  .chip,
+  .btn,
+  select,
+  input:not([type="range"]):not([type="checkbox"]):not([type="radio"]) {
+    min-height: 36px;
+  }
+}
+
+/* narrow screens: a segmented control wraps rather than cutting its labels ("Money...") */
+@media (max-width: 720px) {
+  .segmented {
+    flex-wrap: wrap;
+  }
+  .segmented button {
+    flex: 1 1 auto;
+    overflow: visible;
+    text-overflow: clip;
+  }
+}

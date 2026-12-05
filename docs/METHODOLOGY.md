@@ -397,7 +397,7 @@ $$
 
 It equals the replication price only for $p = \pi = (R - d)/(u - d)$.
 
-**Implied volatility by bisection.** A call's price increases with $\sigma$ (positive vega). The root is therefore bracketed in $[1\%,\,100\%]$; the price is evaluated at the middle and the half containing the quoted price is kept, until the bracket is narrower than $10^{-4}$: 14 iterations, since $0.99 / 2^{14} < 10^{-4}$. The root is that of Brent's method (section 5.4), to within $10^{-4}$.
+**Implied volatility by bisection.** A call's price increases with $\sigma$ (positive vega). The root is therefore bracketed in $[1\%,\,100\%]$; the price is evaluated at the middle and the half containing the quoted price is kept, until the bracket is narrower than $10^{-4}$: 14 iterations, since $0.99 / 2^{14} < 10^{-4}$. The root is that of Brent's method (section 5.4), to within $10^{-4}$. Each row of the table shows the bracket before it is halved; the interval left after the last try is half of it, below $10^{-4}$.
 
 **Greeks and hedging (lesson 5).** The call's Greeks are those of `BlackScholesPricer` in desk units (vega and rho per point, theta per day). Each one is compared with a full revaluation: spot $+\$1$ (forecast $\Delta + \tfrac12\Gamma$), volatility $+1$ point, one day less, rate $+1$ point. For the hedged seller's day, the call is sold at $V_0$, $\Delta_0$ shares are bought and financed at rate $r$, and everything is revalued after a move $m$ over $dt = 1/365$:
 
@@ -405,7 +405,13 @@ $$
 \text{P\&L}_{\text{hedged}} = (V_0 - \Delta_0 S)\,e^{r\,dt} + \Delta_0 S(1+m) + \Delta_0 S\,(e^{q\,dt} - 1) - V(S(1+m),\,T - dt) \;\approx\; \tfrac12\,\Gamma S^2\left(\sigma^2 dt - m^2\right)
 $$
 
-The seller earns theta as long as $|m| < \sigma\sqrt{dt}$ and loses beyond it (Hull, chapter 19; Derman and Kamal, 1999). The naked seller makes $V_0 e^{r\,dt} - V(S(1+m), T - dt)$.
+The hedged seller makes money as long as $|m| < \sigma\sqrt{dt}$ and loses beyond it (Hull, chapter 19; Derman and Kamal, 1999). With no move, the gain is not the theta alone. The Black-Scholes equation gives:
+
+$$
+\tfrac12\,\Gamma S^2 \sigma^2\,dt = -\Theta\,dt + \big(rV - (r - q)\,\Delta S\big)\,dt
+$$
+
+That is the theta minus the carry of the hedge: the interest on the money borrowed to buy the $\Delta$ shares, net of their dividend and of the invested premium. For a call, $\Delta S > V$: the carry is a cost. The page shows both terms. The naked seller makes $V_0 e^{r\,dt} - V(S(1+m), T - dt)$.
 
 **Rates and duration (lesson 6).** The lesson follows the latest US Treasury par yield curve (section 3). The first two rungs of the bootstrap are redone by hand: the 6-month bill at a simple rate, $P(0;0.5) = 1/(1 + r_{6M} \times 0.5)$, then the 1-year par bond, whose two coupons leave a single unknown:
 
@@ -596,6 +602,8 @@ Combinations by type:
 | Up-and-out put | $B - D + F$ | $A - C + F$ |
 
 If the barrier has already been crossed, an *in* is worth the Black-Scholes vanilla and an *out* is worth the rebate. With a curve, $r = z(T)$.
+
+**Computing at the edges.** The reflected terms $(H/S)^{p}\,N(x)$ are computed in logarithms, $\exp\big(p\ln(H/S) + \ln N(x)\big)$: at a very low vol, $p \sim 1/\sigma^2$ overflows while $N(x)$ vanishes, and the product stays finite. $\lambda = \sqrt{\mu^2 + 2r/\sigma^2}$ only serves the rebate of an *out*. It is computed only when there is a rebate, and the formula refuses that case alone when $\mu^2 + 2r/\sigma^2 < 0$ (negative rate and carry). More generally, an arithmetic error at the edge of a form answers 422 with a message, never 500.
 
 ### 8.3 Discrete monitoring: Broadie-Glasserman-Kou correction
 
@@ -2202,17 +2210,17 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 
 ## 24. Validation
 
-*Folder: `tests/` — 464 tests*
+*Folder: `tests/` — 474 tests*
 
 | Reference | Check |
 |---|---|
 | Hull, example 15.6 | call 4.7594 and put 0.8086 (S = 42, K = 40, r = 10%, σ = 20%, T = 0.5) |
-| Course page | Hull example 15.6 broken down (d₁ = 0.7693, d₂ = 0.6278, N(d₁) = 0.7791, N(d₂) = 0.7349), share and cash legs, put-call parity; bisection = Brent to 10⁻⁴ in 14 iterations; expectation under p equal to the price only at p = π (course call: Δ = 0.5, B = −38.095, price 11.905); at-the-money contract about 3 months out, implied vol round trip; hedged day = ½ΓS²(σ²dt − m²) within 2·10⁻³, gain ½ΓS²σ²dt at m = 0, loss beyond σ√dt; each Greek forecasts the full revaluation within 5%; gamma higher at 7 days than at 3 months; 1-year bootstrap rung by hand = curve to 10⁻¹², par bond = 100, zero-coupon D_mod = T/(1 + y/2), approximation errors in Δy² (duration) and Δy³ (convexity) |
+| Course page | Hull example 15.6 broken down (d₁ = 0.7693, d₂ = 0.6278, N(d₁) = 0.7791, N(d₂) = 0.7349), share and cash legs, put-call parity; bisection = Brent to 10⁻⁴ in 14 iterations; expectation under p equal to the price only at p = π (course call: Δ = 0.5, B = −38.095, price 11.905); at-the-money contract about 3 months out, implied vol round trip; hedged day = ½ΓS²(σ²dt − m²) within 2·10⁻³, gain ½ΓS²σ²dt at m = 0 = theta minus the carry of the hedge, loss beyond σ√dt; final bisection bracket below 10⁻⁴; each Greek forecasts the full revaluation within 5%; gamma higher at 7 days than at 3 months; 1-year bootstrap rung by hand = curve to 10⁻¹², par bond = 100, zero-coupon D_mod = T/(1 + y/2), approximation errors in Δy² (duration) and Δy³ (convexity) |
 | Arbitrage relations | put-call parity; in/out parity of barriers; par bond equal to 100 |
 | Greeks | closed forms compared with finite differences |
 | Convergence | tree and Monte Carlo towards Black-Scholes, including with a non-flat curve |
 | Longstaff-Schwartz (2001) | American put S = 36, K = 40, r = 6%, σ = 20%, T = 1: 4.487 by the tree (exercise at any time, 2,000 steps) and 4.478 ± 0.01 by LSM (50 exercise dates a year), against 4.478 in table 1 of the paper; call without dividend never exercised (equal to the European); Greeks with a frozen policy: rho and gamma stable from one seed to the next, five Greeks close to the tree |
-| Haug, table 4-13 | the 24 barrier values recovered within $10^{-4}$; Monte Carlo: theta with common random numbers (same number of steps), barrier already crossed knocked out, delta of the right sign and of the live option near the barrier |
+| Haug, table 4-13 | the 24 barrier values recovered within $10^{-4}$; Monte Carlo: theta with common random numbers (same number of steps), barrier already crossed knocked out, delta of the right sign and of the live option near the barrier; closed form finite at 0.2% vol, in/out parity with negative rate and dividend |
 | Digitals | Haug's values (cash and asset-or-nothing), parities, call-spread limit, closed-form delta and vega, Monte Carlo |
 | Asians | one fixing = European; Kemna-Vorst limit; closed-form geometric vs Monte Carlo; control variate (reduction > 50); Lévy within 1% of Monte Carlo; Monte Carlo theta when a fixing passes during the one-day shift; antithetic standard error with an odd number of paths |
 | Cliquets | closed form vs Monte Carlo; sum of forward returns; zero delta; global floor; payoff recomputed by hand |
@@ -2246,6 +2254,7 @@ A sector's sentiment is the average of its underlyings' sentiments, weighted by 
 | €STR, SOFR and OIS | ECB 1M and 3M and New York Fed 30- and 90-day compounded averages recomputed from the real fixings (up to the publication rounding), €STR and SOFR index ratios, compounding over a weekend and a start off a business day, tables 6.1, 21.1, 8.3 and 8.4, OIS: floating leg = Σ (P(s)/P(e) − 1) P(p), zero value at par, closed-form par rate of a single period, seasoned swap on fixings, futures: IMM dates and calendar month, expired contracts = fixings, no convexity without vol, positive, increasing and of the Ho-Lee order, Hull-White expectation against Monte Carlo, fallback rate and effective dates |
 | API | routes tested on a synthetic test database, including an option chain generated by Heston; English responses |
 | Publication | partial option snapshot (one expiry, all two-sided) set aside for the complete one, in the database and in the export; later complete snapshot kept; partial snapshot kept when it is the only one; export alerts (no chain, one-sided snapshot); restored database rejected when empty, an HTML page saved instead, or without price history |
+| English version | no French left in the provenance formulas (rfr, sabr, hull-white), decimal point in English, chart series names and FX tenors translated, arithmetic error = 422 with a translated message |
 
 ---
 

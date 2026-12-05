@@ -61,9 +61,14 @@ export function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   return (
     <div className="shell">
+      <a className="skip-link" href="#main" onClick={(e) => {
+        // the router owns the URL: move the focus without changing it
+        e.preventDefault();
+        document.getElementById("main")?.focus();
+      }}>{tr("Aller au contenu", "Skip to content")}</a>
       <Sidebar />
       <TopBar />
-      <main className="main" data-group={routeGroup(pathname)}><TourBar />{children}</main>
+      <main id="main" tabIndex={-1} className="main" data-group={routeGroup(pathname)}><TourBar />{children}</main>
       <DesignMenu />
     </div>
   );
@@ -84,7 +89,7 @@ function Sidebar() {
   };
   let group = "";
   return (
-    <nav className="sidebar" aria-label="Navigation principale">
+    <nav className="sidebar" aria-label={tr("Navigation principale", "Main navigation")}>
       <div className="brand">
         <div className="brand-mark" onClick={onLogo}><LineChart size={17} /></div>
         <div className="brand-text">

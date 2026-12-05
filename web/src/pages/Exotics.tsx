@@ -301,7 +301,7 @@ function CliquetDesk() {
       axisLabel: { formatter: (v: number) => pct(v, 0) } },
     yAxis: { type: "value", scale: true, name: tr("% du nominal", "% of notional") },
     series: [{
-      type: "line", name: "Prix", symbolSize: 7, lineStyle: { width: 2 }, color: p.series[0],
+      type: "line", name: tr("Prix", "Price"), symbolSize: 7, lineStyle: { width: 2 }, color: p.series[0],
       data: data?.vol_profile.spots.map((v, i) => [v, data.vol_profile.series.price[i]]) ?? [],
       markLine: { symbol: "none", silent: true, label: { color: p.muted, fontSize: 10, formatter: "{b}", position: "insideEndTop" },
         lineStyle: { color: p.muted, type: "dashed", width: 1 }, data: [{ xAxis: req.vol, name: tr("vol actuelle", "current vol") }] },

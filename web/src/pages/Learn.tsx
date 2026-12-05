@@ -13,7 +13,7 @@ import type { ChartPalette } from "../lib/theme";
 
 /** Course page: options step by step, for a reader who starts from zero. Every number comes from the engine, on one
  *  real listed contract (an at-the-money SPY call about three months out) that the five option lessons follow; the
- *  sixth leaves options for rates, on the day's US Treasury curve. Each lesson
+ *  sixth leaves options for rates, on the day's US Treasury curve. A vocabulary list closes every lesson. Each lesson
  *  has the same reading order: the question it answers and what the reader will know, the idea, the calculation on
  *  the real contract, a lab to play with, then what to remember and one question to check yourself. */
 
@@ -77,7 +77,37 @@ export default function Learn() {
         </ol>
       </nav>
       <Outlet />
+      <Vocabulary />
     </div>
+  );
+}
+
+/** The words the lessons use without stopping to define them, in the order a beginner meets them. */
+const VOCABULARY: { term: Pair; def: Pair }[] = [
+  { term: ["Sous-jacent", "Underlying"], def: ["L'actif sur lequel porte l'option : ici le SPY, un fonds qui réplique l'indice S&P 500.", "The asset the option is written on: here the SPY, a fund that tracks the S&P 500 index."] },
+  { term: ["Bid, ask", "Bid, ask"], def: ["Le bid est le meilleur prix auquel quelqu'un achète, l'ask le meilleur prix auquel quelqu'un vend. L'ask est toujours au-dessus du bid.", "The bid is the best price at which someone buys, the ask the best price at which someone sells. The ask is always above the bid."] },
+  { term: ["Prix du milieu (mid)", "Mid price"], def: ["La moyenne du bid et de l'ask : l'estimation usuelle du « juste » prix coté.", "The average of the bid and the ask: the usual estimate of the 'fair' quoted price."] },
+  { term: ["Valeur intrinsèque", "Intrinsic value"], def: ["Ce que rapporterait l'exercice immédiat : max(S − K, 0) pour un call, max(K − S, 0) pour un put.", "What exercising right now would pay: max(S − K, 0) for a call, max(K − S, 0) for a put."] },
+  { term: ["Valeur temps", "Time value"], def: ["Prix de l'option moins sa valeur intrinsèque : ce que vaut la possibilité que le cours bouge d'ici l'échéance. Elle s'écoule avec le temps (le theta).", "Option price minus intrinsic value: what the chance of a move before expiry is worth. It runs out with time (the theta)."] },
+  { term: ["À la monnaie, dans la monnaie, hors de la monnaie", "At, in and out of the money"], def: ["Un call est à la monnaie quand le cours est proche du strike, dans la monnaie quand il est au-dessus (valeur intrinsèque positive), hors de la monnaie quand il est en dessous. C'est l'inverse pour un put.", "A call is at the money when the price is near the strike, in the money when it is above (positive intrinsic value), out of the money when it is below. The reverse for a put."] },
+  { term: ["Taux sans risque", "Risk-free rate"], def: ["Le taux auquel on prête sans risque de défaut, lu sur la courbe des emprunts d'État américains à la maturité de l'option.", "The rate at which one lends with no default risk, read on the US Treasury curve at the option's maturity."] },
+  { term: ["Composition continue", "Continuous compounding"], def: ["Convention où 1 $ placé au taux r vaut e^{rT} au bout de T années ; le facteur d'actualisation est e^{−rT}. C'est la convention de tout le moteur.", "Convention where $1 invested at rate r is worth e^{rT} after T years; the discount factor is e^{−rT}. The whole engine uses it."] },
+  { term: ["Taux zéro", "Zero rate"], def: ["Le taux d'un placement sans coupon d'une maturité donnée : il donne directement le facteur d'actualisation de cette date.", "The rate of an investment with no coupon for a given maturity: it gives the discount factor of that date directly."] },
+  { term: ["Nominal", "Notional"], def: ["Le montant sur lequel les flux sont calculés : une obligation de nominal 100 rembourse 100 et paie ses coupons en pourcentage de 100.", "The amount the cash flows are computed on: a bond with notional 100 repays 100 and pays its coupons as a percentage of 100."] },
+  { term: ["Point de base (pb)", "Basis point (bp)"], def: ["Un centième de pour cent : 0,01 % = 0,0001.", "One hundredth of a percent: 0.01% = 0.0001."] },
+  { term: ["P&L", "P&L"], def: ["Profit and loss : le gain ou la perte d'une position sur une période.", "Profit and loss: what a position makes or loses over a period."] },
+];
+
+function Vocabulary() {
+  return (
+    <details className="learn-glossary">
+      <summary>{tr("Vocabulaire du cours", "Course vocabulary")}</summary>
+      <dl>
+        {VOCABULARY.map((v) => (
+          <div key={v.term[1]}><dt>{t(v.term)}</dt><dd>{t(v.def)}</dd></div>
+        ))}
+      </dl>
+    </details>
   );
 }
 
@@ -372,8 +402,8 @@ export function TreeLesson() {
 
       <Section kind="lab" title={tr("À vous", "Your turn")}>
         <P>{tr(
-          "Faites varier la probabilité réelle p de hausse. La moyenne « naïve » des gains change avec elle ; le prix de réplication, lui, ne bouge pas. Les deux ne se croisent qu'en p = π. Changez ensuite u, d, R ou le strike : le prix suit, et si R sort de l'intervalle [d, u], un arbitrage apparaît et le modèle refuse de calculer.",
-          "Vary the real probability p of a rise. The 'naive' average gain moves with it; the replication price does not. The two only meet at p = π. Then change u, d, R or the strike: the price follows, and if R leaves the interval [d, u], an arbitrage appears and the model refuses to compute.")}</P>
+          "Faites varier la probabilité réelle p de hausse. La moyenne « naïve » des gains change avec elle ; le prix de réplication, lui, ne bouge pas. Les deux ne se croisent qu'en p = π. Changez ensuite u, d, R ou le strike : le prix suit, et si R n'est pas strictement entre d et u (d < R < u), un arbitrage apparaît et le modèle refuse de calculer.",
+          "Vary the real probability p of a rise. The 'naive' average gain moves with it; the replication price does not. The two only meet at p = π. Then change u, d, R or the strike: the price follows, and if R is not strictly between d and u (d < R < u), an arbitrage appears and the model refuses to compute.")}</P>
         <div className="lesson-form">
           <NumberField label="S₀" value={req.S0} onChange={(S0) => set({ S0 })} min={1} />
           <NumberField label="u" value={req.u} onChange={(u) => set({ u })} step={0.05} min={1.01} />
@@ -441,8 +471,8 @@ export function BlackScholesLesson() {
       <ErrorBox error={error} />
       <Section kind="idea" title={tr("L'idée", "The idea")}>
         <P>{tr(
-          "Un arbre à une période est trop grossier pour un vrai marché. On découpe donc les trois mois en de nombreuses petites périodes, en choisissant u et d pour que la dispersion des cours corresponde à la volatilité σ de l'action. À chaque nœud, on refait la réplication de la leçon 2, en remontant de l'échéance jusqu'à aujourd'hui. Plus l'arbre est fin, plus le prix se stabilise : sa limite est la formule de Black et Scholes (1973).",
-          "A one-period tree is too coarse for a real market. So we split the three months into many small periods, choosing u and d so that the spread of prices matches the stock's volatility σ. At every node we redo the replication of lesson 2, working back from expiry to today. The finer the tree, the more the price settles: its limit is the Black and Scholes (1973) formula.")}</P>
+          "Un arbre à une période est trop grossier pour un vrai marché. On découpe donc les trois mois en de nombreuses petites périodes, en choisissant u et d pour que la dispersion des cours corresponde à la volatilité σ de l'action. À chaque nœud, on refait la réplication de la leçon 2, en remontant de l'échéance jusqu'à aujourd'hui. Plus l'arbre est fin, plus le prix se rapproche d'une limite, en oscillant d'abord d'un nombre de périodes à l'autre (le strike tombe tantôt sur un nœud, tantôt entre deux) : cette limite est la formule de Black et Scholes (1973).",
+          "A one-period tree is too coarse for a real market. So we split the three months into many small periods, choosing u and d so that the spread of prices matches the stock's volatility σ. At every node we redo the replication of lesson 2, working back from expiry to today. The finer the tree, the closer the price gets to a limit, first oscillating from one number of periods to the next (the strike falls now on a node, now between two): that limit is the Black and Scholes (1973) formula.")}</P>
         <Card title={tr("Le prix de l'arbre converge vers Black-Scholes", "The tree price converges to Black-Scholes")}>
           {data ? <EChart option={option} height={260} ariaLabel={tr("Convergence de l'arbre binomial vers Black-Scholes", "Convergence of the binomial tree to Black-Scholes")} /> : <Skeleton height={260} />}
         </Card>
@@ -606,8 +636,8 @@ export function ImpliedVolLesson() {
           </div>
         ) : <Skeleton height={240} />}
         {data && <P>{tr(
-          `Après ${data.steps.length} essais, l'encadrement fait moins de 0,01 point : la volatilité implicite est ${pct(data.implied, 2)}. Chaque essai divise l'intervalle par deux, d'où la rapidité.`,
-          `After ${data.steps.length} tries the bracket is narrower than 0.01 point: the implied volatility is ${pct(data.implied, 2)}. Each try halves the interval, hence the speed.`)}</P>}
+          `Après ${data.steps.length} essais, l'intervalle restant, moitié de celui de la dernière ligne, fait ${pct((data.steps[data.steps.length - 1].hi - data.steps[data.steps.length - 1].lo) / 2, 4)}, moins de 0,01 point : la volatilité implicite est ${pct(data.implied, 2)}. Chaque essai divise l'intervalle par deux, d'où la rapidité.`,
+          `After ${data.steps.length} tries the remaining interval, half the one on the last row, is ${pct((data.steps[data.steps.length - 1].hi - data.steps[data.steps.length - 1].lo) / 2, 4)} wide, under 0.01 point: the implied volatility is ${pct(data.implied, 2)}. Each try halves the interval, hence the speed.`)}</P>}
         <Card title={tr("Le prix monte avec la volatilité : une seule σ redonne le prix coté", "The price rises with volatility: a single σ gives back the quoted price")}>
           {data ? <EChart option={priceOption} height={280} ariaLabel={tr("Prix du call selon la volatilité", "Call price by volatility")} /> : <Skeleton height={280} />}
         </Card>
@@ -802,20 +832,20 @@ export function GreeksLesson() {
         )}
         <Card>{h ? <EChart option={hedgeOption} height={300} ariaLabel={tr("P&L d'une journée du vendeur couvert selon le mouvement", "One-day P&L of the hedged seller by move")} /> : <Skeleton height={300} />}</Card>
         <P>{tr(
-          "La couverture enlève l'essentiel du risque : non couvert, le vendeur perd ou gagne des dollars à chaque mouvement ; couvert, il ne joue plus que des centimes. Ce qui reste a une forme précise. Sur un pas de temps dt, si le cours bouge de m, le vendeur couvert gagne à peu près",
-          "The hedge removes most of the risk: naked, the seller loses or makes dollars on every move; hedged, only cents are at stake. What remains has a precise shape. Over a time step dt, if the price moves by m, the hedged seller makes roughly")}</P>
+          "La couverture enlève l'essentiel du risque : non couvert, le vendeur perd ou gagne des dollars à chaque mouvement ; couvert, il risque beaucoup moins (ce que montre le graphique, d'un bout à l'autre du curseur). Ce qui reste a une forme précise. Sur un pas de temps dt, si le cours bouge de m, le vendeur couvert gagne à peu près",
+          "The hedge removes most of the risk: naked, the seller loses or makes dollars on every move; hedged, much less is at stake (as the chart shows across the slider). What remains has a precise shape. Over a time step dt, if the price moves by m, the hedged seller makes roughly")}</P>
         <Tex block>{String.raw`\text{P\&L} \approx \tfrac12\,\Gamma\,S^2\left(\sigma^2\,dt - m^2\right), \qquad |m| = \sigma\sqrt{dt}${h && c ? ` = ${tx(h.breakeven_move * 100, 2)}\\,\\%` : ""}\ \text{${tr("au point mort", "at break-even")}}`}</Tex>
         {h && c && <P>{tr(
-          `Si le ${c.ticker} bouge de moins de ${pct(h.breakeven_move, 2)} (soit ${usd(h.breakeven_move * c.spot)}), le vendeur encaisse le theta ; au-delà, dans un sens comme dans l'autre, le gamma lui coûte plus que le theta ne lui rapporte. Vendre une option couverte, c'est parier que la volatilité réalisée sera plus faible que celle du prix : c'est le pont avec la volatilité implicite de la leçon 4.`,
-          `If the ${c.ticker} moves less than ${pct(h.breakeven_move, 2)} (${usd(h.breakeven_move * c.spot)}), the seller collects the theta; beyond that, either way, gamma costs him more than theta brings. Selling a hedged option is a bet that realised volatility will be lower than the one in the price: that is the bridge with lesson 4's implied volatility.`)}</P>}
+          `Si le ${c.ticker} bouge de moins de ${pct(h.breakeven_move, 2)} (soit ${usd(h.breakeven_move * c.spot)}), le vendeur gagne de l'argent ; au-delà, dans un sens comme dans l'autre, le gamma lui coûte plus que le temps ne lui rapporte. Sans mouvement, il gagne ${usd(h.hedged[(h.moves.length - 1) / 2], 3)} : le theta de l'option (${usd(h.theta_income, 3)}) moins le portage de sa couverture (${usd(-h.carry, 3)}), c'est-à-dire l'intérêt sur l'argent emprunté pour acheter les Δ actions, net de leur dividende et de la prime placée. Vendre une option couverte, c'est parier que la volatilité réalisée sera plus faible que celle du prix : c'est le pont avec la volatilité implicite de la leçon 4.`,
+          `If the ${c.ticker} moves less than ${pct(h.breakeven_move, 2)} (${usd(h.breakeven_move * c.spot)}), the seller makes money; beyond that, either way, gamma costs him more than time brings. With no move he makes ${usd(h.hedged[(h.moves.length - 1) / 2], 3)}: the option's theta (${usd(h.theta_income, 3)}) minus the carry of his hedge (${usd(-h.carry, 3)}), that is the interest on the money borrowed to buy the Δ shares, net of their dividend and of the invested premium. Selling a hedged option is a bet that realised volatility will be lower than the one in the price: that is the bridge with lesson 4's implied volatility.`)}</P>}
       </Section>
 
       <Recap points={[["Le delta est la sensibilité au cours et le nombre d'actions de la couverture.", "Delta is the sensitivity to the price and the number of shares in the hedge."],
         ["Le gamma mesure la vitesse du delta : il culmine à la monnaie, près de l'échéance.", "Gamma measures how fast the delta moves: it peaks at the money, near expiry."],
-        ["Couvert en delta, le vendeur gagne le theta si |m| < σ√dt et perd au-delà : P&L ≈ ½ΓS²(σ²dt − m²).", "Delta-hedged, the seller earns theta if |m| < σ√dt and loses beyond: P&L ≈ ½ΓS²(σ²dt − m²)."]]}
+        ["Couvert en delta, le vendeur gagne si |m| < σ√dt et perd au-delà : P&L ≈ ½ΓS²(σ²dt − m²), soit le theta moins le portage de la couverture quand m = 0.", "Delta-hedged, the seller makes money if |m| < σ√dt and loses beyond: P&L ≈ ½ΓS²(σ²dt − m²), which is the theta minus the carry of the hedge when m = 0."]]}
         quiz={{ question: ["Un vendeur de call couvert en delta voit le SPY ne pas bouger de la journée. Il…", "A delta-hedged call seller sees the SPY not move all day. He…"],
           options: [["perd de l'argent", "loses money"], ["gagne de l'argent", "makes money"], ["ne gagne ni ne perd", "neither makes nor loses"]],
-          answer: 1, explain: ["Avec m = 0, le P&L vaut ½ΓS²σ²dt > 0 : l'option qu'il a vendue a perdu de la valeur temps (le theta), et aucun mouvement n'est venu le lui reprendre.", "With m = 0 the P&L is ½ΓS²σ²dt > 0: the option he sold lost time value (the theta), and no move came to take it back."] }} />
+          answer: 1, explain: ["Avec m = 0, le P&L vaut ½ΓS²σ²dt > 0 : l'option qu'il a vendue a perdu de la valeur temps (le theta). Le financement de sa couverture lui en reprend une partie, et aucun mouvement n'est venu reprendre le reste.", "With m = 0 the P&L is ½ΓS²σ²dt > 0: the option he sold lost time value (the theta). Financing his hedge takes back part of it, and no move came to take back the rest."] }} />
 
       <LessonFooter index={4} further={[{ to: "/methods/grecques", label: ["Les grecques de tous les pricers", "The Greeks of every pricer"] },
         { to: "/theory/couverture", label: ["La couverture en delta sur des trajectoires simulées", "Delta hedging on simulated paths"] },

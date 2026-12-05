@@ -38,6 +38,14 @@ async def value_error_handler(_: Request, exc: ValueError):
     return JSONResponse(status_code=422, content={"detail": str(exc)})
 
 
+@app.exception_handler(ArithmeticError)
+async def arithmetic_error_handler(_: Request, exc: ArithmeticError):
+    # overflow or division by zero at the edges of a form (vol near 0, very long maturity): the inputs are out of the
+    # range the method can compute, not a server fault
+    return JSONResponse(status_code=422, content={"detail": "calcul impossible pour ces paramètres (dépassement numérique) : "
+                                                            "rapprochez-les de valeurs de marché"})
+
+
 @app.exception_handler(MissingDataError)
 async def missing_data_handler(_: Request, exc: MissingDataError):
     return JSONResponse(status_code=409, content={"detail": str(exc)})

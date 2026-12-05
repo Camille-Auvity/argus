@@ -12,6 +12,7 @@ import "./styles/app.css";
 import "./styles/designs.css";
 import "./styles/welcome.css";
 import "./styles/learn.css";
+import "./styles/a11y.css";
 
 const Overview = lazy(() => import("./pages/Overview"));
 const Options = lazy(() => import("./pages/Options"));

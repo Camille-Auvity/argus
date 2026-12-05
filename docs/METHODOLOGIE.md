@@ -397,7 +397,7 @@ $$
 
 Elle n'est égale au prix de réplication que pour $p = \pi = (R - d)/(u - d)$.
 
-**Volatilité implicite par dichotomie.** Le prix d'un call croît avec $\sigma$ (vega positif). On encadre donc la racine dans $[1\,\%\,;\,100\,\%]$, on évalue le prix au milieu et on garde la moitié qui contient le prix coté, jusqu'à une largeur inférieure à $10^{-4}$ : 14 itérations, puisque $0{,}99 / 2^{14} < 10^{-4}$. La racine est celle de la méthode de Brent (section 5.4), à $10^{-4}$ près.
+**Volatilité implicite par dichotomie.** Le prix d'un call croît avec $\sigma$ (vega positif). On encadre donc la racine dans $[1\,\%\,;\,100\,\%]$, on évalue le prix au milieu et on garde la moitié qui contient le prix coté, jusqu'à une largeur inférieure à $10^{-4}$ : 14 itérations, puisque $0{,}99 / 2^{14} < 10^{-4}$. La racine est celle de la méthode de Brent (section 5.4), à $10^{-4}$ près. Chaque ligne du tableau montre l'encadrement avant sa division ; l'intervalle restant après le dernier essai en est la moitié, sous $10^{-4}$.
 
 **Grecques et couverture (leçon 5).** Les grecques du call sont celles de `BlackScholesPricer` en unités desk (vega et rho pour un point, theta par jour). Chacune est comparée à une réévaluation complète : cours $+1$ \$ (prévision $\Delta + \tfrac12\Gamma$), volatilité $+1$ point, un jour de moins, taux $+1$ point. Pour la journée du vendeur couvert, on vend le call au prix $V_0$, on achète $\Delta_0$ actions financées au taux $r$, et l'on réévalue après un mouvement $m$ sur $dt = 1/365$ :
 
@@ -405,7 +405,13 @@ $$
 \text{P\&L}_{\text{couvert}} = (V_0 - \Delta_0 S)\,e^{r\,dt} + \Delta_0 S(1+m) + \Delta_0 S\,(e^{q\,dt} - 1) - V(S(1+m),\,T - dt) \;\approx\; \tfrac12\,\Gamma S^2\left(\sigma^2 dt - m^2\right)
 $$
 
-Le vendeur gagne le theta tant que $|m| < \sigma\sqrt{dt}$ et perd au-delà (Hull, chapitre 19 ; Derman et Kamal, 1999). Le non-couvert gagne $V_0 e^{r\,dt} - V(S(1+m), T - dt)$.
+Le vendeur couvert gagne tant que $|m| < \sigma\sqrt{dt}$ et perd au-delà (Hull, chapitre 19 ; Derman et Kamal, 1999). Sans mouvement, son gain n'est pas le theta seul. L'équation de Black-Scholes donne :
+
+$$
+\tfrac12\,\Gamma S^2 \sigma^2\,dt = -\Theta\,dt + \big(rV - (r - q)\,\Delta S\big)\,dt
+$$
+
+C'est le theta moins le portage de la couverture : l'intérêt sur l'argent emprunté pour acheter les $\Delta$ actions, net de leur dividende et de la prime placée. Pour un call, $\Delta S > V$ : le portage est un coût. La page affiche les deux termes. Le non-couvert gagne $V_0 e^{r\,dt} - V(S(1+m), T - dt)$.
 
 **Taux et duration (leçon 6).** La leçon suit la dernière courbe des rendements au pair du Trésor américain (section 3). Les deux premiers barreaux du bootstrap sont refaits à la main : le bon à 6 mois en taux simple, $P(0;0{,}5) = 1/(1 + r_{6M} \times 0{,}5)$, puis l'obligation à 1 an au pair, dont les deux coupons ne laissent qu'une inconnue :
 
@@ -596,6 +602,8 @@ Combinaisons selon le type :
 | Up-and-out put | $B - D + F$ | $A - C + F$ |
 
 Si la barrière est déjà franchie, une *in* vaut la vanille de Black-Scholes et une *out* vaut le rebate. Avec une courbe, $r = z(T)$.
+
+**Calcul aux bornes.** Les termes réfléchis $(H/S)^{p}\,N(x)$ sont calculés en logarithmes, $\exp\big(p\ln(H/S) + \ln N(x)\big)$ : à vol très faible, $p \sim 1/\sigma^2$ déborde alors que $N(x)$ s'annule, et le produit reste fini. $\lambda = \sqrt{\mu^2 + 2r/\sigma^2}$ ne sert qu'au rebate d'une *out*. Il n'est calculé que s'il y a un rebate, et la formule refuse ce seul cas quand $\mu^2 + 2r/\sigma^2 < 0$ (taux et portage négatifs). Plus largement, une erreur arithmétique aux bornes d'un formulaire répond 422 avec un message, jamais 500.
 
 ### 8.3 Observation discrète : correction de Broadie-Glasserman-Kou
 
@@ -1371,7 +1379,7 @@ C'est la prime de risque de variance de la section 12.6, pondérée par le gamma
 
 ### 19.4 Calcul stochastique, vérifié numériquement
 
-Les exercices de la lecture 3 sont recalculés sur des milliers de trajectoires browniennes simulées exactement : $\Delta B = \sqrt{\Delta t}\, Z$.
+Les résultats classiques du calcul stochastique sont recalculés sur des milliers de trajectoires browniennes simulées exactement : $\Delta B = \sqrt{\Delta t}\, Z$.
 
 - **Scaling.** $B_t \sim N(0, t)$ : les trajectoires restent dans la bande $\pm 1{,}96\sqrt t$ avec une probabilité de 95 %.
 - **Variation totale.** $\mathbb E\left[\sum |\Delta B_i|\right] = N \sqrt{T/N}\, \mathbb E|Z| = \sqrt{2NT/\pi} \to \infty$. Les trajectoires n'ont pas de longueur finie, donc l'intégrale de Riemann-Stieltjes ne s'applique pas.
@@ -2202,17 +2210,17 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 
 ## 24. Validation
 
-*Dossier : `tests/` — 464 tests*
+*Dossier : `tests/` — 474 tests*
 
 | Référence | Vérification |
 |---|---|
 | Hull, exemple 15.6 | call 4,7594 et put 0,8086 (S = 42, K = 40, r = 10 %, σ = 20 %, T = 0,5) |
-| Page Cours | exemple 15.6 de Hull décomposé (d₁ = 0,7693, d₂ = 0,6278, N(d₁) = 0,7791, N(d₂) = 0,7349), jambes action et cash, parité call-put ; dichotomie = Brent à 10⁻⁴ en 14 itérations ; espérance sous p égale au prix seulement en p = π (call du cours : Δ = 0,5, B = −38,095, prix 11,905) ; contrat à la monnaie à environ 3 mois, vol implicite aller-retour ; journée couverte = ½ΓS²(σ²dt − m²) à 2·10⁻³ près, gain ½ΓS²σ²dt à m = 0, perte au-delà de σ√dt ; chaque grecque prévoit la réévaluation complète à 5 % près ; gamma plus haut à 7 jours qu'à 3 mois ; bootstrap à 1 an refait à la main = courbe à 10⁻¹², obligation au pair = 100, D_mod d'un zéro-coupon = T/(1 + y/2), erreurs d'approximation en Δy² (duration) et Δy³ (convexité) |
+| Page Cours | exemple 15.6 de Hull décomposé (d₁ = 0,7693, d₂ = 0,6278, N(d₁) = 0,7791, N(d₂) = 0,7349), jambes action et cash, parité call-put ; dichotomie = Brent à 10⁻⁴ en 14 itérations ; espérance sous p égale au prix seulement en p = π (call du cours : Δ = 0,5, B = −38,095, prix 11,905) ; contrat à la monnaie à environ 3 mois, vol implicite aller-retour ; journée couverte = ½ΓS²(σ²dt − m²) à 2·10⁻³ près, gain ½ΓS²σ²dt à m = 0 = theta moins le portage de la couverture, perte au-delà de σ√dt ; encadrement final de la dichotomie sous 10⁻⁴ ; chaque grecque prévoit la réévaluation complète à 5 % près ; gamma plus haut à 7 jours qu'à 3 mois ; bootstrap à 1 an refait à la main = courbe à 10⁻¹², obligation au pair = 100, D_mod d'un zéro-coupon = T/(1 + y/2), erreurs d'approximation en Δy² (duration) et Δy³ (convexité) |
 | Relations d'arbitrage | parité call-put ; parité in/out des barrières ; obligation au pair égale à 100 |
 | Grecques | formules fermées comparées aux différences finies |
 | Convergence | arbre et Monte Carlo vers Black-Scholes, y compris avec une courbe non plate |
 | Longstaff-Schwartz (2001) | put américain S = 36, K = 40, r = 6 %, σ = 20 %, T = 1 : 4,487 par l'arbre (exercice à tout instant, 2 000 pas) et 4,478 ± 0,01 par LSM (50 dates d'exercice par an), contre 4,478 dans le tableau 1 de l'article ; call sans dividende jamais exercé (égal à l'européen) ; grecques à politique figée : rho et gamma stables d'une graine à l'autre, cinq grecques proches de l'arbre |
-| Haug, table 4-13 | les 24 valeurs de barrières retrouvées à $10^{-4}$ près ; Monte Carlo : theta à nombres aléatoires communs (même nombre de pas), barrière déjà franchie désactivée, delta du bon signe et de l'option vivante près de la barrière |
+| Haug, table 4-13 | les 24 valeurs de barrières retrouvées à $10^{-4}$ près ; Monte Carlo : theta à nombres aléatoires communs (même nombre de pas), barrière déjà franchie désactivée, delta du bon signe et de l'option vivante près de la barrière ; formule fermée finie à vol 0,2 %, parité in/out avec taux et dividende négatifs |
 | Digitales | valeurs de Haug (cash et asset-or-nothing), parités, limite du call spread, delta et vega en formule fermée, Monte Carlo |
 | Asiatiques | un fixing = européenne ; limite de Kemna-Vorst ; géométrique fermée vs Monte Carlo ; variable de contrôle (réduction > 50) ; Lévy à 1 % du Monte Carlo ; theta Monte Carlo quand un fixing passe pendant le décalage d'un jour ; erreur standard antithétique avec un nombre impair de trajectoires |
 | Cliquets | formule fermée vs Monte Carlo ; somme des rendements forward ; delta nul ; floor global ; payoff recalculé à la main |
@@ -2246,6 +2254,7 @@ Le sentiment d'un secteur est la moyenne des sentiments de ses sous-jacents, pon
 | €STR, SOFR et OIS | moyennes composées 1M et 3M de la BCE et 30 et 90 jours de la Fed de New York recalculées à partir des fixings réels (à l'arrondi de publication près), rapports d'index €STR et SOFR, composition sur un week-end et départ hors jour ouvré, tables 6.1, 21.1, 8.3 et 8.4, OIS : jambe variable = Σ (P(s)/P(e) − 1) P(p), valeur nulle au pair, taux pair d'une période en formule fermée, swap en vie sur fixings, futures : dates IMM et mois civil, contrats échus = fixings, convexité nulle sans vol, positive, croissante et de l'ordre de Ho-Lee, espérance de Hull-White contre Monte Carlo, taux de fallback et dates d'effet |
 | API | routes testées sur une base de test synthétique, dont une chaîne d'options générée par Heston ; réponses en anglais |
 | Publication | relevé d'options partiel (une échéance, tout coté des deux côtés) écarté au profit du relevé complet, en base comme à l'export ; relevé complet plus récent retenu ; relevé partiel gardé s'il est le seul ; alertes d'export (aucune chaîne, relevé coté d'un seul côté) ; base restaurée refusée si vide, page HTML à la place de la base ou sans historique de prix |
+| Version anglaise | plus de français dans les formules de provenance (rfr, sabr, hull-white), point décimal en anglais, noms de séries et échéances de change traduits, erreur arithmétique = 422 avec un message traduit |
 
 ---
 

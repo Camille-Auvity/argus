@@ -1455,7 +1455,7 @@ export interface LearnGreeks {
   checks: { greek: string; bump: string; predicted: number; first_order: number; actual: number }[];
   spots: number[];
   profiles: { days: number; delta: number[]; gamma: number[] }[];
-  hedge: { moves: number[]; naked: number[]; hedged: number[]; approx: number[]; breakeven_move: number };
+  hedge: { theta_income: number; carry: number; moves: number[]; naked: number[]; hedged: number[]; approx: number[]; breakeven_move: number };
 }
 export interface LearnRates {
   asof: string; source: string; currency: string;

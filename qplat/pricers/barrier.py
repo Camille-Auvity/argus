@@ -77,25 +77,34 @@ class AnalyticBarrierPricer(_BarrierSpotStep, FiniteDifferencePricer):
         eta = -1 if bt.is_up else 1
         sst = sig * math.sqrt(t)
         mu = (b - 0.5 * sig * sig) / (sig * sig)
-        lam = math.sqrt(mu * mu + 2 * r / (sig * sig))
         x1 = math.log(s / k) / sst + (1 + mu) * sst
         x2 = math.log(s / h) / sst + (1 + mu) * sst
         y1 = math.log(h * h / (s * k)) / sst + (1 + mu) * sst
         y2 = math.log(h / s) / sst + (1 + mu) * sst
-        z = math.log(h / s) / sst + lam * sst
         carry = math.exp((b - r) * t)
         disc = math.exp(-r * t)
         hs = h / s
         N = norm.cdf
+        log_hs = math.log(hs)
+
+        def w(power: float, x: float) -> float:
+            # (H/S)^power N(x) in logs: at a low vol, power ~ 1/sigma^2 overflows while N(x) underflows
+            return math.exp(min(power * log_hs + float(norm.logcdf(x)), 700.0))
 
         A = phi * s * carry * N(phi * x1) - phi * k * disc * N(phi * x1 - phi * sst)
         B = phi * s * carry * N(phi * x2) - phi * k * disc * N(phi * x2 - phi * sst)
-        C = (phi * s * carry * hs ** (2 * (mu + 1)) * N(eta * y1)
-             - phi * k * disc * hs ** (2 * mu) * N(eta * y1 - eta * sst))
-        D = (phi * s * carry * hs ** (2 * (mu + 1)) * N(eta * y2)
-             - phi * k * disc * hs ** (2 * mu) * N(eta * y2 - eta * sst))
-        E = opt.rebate * disc * (N(eta * x2 - eta * sst) - hs ** (2 * mu) * N(eta * y2 - eta * sst))
-        F = opt.rebate * (hs ** (mu + lam) * N(eta * z) + hs ** (mu - lam) * N(eta * z - 2 * eta * lam * sst))
+        C = phi * s * carry * w(2 * (mu + 1), eta * y1) - phi * k * disc * w(2 * mu, eta * y1 - eta * sst)
+        D = phi * s * carry * w(2 * (mu + 1), eta * y2) - phi * k * disc * w(2 * mu, eta * y2 - eta * sst)
+        E = F = 0.0
+        if opt.rebate:
+            E = opt.rebate * disc * (N(eta * x2 - eta * sst) - w(2 * mu, eta * y2 - eta * sst))
+            # lambda only enters the rebate of a knock-out; it is real unless r and the carry are both negative enough
+            lam2 = mu * mu + 2 * r / (sig * sig)
+            if lam2 < 0:
+                raise ValueError("rebate paid at the hit not priceable in closed form: mu^2 + 2r/sigma^2 < 0 (negative rate)")
+            lam = math.sqrt(lam2)
+            z = math.log(h / s) / sst + lam * sst
+            F = opt.rebate * (w(mu + lam, eta * z) + w(mu - lam, eta * z - 2 * eta * lam * sst))
 
         call = opt.option_type is OptionType.CALL
         k_above = k > h

@@ -112,7 +112,7 @@ def equity_future(req: EquityFutureRequest):
 @router.post("/futures/bond", response_model=FuturePriceResponse)
 def bond_future(req: BondFutureRequest):
     if req.delivery >= req.maturity:
-        raise HTTPException(422, "delivery must be before bond maturity")
+        raise HTTPException(422, "la livraison doit précéder l'échéance de l'obligation")
     fut = BondFuture(bond=_bond(req), delivery=req.delivery, conversion_factor=req.conversion_factor)
     curve = _curve_or_404(req.currency)
     price = FuturesPricer(curve).price(fut)

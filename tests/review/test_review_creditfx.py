@@ -83,14 +83,3 @@ def test_fx_price_follows_an_intraday_spot_update(monkeypatch):
         caps_fx._fx_cached.cache_clear()
     assert before == pytest.approx(1.0800)
     assert after == pytest.approx(1.0908), f"spot utilisé après la mise à jour : {after}"
-
-
-# ----------------------------------------------------------------------------- 7. Change : libellés en anglais
-
-@pytest.mark.xfail(strict=True, reason=REASON + "les échéances « 1A » et « 2A » de /api/fx/market ne sont pas traduites (critère D8)")
-def test_fx_tenor_labels_are_translated_in_english():
-    from api.i18n import translate
-    from api.routers.caps_fx import TENORS as FX_TENORS
-
-    labels = translate([label for label, _ in FX_TENORS])
-    assert not [x for x in labels if x.endswith("A")], labels

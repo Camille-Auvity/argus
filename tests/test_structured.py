@@ -154,3 +154,29 @@ def test_mc_barrier_delta_has_the_right_sign_within_one_percent_of_the_barrier()
     true_delta = (ANALYTIC.price(opt.with_spot(100 + eps)) - ANALYTIC.price(opt.with_spot(100 - eps))) / (2 * eps)
     assert true_delta < 0
     assert MonteCarloBarrierPricer(n_paths=20_000).delta(opt) < 0
+
+
+# ----------------------------------------------------------------------------- closed form at the edges of the page (revue 2026-12-04)
+
+def test_barrier_closed_form_survives_a_very_low_vol():
+    """(H/S)^(2 mu) overflowed (HTTP 500) as sigma -> 0: the reflection terms are now computed in logs."""
+    # vol 0,2 % (le champ de l'interface accepte 0,1 %) : le forward 102,02 reste sous la barrière 105,
+    # la limite est la valeur intrinsèque actualisée du forward, comme pour la down-and-out (1,9409).
+    opt = BarrierOption(spot=100, expiry=0.5, barrier=105, barrier_type="up-and-out", **{**HAUG_MARKET, "vol": 0.002})
+    assert ANALYTIC.price(opt) == pytest.approx(1.9409, abs=1e-3)
+
+
+def test_barrier_closed_form_with_negative_rate_and_dividend_keeps_in_out_parity():
+    """lambda, which only prices a rebate, failed the whole formula (math domain error) when mu^2 + 2r/sigma^2 < 0."""
+    # r = -1 %, q = -1,5 %, vol 10 % (bornes pydantic : flat_rate >= -5 %, dividend_yield >= -20 %).
+    # Sans rebate, lambda n'intervient dans aucun terme : in + out doit valoir la vanille (4,2961).
+    # Monte Carlo (100 000 trajectoires) : out 4,2196 +/- 0,0153, in 0,0680 +/- 0,0022.
+    from qplat.instruments import EuropeanOption
+    from qplat.pricers import BlackScholesPricer
+
+    market = dict(spot=100, strike=100, expiry=1, vol=0.10, rate=-0.01, dividend_yield=-0.015)
+    vanilla = BlackScholesPricer().price(EuropeanOption(**market))
+    knock_out = ANALYTIC.price(BarrierOption(barrier=90, barrier_type="down-and-out", **market))
+    knock_in = ANALYTIC.price(BarrierOption(barrier=90, barrier_type="down-and-in", **market))
+    assert knock_in + knock_out == pytest.approx(vanilla, abs=1e-8)
+    assert knock_out == pytest.approx(4.2196, abs=0.06)

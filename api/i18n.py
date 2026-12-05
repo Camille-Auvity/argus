@@ -130,6 +130,24 @@ EXACT: dict[str, str] = {
     "pas d'arbitrage seulement si d < R < u": "no arbitrage only if d < R < u",
     "le prix de marché sort des bornes de volatilité (1 % à 100 %)": "the market price lies outside the volatility bounds (1% to 100%)",
     "réalisée": "realised", "choisie": "chosen", "1 jour": "1 day", "taux +1": "rate +1", "aucune courbe de taux en base": "no rate curve in the database", "cette maturité n'est pas un pilier de la courbe": "this maturity is not a pillar of the curve",
+    "la livraison doit précéder l'échéance de l'obligation": "delivery must be before bond maturity",
+    "1A": "1Y", "2A": "2Y",                      # FX market tenors (api/routers/caps_fx.py)
+    "calcul impossible pour ces paramètres (dépassement numérique) : rapprochez-les de valeurs de marché":
+        "no result for these inputs (numerical overflow): bring them closer to market values",
+    # ---- provenance formulas written with French subscripts (rfr, sabr, hull-white)
+    "max |r̂ − r_publié|": "max |r̂ − r_published|",
+    "δ r_i = Π(fixings publiés) · (1 + r_last δ_pont) · P(t,e_i)/P(t,max(s_i,t)) − 1":
+        "δ r_i = Π(published fixings) · (1 + r_last δ_bridge) · P(t,e_i)/P(t,max(s_i,t)) − 1",
+    "V(courbe − 1 bp) − V": "V(curve − 1 bp) − V",
+    "r^{fut} − r^{fwd} ≥ 0, croissant avec l'échéance": "r^{fut} − r^{fwd} ≥ 0, increasing with maturity",
+    "max |σ_N^{rayons} − σ_N^{fermée}|": "max |σ_N^{rays} − σ_N^{closed}|",
+    "min Σ (V_k^{HW}/V_k^{marché} − 1)²": "min Σ (V_k^{HW}/V_k^{market} − 1)²",
+    "V = σ²(1 − e^{−2aΔt})/(2a),  Δx = √(3V),  j_max = ⌈0,184 / (aΔt)⌉":
+        "V = σ²(1 − e^{−2aΔt})/(2a),  Δx = √(3V),  j_max = ⌈0.184 / (aΔt)⌉",
+    "max |V^{arbre}_k / V^{Jamshidian}_k − 1|": "max |V^{tree}_k / V^{Jamshidian}_k − 1|",
+    "|V_{sans option} − V|": "|V_{no option} − V|",
+    "|V^{arbre} − Σ c_i P(0,t_i)|": "|V^{tree} − Σ c_i P(0,t_i)|",
+    "|V^{arbre}_{eur} − V^{fermée}_{eur}|": "|V^{tree}_{eur} − V^{closed}_{eur}|",
 }
 
 _FREQ = {"annuel": "annual", "semestriel": "semi-annual", "trimestriel": "quarterly", "mensuel": "monthly"}

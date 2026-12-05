@@ -4,7 +4,7 @@
   max-width: 980px;
 }
 
-/* the five lessons as a numbered path: done lessons get a check, the current one is filled */
+/* the six lessons as a numbered path: done lessons get a check, the current one is filled */
 .learn-stepper {
   margin: 4px 0 30px;
   overflow-x: auto;
@@ -542,4 +542,32 @@ table.data.lesson-inputs td:last-child {
   flex: 0 0 auto;              /* short labels (Call / Put): never truncated */
   overflow: visible;
   padding: 5px 14px;
+}
+
+/* vocabulary: closed by default, under every lesson */
+.learn-glossary {
+  max-width: 980px;
+  margin-top: 28px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+.learn-glossary summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+.learn-glossary dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px 24px;
+  margin: 12px 0 0;
+}
+.learn-glossary dt {
+  font-weight: 600;
+}
+.learn-glossary dd {
+  margin: 2px 0 0;
+  color: var(--text-muted);
 }

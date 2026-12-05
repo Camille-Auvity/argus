@@ -203,7 +203,10 @@ def greeks(ticker: str = "SPY"):
         "contract": c, "vol": sigma, "price": g.price,
         "greeks": {"delta": g.delta, "gamma": g.gamma, "vega": g.vega / 100, "theta": g.theta * day, "rho": g.rho / 100},
         "checks": checks, "spots": spots.tolist(), "profiles": profiles,
-        "hedge": {"moves": h["moves"].tolist(), "naked": h["naked"].tolist(), "hedged": h["hedged"].tolist(),
+        # at m = 0 the hedged book makes 1/2 Gamma S^2 sigma^2 dt = -theta dt + carry (Black-Scholes PDE), where the carry
+        # (r V - (r - q) Delta S) dt is the cost of financing Delta shares with the premium and a loan, net of dividends
+        "hedge": {"theta_income": -g.theta * day, "carry": (r * g.price - (r - q) * g.delta * S) * day,
+                  "moves": h["moves"].tolist(), "naked": h["naked"].tolist(), "hedged": h["hedged"].tolist(),
                   "approx": h["approx"].tolist(), "breakeven_move": h["breakeven_move"]},
     }
 

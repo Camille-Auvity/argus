@@ -6,7 +6,7 @@
 
 Conçu et développé par **Camille Auvity**, étudiant à l'EDHEC Business School ([GitHub](https://github.com/Camille-Auvity) · [LinkedIn](https://www.linkedin.com/in/camille-auvity/)).
 
-Argus price des dérivés actions, de taux, de change et de crédit, mesure le risque d'un portefeuille et reproduit des résultats de recherche publiés, sur des données de marché réelles (US et Europe) rafraîchies toutes les heures en semaine. Le moteur est en Python (numpy, scipy) ; la version en ligne n'a pas de serveur : tout le moteur tourne dans le navigateur grâce à Pyodide. Chaque modèle est documenté avec ses formules et testé contre une référence publiée : **464 tests**.
+Argus price des dérivés actions, de taux, de change et de crédit, mesure le risque d'un portefeuille et reproduit des résultats de recherche publiés, sur des données de marché réelles (US et Europe) rafraîchies toutes les heures en semaine. Le moteur est en Python (numpy, scipy) ; la version en ligne n'a pas de serveur : tout le moteur tourne dans le navigateur grâce à Pyodide. Chaque modèle est documenté avec ses formules et testé contre une référence publiée : **474 tests**.
 
 ## Résultats publiés reproduits
 
@@ -117,7 +117,7 @@ web/                      frontend React + TypeScript (Vite, ECharts, TanStack Q
 docs/                     documentation technique (formules) ; DONNEES_BLOOMBERG.md : données à récupérer sur un terminal
 run.py                    lanceur (build du frontend + serveur)
 scripts/refresh.py        point d'entrée du scheduler (cron)
-tests/                    464 tests (moteur, modèles, risques, données, API)
+tests/                    474 tests (moteur, modèles, risques, données, API)
 ```
 
 1. **Moteur** (`instruments`, `pricers`, `curves`) : numpy/scipy uniquement. Aucune dépendance à l'affichage ni au stockage.
@@ -227,7 +227,7 @@ Elle ouvre la boîte noire de chaque méthode. Les chiffres viennent des mêmes 
 | Donnée | Source | Table |
 |---|---|---|
 | Spot (2 ans de clôtures + dernier cours), secteur, dividend yield | yfinance | `spot_prices`, `tickers` |
-| Chaînes d'options (8 échéances) | yfinance | `option_quotes` |
+| Chaînes d'options (9 échéances visées, de 7 jours à 18 mois ; 8 ou 9 par relevé) | yfinance | `option_quotes` |
 | Par yields Treasury 1M → 30Y (USD) | CSV quotidien du Trésor américain, repli FRED puis yfinance | `rate_quotes` (`quote_type=par`, bootstrappés) |
 | Taux 3 mois depuis 1990 (USD) et 2004 (EUR) | Trésor américain, BCE (une fois par semaine) | `short_rates` |
 | Indice S&P mensuel depuis 1871 : prix, dividendes, bénéfices | Robert Shiller, shillerdata.com (une fois par semaine) | `shiller_monthly` |
